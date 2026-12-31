@@ -9,3 +9,9 @@ coverage/
 *.sqlite
 .DS_Store
 Thumbs.db
+
+# Editor and test leftovers
+.vscode/
+.idea/
+test-results/
+playwright-report/

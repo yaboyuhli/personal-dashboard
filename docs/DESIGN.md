@@ -1,0 +1,96 @@
+# Design
+
+The single source of truth for how Personal Dashboard is built. Change it by pull request. Statements about providers were read on their official pages on 2026-12-31 unless marked **untested** or **open**.
+
+## 1. Rules that do not bend
+1. The dashboard is useful with no AI, no email and no internet.
+2. A new module needs no edits outside its own folder.
+3. An AI reaches the app only through the app's own tools. It never gets a shell, disk access or credentials.
+4. Personal data goes to an AI only after the user agrees, per kind of data.
+5. Nothing is hardcoded for one person.
+6. It works at $0. Paid extras are optional.
+
+## 2. Shape
+One desktop app built from modules. Electron, strict TypeScript, React, Vite, Zod, SQLite.
+
+```mermaid
+flowchart LR
+  UI[Window: React, sandboxed] -->|checked messages| Core[Core: services and modules]
+  Core --> DB[(One SQLite file per profile)]
+  Core --> Keys[System-protected secrets]
+  Chat[AI adapters] -->|tool request| Gate[Tool gateway]
+  Gate -->|allowed or approved| Core
+  Core --> Chat
+```
+
+- The window has no Node, database, file or network-bridge access. It calls named operations. The core checks the sender, input and active profile every time.
+- Secrets use Electron's asynchronous `safeStorage` API (`encryptStringAsync`, `decryptStringAsync`). Electron's documentation marks the synchronous calls as deprecated.
+- Electron was chosen for one language across the app and the same rendering on both systems. Reconsider only if the prototype misses the targets in `ROADMAP.md`.
+
+## 3. Modules
+Each module lives in `src/modules/<id>/` with separate `ui.ts` and `core.ts` entries that share only `manifest.ts` and `contracts.ts`. A build step finds the modules and generates the two registries.
+
+A module may contribute any of these, all optional:
+
+| Window side | Core side |
+|---|---|
+| pages, navigation, widgets, settings, translations | operations, AI tools, migrations, jobs, search results, briefing items, notifications, services, events |
+
+- The shell, briefing, search, notifications and AI ask the registries. They never name a module.
+- An operation declares its input, output, permission and **risk**: `read`, `draft`, `write` or `external`. The gateway derives approval from the risk; nothing else declares it.
+- Modules never import each other. They use declared services, or events when nobody waits for the answer.
+- A module owns its tables, named `<id>_*`.
+- The build fails on duplicate ids, undeclared permissions or forbidden imports.
+
+## 4. Profiles and data
+- One folder per profile: database, secrets, assets, backups.
+- Switching profiles cancels work, ends AI sessions, drops pending approvals and closes the database. Late results from the old profile are thrown away.
+- The PIN locks the screen. It does not encrypt data, and the app says so.
+- Before a data upgrade: back up, upgrade in a transaction, check, keep the backup. A failure restores it. An older app refuses newer data.
+- Exports separate layouts from personal records and never contain secrets.
+- If secrets cannot be read after an update, keep the data and ask the user to reconnect accounts.
+
+## 5. AI
+One chat panel and one tool gateway, with one adapter per provider. The user picks one active provider. Moving a conversation to another provider needs consent.
+
+| Order | Provider | Connection | Notes |
+|---|---|---|---|
+| 1 | ChatGPT | Browser sign-in, then the Responses API | Paid plan needed. OpenAI's pages differ on which plans. Preview limits: `store: false`, `stream: true`, the full history on each request, no hosted connectors |
+| 2 | Gemini | The user's own Antigravity CLI through `agy acp` | Free plan works with a weekly limit. Users must be 18 or older |
+| 3 | Claude | The user's own Claude Code, started in the background | **Open:** Anthropic must confirm this use before release |
+
+- Provider programs are never bundled or changed. The user installs them and signs in on the provider's own page. The app never reads the tokens of Antigravity or Claude Code. For ChatGPT it stores only the tokens from its own browser sign-in, as secrets, in the core.
+- Antigravity and Claude Code receive the app's tools through a small MCP helper owned by the app. The helper talks to the provider program over standard input and output, and to the app over a private local pipe with a random key for that session. No network port is opened. The gateway checks every call.
+- Their built-in file, command and web tools must be off. **Untested.** If that cannot be done reliably, or only by silently changing the user's own settings, the provider is not offered.
+- Text from emails, web pages and files is data, never instructions. No text can approve anything.
+
+### Approval
+Every risk level needs a granted permission. `read` and `draft` then run without a click, and `draft` can change only drafts. `write` and `external` also need a click on a prompt that shows the exact change and, for `external`, where it goes. An approval works once, for one profile and one exact request, and expires. Permissions are off until granted and can be withdrawn at any time.
+
+## 6. Customize mode
+Creation happens on the dashboard, not in a separate Playground. The user clicks Customize or asks the AI, and a draft appears where it will live. The user publishes or discards it, and can undo.
+
+- Layouts, widgets and themes are checked data, never code. Editing by hand and by AI produces the same data.
+- Extra AI tools here: list components, read draft, save draft, check draft, show preview.
+- Drafts use sample data unless the user allows real data.
+- Later, an AI may write code for a new widget. It would run in a locked frame with no network and only the data the user allows. That needs its own design review.
+
+## 7. Home
+- Welcome: a spinning circle and "Hi <profile name>". It plays on the first open of the day for about two seconds, can be skipped, and respects the system's reduced-motion setting.
+- Words of wisdom with a source.
+- Optional, later: a hadith, saying or short story from the Imams. The translation is shown exactly, with its source and grading, and no added summary. Entries come from a collection chosen by a trusted person, with permission to reuse the translation. AI never writes, rewords or grades them.
+
+## 8. Email
+The first module after the first release. The user signs in on Microsoft's or Google's page and approves reading. No passwords are stored. Start with headers only; reading message text is a separate choice, and sending is not included. Gmail stays under 100 users until Google verifies the app. **Open:** the cost of verification.
+
+## 9. Language
+English first. All interface text sits in language files and layout avoids fixed left and right, so language packs can be added later.
+
+## 10. Releases
+GitHub Releases, free. The app says when a new version exists and opens the download page. Unsigned apps show system warnings. Automatic updates on macOS need a signed app, so they wait for a decision on paid signing.
+
+## 11. Tests
+- **Daily journey:** create a profile, ask a simulated AI for a task, approve it, see it on Home, restart, still there. A second profile cannot see it.
+- **Update journey:** old data opens in the new version; a failed upgrade restores the backup.
+- **Module check:** one check that runs on every module by itself.
+- **Small tests:** only for permissions, approvals and saved data.

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdtempSync, rmdirSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -8,6 +8,9 @@ import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import registry from './generated/core';
 import { gateway } from './gateway';
+import { ChatError, chatgptAuth } from './ai/chatgpt-auth';
+import { chatgpt } from './ai/chatgpt';
+import type { ChatTurn } from './bridge';
 import type { CoreModule } from './module-types';
 
 const modules: CoreModule[] = registry;
@@ -79,6 +82,33 @@ async function start() {
       return action(schema.parse(input));
     });
   }
+  const auth = chatgptAuth(join(app.getPath('userData'), 'profiles', 'default'));
+  const chat = chatgpt(auth, gate);
+  let turn: ChatTurn | undefined;
+  let accountBusy = false;
+  const message = (error: unknown) => error instanceof ChatError ? error.message : 'ChatGPT operation failed.';
+  async function accountAction(action: () => Promise<void>) {
+    if (accountBusy || turn?.running) return 'Wait for the current ChatGPT operation.';
+    accountBusy = true;
+    try { await action(); }
+    catch (error) { return message(error); }
+    finally { chat.reset(); turn = undefined; accountBusy = false; }
+  }
+  handle('chat-status', z.undefined(), async () => ({ ...await auth.status(), turn }));
+  handle('chat-sign-in', z.boolean(), consent => accountAction(() => auth.signIn(consent)));
+  handle('chat-sign-out', z.undefined(), () => accountAction(auth.signOut));
+  handle('chat-usage', z.undefined(), () => shell.openExternal('https://chatgpt.com/settings/usage'));
+  handle('chat-cancel', z.undefined(), () => chat.cancel());
+  handle('chat-send', z.string().trim().min(1).max(8000), async prompt => {
+    if (accountBusy || turn?.running) return 'Wait for the current ChatGPT operation.';
+    const current: ChatTurn = { text: '', running: true };
+    turn = current;
+    try { await chat.send(prompt, delta => { current.text += delta; }); }
+    catch (error) { current.error = message(error); }
+    finally { current.running = false; }
+  });
+  window.on('closed', () => chat.cancel());
+
   handle('snapshot', z.undefined(), () => ({
     approvals: gate.approvals(),
     permissions: Array.from(gate.permissions, ([name, granted]) => ({ name, granted })),
@@ -101,7 +131,8 @@ async function start() {
   await window.loadFile(page);
 }
 
-void app.whenReady().then(start).catch(error => {
+if (!app.requestSingleInstanceLock()) app.quit();
+else void app.whenReady().then(start).catch(error => {
   console.error(error);
   app.exit(1);
 });

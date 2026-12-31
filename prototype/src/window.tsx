@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ChatPanel } from './chat-panel';
 import registry from './generated/ui';
 import type { Snapshot } from './bridge';
 
@@ -28,6 +29,7 @@ function App() {
   const selected = registry.find(module => module.manifest.id === current);
   return <>
     <h1>Dashboard</h1>
+    <ChatPanel />
     <nav>{registry.map(({ manifest }) =>
       <button key={manifest.id} onClick={() => setCurrent(manifest.id)}>{manifest.title}</button>)}</nav>
     {selected && <section aria-label={selected.manifest.title}>

@@ -11,7 +11,27 @@ export interface Snapshot {
   briefing: string[];
 }
 
+export interface ChatTurn {
+  text: string;
+  running: boolean;
+  error?: string;
+}
+
+export interface ChatStatus {
+  signedIn: boolean;
+  plan: boolean;
+  account?: string;
+  message?: string;
+  turn?: ChatTurn;
+}
+
 export interface Dashboard {
+  chatStatus(): Promise<ChatStatus>;
+  chatSignIn(consent: boolean): Promise<string | undefined>;
+  chatSignOut(): Promise<string | undefined>;
+  chatSend(message: string): Promise<string | undefined>;
+  chatUsage(): Promise<void>;
+  chatCancel(): Promise<void>;
   snapshot(): Promise<Snapshot>;
   search(query: string): Promise<string[]>;
   grant(permission: string, granted: boolean): Promise<void>;

@@ -2,13 +2,28 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { _electron, expect, test } from '@playwright/test';
 
+import { fakeChatGPT } from './chatgpt-fake';
+
 const run = promisify(execFile);
 
 test('AI bookmark permissions and single-use approval', async ({}, testInfo) => {
-  const app = await _electron.launch({ args: [`--user-data-dir=${testInfo.outputPath('profile')}`, '.'] });
+  const fake = await fakeChatGPT();
+  let app: Awaited<ReturnType<typeof _electron.launch>> | undefined;
   try {
-    const page = await app.firstWindow();
-    const session = await app.evaluate(() => ({
+    const launched = app = await _electron.launch({
+      args: [`--user-data-dir=${testInfo.outputPath('profile')}`, '.'],
+      env: { ...process.env, DASHBOARD_CHATGPT_AUTH_ORIGIN: fake.origin, DASHBOARD_CHATGPT_API_ORIGIN: fake.origin },
+    });
+    const output: string[] = [];
+    launched.process().stdout?.on('data', chunk => output.push(String(chunk)));
+    launched.process().stderr?.on('data', chunk => output.push(String(chunk)));
+    await launched.evaluate(({ shell }) => {
+      shell.openExternal = async url => { await fetch(url); };
+    });
+    const page = await launched.firstWindow();
+    page.on('console', message => output.push(message.text()));
+    page.on('pageerror', error => output.push(error.message));
+    const session = await launched.evaluate(() => ({
       DASHBOARD_PIPE: process.env.DASHBOARD_PIPE,
       DASHBOARD_SESSION_KEY: process.env.DASHBOARD_SESSION_KEY,
     }));
@@ -61,8 +76,33 @@ test('AI bookmark permissions and single-use approval', async ({}, testInfo) => 
     expect(await simulate([], '0'.repeat(64))).toMatchObject({
       isError: true, content: [{ text: 'Unauthorized session' }],
     });
+    const chat = page.getByRole('region', { name: 'ChatGPT' });
+    const signIn = chat.getByRole('button', { name: 'Continue with ChatGPT' });
+    await signIn.click();
+    await expect(chat.getByRole('status')).toContainText('state did not match');
+    expect(fake.exchanges()).toBe(0);
+    await signIn.click();
+    await expect(chat.getByText('Signed in as tester@example.com')).toBeVisible();
+    await chat.getByRole('textbox', { name: 'Message' }).fill('Add a ChatGPT bookmark');
+    await chat.getByRole('button', { name: 'Send' }).click();
+    await expect(chat.getByLabel('ChatGPT reply')).toContainText('Waiting for approval.');
+    await expect(prompt).toContainText('ChatGPT bookmark');
+    await expect(bookmarks.getByRole('listitem')).toHaveCount(1);
+    await prompt.getByRole('button', { name: 'Approve' }).click();
+    await expect(chat.getByLabel('ChatGPT reply')).toContainText('Bookmark added.');
+    await expect(chat.getByRole('button', { name: 'Cancel' })).toBeDisabled(); // the reply has ended
+    await expect(bookmarks.getByRole('listitem')).toHaveCount(2);
+    const visible = await page.evaluate(async () => JSON.stringify({
+      status: await window.dashboard.chatStatus(), snapshot: await window.dashboard.snapshot(),
+      html: document.documentElement.outerHTML, bridge: Object.keys(window.dashboard),
+    }));
+    for (const secret of fake.secrets()) {
+      expect(secret.length).toBeGreaterThan(0);
+      expect(visible.includes(secret)).toBe(false);
+      expect(output.join('').includes(secret)).toBe(false);
+    }
   } finally {
-    await app.close();
+    try { await app?.close(); }
+    finally { fake.close(); }
   }
 });
-

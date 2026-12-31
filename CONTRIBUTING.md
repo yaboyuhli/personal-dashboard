@@ -11,3 +11,5 @@ Nobody pushes directly to `main`.
 
 ## Tests
 Prefer one test that follows a real user journey through several parts over many small ones. Add small direct tests only where a miss would be serious, such as permission rules.
+
+Questions about a change belong in its pull request.

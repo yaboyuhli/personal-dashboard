@@ -23,5 +23,6 @@ type Gateway = ReturnType<typeof gateway>;
 
 export type ChatTools = Pick<Gateway, 'call'> & {
   tools(): (ReturnType<Gateway['tools']>[number] & { description: string })[];
+  instructions(): string;
   watchApproval(listener: (waiting: boolean) => void): () => void;
 };

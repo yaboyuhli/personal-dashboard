@@ -71,8 +71,9 @@ function ConfirmDialog({ title, body, confirmLabel, danger, onConfirm, onCancel 
   );
 }
 
-export function ChatPanel({ token, open, close, openSettings, onDirtyChange, permissionVersion }: {
+export function ChatPanel({ token, assistantName, open, close, openSettings, onDirtyChange, permissionVersion }: {
   token: string;
+  assistantName: string;
   open: boolean;
   close: () => void;
   openSettings: () => void;
@@ -89,6 +90,8 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
   const [error, setError] = useState('');
   const [announcement, setAnnouncement] = useState('');
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
+  const [restarted, setRestarted] = useState(false);
+  const [canBrief, setCanBrief] = useState<boolean | null>(null);
   const [confirm, setConfirm] = useState<'new' | 'disconnect' | null>(null);
 
   const nextId = useRef(1);
@@ -125,6 +128,14 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
     const result = await window.dashboard.chatStatus(token);
     if (result.ok) {
       setStatus(result.value);
+      if (conversationIdRef.current && conversationIdRef.current !== result.value.conversationId && assistantMsgIdRef.current !== null) {
+        activeReplyIdRef.current = null;
+        assistantMsgIdRef.current = null;
+        setMessages([]);
+        setReplying(false);
+        setAnnouncement('');
+        setRestarted(true);
+      }
       conversationIdRef.current = result.value.conversationId;
       if (result.value.replyId === null) {
         setReplying(false);
@@ -140,16 +151,20 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
     const result = await window.dashboard.listPermissions(token);
     if (result.ok) {
       setHasPermission(result.value.some(permission => permission.granted));
+      setCanBrief(result.value.some(permission =>
+        (permission.name === 'tasks.read' || permission.name === 'reminders.read') && permission.granted));
     }
   }, [token]);
 
   useEffect(() => {
-    void refreshStatus();
-  }, [refreshStatus]);
+    // The panel starts empty, so the conversation behind it must be empty too, also after a reload.
+    void window.dashboard.chatNewConversation(token).then(refreshStatus);
+  }, [refreshStatus, token]);
 
   useEffect(() => {
     void refreshPermissions();
-  }, [permissionVersion, refreshPermissions]);
+    if (permissionVersion > 0) void refreshStatus(); // withdrawing a permission starts a new conversation
+  }, [permissionVersion, refreshPermissions, refreshStatus]);
 
   useEffect(() => {
     function onAskAssistant(event: Event) {
@@ -274,12 +289,15 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
     await window.dashboard.chatCancel(token);
   }
 
-  async function send() {
-    const text = draft.trim();
-    if (!text || tooLong || busy) return;
+  async function send(overrideText?: string) {
+    const raw = overrideText ?? draft;
+    const text = raw.trim();
+    if (!text || raw.length > MAX_MESSAGE_LENGTH || busy) return;
     setError('');
-    lastUserMessageRef.current = draft;
-    setDraft('');
+    setRestarted(false);
+    if (overrideText !== undefined) inputRef.current?.focus(); // its button disappears
+    lastUserMessageRef.current = raw;
+    if (overrideText === undefined) setDraft('');
     const userId = nextId.current++;
     const assistantId = nextId.current++;
     assistantMsgIdRef.current = assistantId;
@@ -291,11 +309,11 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
     setAnnouncement(chatText.replying);
     setMessages(previous => [
       ...previous,
-      { id: userId, role: 'user', text: draft },
+      { id: userId, role: 'user', text: raw },
       { id: assistantId, role: 'assistant', text: '', streamed: !motionOff() },
     ]);
 
-    const result = await window.dashboard.chatSend(token, draft);
+    const result = await window.dashboard.chatSend(token, raw);
     if (!result.ok) {
       pendingSendRef.current = false;
       activeReplyIdRef.current = null;
@@ -366,6 +384,7 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
       setError(en.errors[result.code]);
     }
     setMessages([]);
+    assistantMsgIdRef.current = null;
     setDraft('');
     await refreshStatus();
   }
@@ -384,10 +403,21 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
     }
   }
 
+  function fillStarter(text: string) {
+    if (draft.length > 0) return;
+    setDraft(text);
+    requestAnimationFrame(() => {
+      const input = inputRef.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(text.length, text.length);
+    });
+  }
+
   return (
-    <aside id="chat-panel" className="chat-panel" aria-label={chatText.title} hidden={!open} onKeyDown={handlePanelKeyDown}>
+    <aside id="chat-panel" className="chat-panel" aria-label={assistantName} hidden={!open} onKeyDown={handlePanelKeyDown}>
       <header className="chat-header">
-        <h2>{chatText.title}</h2>
+        <h2>{assistantName}</h2>
         <div className="chat-header-actions">
           {connected && (
             <button type="button" disabled={busy || messages.length === 0}
@@ -405,6 +435,7 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
       {status?.reconnect && (
         <div className="chat-notice" role="status"><p>{en.chatReconnect}</p></div>
       )}
+      {restarted && <div className="chat-notice" role="status"><p>{chatText.restarted}</p></div>}
       {connected && hasPermission === false && (
         <div className="chat-notice">
           <p>{chatText.noPermissions}</p>
@@ -421,7 +452,7 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
                 <li key={message.id} className="chat-message" data-role={message.role}>
                   <span className="chat-role">
                     {streaming && <AssistantLight state={message.text ? 'replying' : 'thinking'} size="small" />}
-                    {message.role === 'user' ? chatText.you : chatText.assistant}
+                    {message.role === 'user' ? chatText.you : assistantName}
                   </span>
                   <p className="chat-text" dir="auto" data-streaming={streaming || undefined}>
                     {message.streamed ? <StreamingText text={message.text} /> : message.text}
@@ -468,6 +499,24 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
           <div className="chat-messages chat-empty-state">
             <AssistantLight state="idle" size="large" />
             <p className="chat-empty">{chatText.emptyConversation}</p>
+            <div className="chat-starters">
+              {canBrief ? (
+                <button type="button" disabled={busy} onClick={() => void send(chatText.starters.briefMessage)}>
+                  {chatText.starters.briefLabel}
+                </button>
+              ) : canBrief === false && hasPermission ? (
+                <button type="button" onClick={openSettings}>{chatText.starters.briefAllow}</button>
+              ) : null}
+              <button type="button" disabled={draft.length > 0} onClick={() => fillStarter(chatText.starters.planPrompt)}>
+                {chatText.starters.planLabel}
+              </button>
+              <button type="button" disabled={draft.length > 0} onClick={() => fillStarter(chatText.starters.widgetPrompt)}>
+                {chatText.starters.widgetLabel}
+              </button>
+              <button type="button" disabled={draft.length > 0} onClick={() => fillStarter(chatText.starters.themePrompt)}>
+                {chatText.starters.themeLabel}
+              </button>
+            </div>
           </div>
         )}
       </div>

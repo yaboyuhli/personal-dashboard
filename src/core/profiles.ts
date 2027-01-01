@@ -14,7 +14,9 @@ import { moduleDatabase, openDatabase } from './database.ts';
 import type { ChatEvent } from '../shared/chat.ts';
 import type { ChatTools, Provider } from './ai/provider.ts';
 import { ChatError } from './ai/provider.ts';
+import { assistantInstructions } from './ai/instructions.ts';
 import { chatSession } from './ai/session.ts';
+import { assistantSchema, defaultAssistant, type AssistantSettings } from '../shared/assistant.ts';
 import { gateway } from './gateway.ts';
 import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
 import { shouldWelcome } from '../shared/welcome-day.ts';
@@ -75,6 +77,7 @@ const coreMigrations: Migrations = {
     'CREATE TABLE core_preferences (id INTEGER PRIMARY KEY CHECK (id = 1), preferences TEXT NOT NULL) STRICT',
     'CREATE TABLE core_themes (id INTEGER PRIMARY KEY CHECK (id = 1), themes TEXT NOT NULL) STRICT',
     'CREATE TABLE core_theme_draft (id INTEGER PRIMARY KEY CHECK (id = 1), theme TEXT NOT NULL) STRICT',
+    'CREATE TABLE core_assistant (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL) STRICT',
   ],
 };
 
@@ -160,6 +163,17 @@ function upgradeCode(error: unknown): ErrorCode {
     }
   }
   return 'PROFILE_UNAVAILABLE';
+}
+
+function storedAssistant(database: DatabaseSync): AssistantSettings {
+  const stored = database.prepare('SELECT settings FROM core_assistant WHERE id = 1').get()?.settings;
+  try {
+    const parsed = typeof stored === 'string' && assistantSchema.safeParse(JSON.parse(stored));
+    if (parsed && parsed.success) return parsed.data;
+  } catch {
+    // Unreadable settings use the defaults.
+  }
+  return { ...defaultAssistant };
 }
 
 export class Profiles {
@@ -381,6 +395,13 @@ export class Profiles {
       const provider = this.tools.createProvider?.(folder, controller.signal, {
         tools: () => toolGateway.tools().map(tool => ({ ...tool, description: toolLabels.get(tool.name) ?? tool.name })),
         call: toolGateway.call,
+        instructions: () => {
+          const granted = new Set(connection.prepare('SELECT name FROM core_permissions').all().map(row => row.name));
+          return assistantInstructions({
+            settings: storedAssistant(connection),
+            withheld: [...this.tools.permissionLabels].filter(([name]) => !granted.has(name)).map(([, label]) => label),
+          });
+        },
         watchApproval(listener) {
           approvalListener = listener;
           return () => { approvalListener = undefined; };
@@ -556,6 +577,22 @@ export class Profiles {
     return { ok: true, value: null };
   }
 
+  readAssistant(token: unknown): CallResult<AssistantSettings> {
+    const session = this.session(token);
+    return session ? { ok: true, value: storedAssistant(session.core) } : changed;
+  }
+
+  saveAssistant(token: unknown, input: unknown): CallResult<AssistantSettings> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const parsed = assistantSchema.safeParse(input);
+    if (!parsed.success) return invalid;
+    session.core.prepare(
+      'INSERT INTO core_assistant VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET settings = excluded.settings',
+    ).run(JSON.stringify(parsed.data));
+    return { ok: true, value: parsed.data };
+  }
+
   readThemes(token: unknown): CallResult<ThemeCollection> {
     const session = this.session(token);
     if (!session) return changed;
@@ -637,7 +674,16 @@ export class Profiles {
     const session = this.session(token);
     if (!session) return changed;
     if (typeof name !== 'string' || !this.tools.permissionLabels.has(name) || typeof granted !== 'boolean') return invalid;
+    const had = Boolean(session.core.prepare('SELECT 1 FROM core_permissions WHERE name = ?').get(name));
     session.gateway.setPermission(name, granted);
+    if (had && !granted) {
+      // What the assistant read with this permission is part of the conversation and would be sent again.
+      try {
+        session.chat?.reset();
+      } catch {
+        // Signing in or out starts a new conversation by itself.
+      }
+    }
     return { ok: true, value: null };
   }
 

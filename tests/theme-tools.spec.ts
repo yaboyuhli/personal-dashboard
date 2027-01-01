@@ -86,7 +86,7 @@ test('the assistant drafts a theme, fixes readability, and only the user keeps o
 
     const nav = page.getByRole('navigation');
     await nav.getByRole('button', { name: 'Settings', exact: true }).click();
-    const allowed = page.getByRole('checkbox', { name: 'Design themes for you to try', exact: true });
+    const allowed = page.getByRole('checkbox', { name: 'Read your themes and design new ones for you to try', exact: true });
     await allowed.click();
     await expect(allowed).toBeChecked();
 

@@ -2,6 +2,7 @@ import type { ChatCode, ChatEvent, ChatReply, ChatSessionStatus } from './chat.t
 import type { CalendarRange, CalendarResults } from './calendar.ts';
 import type { DueResults } from './notifications.ts';
 import type { SearchResults } from './search.ts';
+import type { AssistantSettings } from './assistant.ts';
 import type { Theme, ThemeCollection } from './themes.ts';
 import type { ProfilePreferences } from './profile-preferences.ts';
 import type { HomeLayout } from './home-layout.ts';
@@ -33,6 +34,7 @@ export const homeLayoutChannels = {
   read: 'dashboard:home-layout:read',
   save: 'dashboard:home-layout:save',
 } as const;
+export const assistantChannels = { read: 'assistant:read', save: 'assistant:save' } as const;
 export const themeChannels = { read: 'themes:read', save: 'themes:save', draft: 'themes:draft', decide: 'themes:decide' } as const;
 
 export const preferenceChannels = {
@@ -87,6 +89,8 @@ export interface Dashboard {
   saveHomeLayout(token: string, layout: HomeLayout): Promise<CallResult<null>>;
   readThemes(token: string): Promise<CallResult<ThemeCollection>>;
   saveThemes(token: string, themes: ThemeCollection): Promise<CallResult<null>>;
+  readAssistant(token: string): Promise<CallResult<AssistantSettings>>;
+  saveAssistant(token: string, settings: AssistantSettings): Promise<CallResult<AssistantSettings>>;
   readThemeDraft(token: string): Promise<CallResult<Theme | null>>;
   decideThemeDraft(token: string, seen: Theme, keep: boolean): Promise<CallResult<ThemeCollection>>;
   readPreferences(token: string): Promise<CallResult<ProfilePreferences>>;

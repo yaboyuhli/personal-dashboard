@@ -370,7 +370,10 @@ export function matchBackdropPreset(backdrop: Backdrop | undefined): BackdropPre
 }
 
 export function scaleBackdrop(base: Backdrop, speedScale: number, amountScale: number, strength = base.strength): Backdrop {
-  const scaledAmounts = base.layers.map(layer => Math.max(1, Math.min(150, Math.round(layer.amount * amountScale))));
+  const scaledAmounts = base.layers.map(layer => {
+    const [least, most] = layer.shape === 'wave' ? [2, 8] : [1, 150]; // waves are counted in rows
+    return Math.max(least, Math.min(most, Math.round(layer.amount * amountScale)));
+  });
   let total = scaledAmounts.reduce((sum, n) => sum + n, 0);
   if (total > backdropPieceLimit) {
     const ratio = backdropPieceLimit / total;

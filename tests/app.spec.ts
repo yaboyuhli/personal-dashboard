@@ -266,6 +266,44 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     const due = existing.getByLabel('Due date and time', { exact: true });
     await expect(due).toBeFocused();
     await expect(due).toHaveValue('2035-06-15T14:30');
+
+    const calendarDays = await page.evaluate(() => [2, 3].map(offset => {
+      const day = new Date();
+      day.setDate(day.getDate() + offset);
+      const pad = (value: number) => String(value).padStart(2, '0');
+      return {
+        input: `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}T14:30`,
+        label: new Intl.DateTimeFormat(undefined, { dateStyle: 'full', calendar: 'gregory' }).format(day),
+      };
+    }));
+    const calendar = nav.getByRole('button', { name: 'Calendar', exact: true });
+    async function chooseDay(index: number) {
+      const { label } = calendarDays[index];
+      const grid = page.getByRole('grid');
+      const cell = grid.getByRole('button', { name: label, exact: true });
+      await expect(grid).toBeVisible();
+      if (!await cell.count()) await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await cell.click();
+      return page.getByRole('region', { name: label, exact: true });
+    }
+
+    await due.fill(calendarDays[0].input);
+    await existing.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(due).toHaveCount(0);
+    await calendar.click();
+    const firstDay = await chooseDay(0);
+    await firstDay.getByRole('button', { name: 'Existing task', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
+    await expect(existing.getByRole('checkbox')).toBeFocused();
+    await existing.getByRole('button', { name: 'Change date Existing task', exact: true }).click();
+    await due.fill(calendarDays[1].input);
+    await existing.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(due).toHaveCount(0);
+    await calendar.click();
+    await expect((await chooseDay(0)).getByText('There are no calendar items for this day.')).toBeVisible();
+    await expect((await chooseDay(1)).getByRole('button', { name: 'Existing task', exact: true })).toBeVisible();
+    await nav.getByRole('button', { name: 'Tasks', exact: true }).click();
+    await existing.getByRole('button', { name: 'Change date Existing task', exact: true }).click();
     await existing.getByRole('button', { name: 'Remove date', exact: true }).press('Enter');
     await expect(existing.locator('time')).toHaveCount(0);
     await expect(due).toHaveCount(0);

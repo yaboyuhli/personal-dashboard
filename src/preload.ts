@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
-  accessChannels, approvalChanged, callChannel, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, profileChannels, searchChannel,
+  accessChannels, approvalChanged, calendarChannel, callChannel, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, profileChannels, searchChannel,
   unsavedChannel, welcomeChannel,
   type CallResult, type Dashboard,
 } from './shared/bridge.ts';
@@ -14,6 +14,7 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<CallResul
 }
 
 const dashboard: Dashboard = {
+  calendar: (token, range) => invoke(calendarChannel, token, range),
   due: token => invoke(dueChannel, token),
   search: (token, query) => invoke(searchChannel, token, query),
   call: (token, operation, input) => invoke(callChannel, token, operation, input),

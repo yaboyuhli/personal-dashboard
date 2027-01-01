@@ -5,6 +5,8 @@ import type { ActiveProfile, CallResult, PendingApproval, Permission, ProfileLis
 import { appearances, defaultPreferences, type ProfilePreferences } from '../shared/profile-preferences.ts';
 import { leaveText } from '../shared/leave-text.ts';
 import en from './en.ts';
+import { Calendar } from './calendar.tsx';
+import calendarText from './calendar-text.ts';
 import { DueDialog, DueList, DueMessage, useDue } from './due.tsx';
 import { Home } from './home.tsx';
 import { Search } from './search.tsx';
@@ -278,7 +280,7 @@ function Workspace({ token, name, controls, loadingAppearance }: {
   const [preferences, setPreferences] = useState(defaultPreferences);
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [preferenceError, setPreferenceError] = useState('');
-  const [target, setTarget] = useState<{ itemId: string; visit: number }>();
+  const [target, setTarget] = useState<{ itemId?: string; initialDue?: string; visit: number }>();
   const [dueOpen, setDueOpen] = useState(false);
   const due = useDue(token);
   const dueButton = useRef<HTMLButtonElement>(null);
@@ -341,15 +343,20 @@ function Workspace({ token, name, controls, loadingAppearance }: {
     setSavingPreferences(false);
   }
 
-  function choose(item: { moduleId: string; id: string }) {
+  function openModule(moduleId: string, destination: { itemId?: string; initialDue?: string }) {
     guard(() => {
-      select('module:' + item.moduleId);
-      setTarget(previous => ({ itemId: item.id, visit: (previous?.visit ?? 0) + 1 }));
+      select('module:' + moduleId);
+      setTarget(previous => ({ ...destination, visit: (previous?.visit ?? 0) + 1 }));
     });
   }
 
+  function choose(item: { moduleId: string; id: string }) {
+    openModule(item.moduleId, { itemId: item.id });
+  }
+
   const dueList = { token, results: due.results, failed: due.failed, choose };
-  const links = [...startPages, { id: 'settings', label: en.settings }];
+  const links = [startPages[0], { id: 'calendar', label: calendarText.title }, ...startPages.slice(1),
+    { id: 'settings', label: en.settings }];
 
   return (
     <UnsavedContext.Provider value={report}>
@@ -388,7 +395,10 @@ function Workspace({ token, name, controls, loadingAppearance }: {
                 <h2 id="home-due-heading">{en.due.now}</h2>
                 <DueList {...dueList} />
               </section> : null} />}
-            {welcome === 'done' && Page && <Page key={target?.visit ?? 0} token={token} itemId={target?.itemId} />}
+            {welcome === 'done' && selected === 'calendar' && <Calendar token={token} choose={choose}
+              add={(id, initialDue) => openModule(id, { initialDue })} />}
+            {welcome === 'done' && Page && <Page key={target?.visit ?? 0} token={token}
+              itemId={target?.itemId} initialDue={target?.initialDue} />}
             {selected === 'settings' && <>
               <h1>{en.settings}</h1>
               <section className="preference-fields" aria-labelledby="profile-preferences-heading">

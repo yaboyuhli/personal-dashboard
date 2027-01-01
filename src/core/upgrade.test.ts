@@ -152,6 +152,20 @@ test('recovers and can reopen after interruptions at each restore step', async t
   }
 });
 
+test('a write interrupted by a crash is undone, not reported as damage', async t => {
+  const paths = await profile(t);
+  seed(paths.file);
+  spawnSync(process.execPath, ['-e', `
+    const db = new (require('node:sqlite').DatabaseSync)(process.argv[1]);
+    db.exec(\`PRAGMA cache_size=1; BEGIN; WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000)
+      INSERT INTO items SELECT printf('%.100c', 'x') FROM n\`);
+    process.kill(process.pid, 'SIGKILL');
+  `, paths.file]);
+  assert.ok((await stat(paths.file + '-journal')).size > 0);
+  await upgradeSafely({ ...paths, needed: true, upgrade: file => sql(file, "INSERT INTO items VALUES ('new')") });
+  assert.deepEqual(values(paths.file), ['old', 'new']);
+});
+
 test('refuses damaged sources, unavailable backups, and unsafe or missing recovery backups', async t => {
   const paths = await profile(t);
   const upgrade = () => assert.fail('upgrade must not run');

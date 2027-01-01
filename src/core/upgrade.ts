@@ -69,7 +69,8 @@ function codedError(code: string, message: string, cause: unknown) {
 async function makeBackup(file: string, path: string) {
   let source: DatabaseSync;
   try {
-    source = new DatabaseSync(file, { readOnly: true });
+    // Not read-only: SQLite may first have to finish or undo a write that a crash interrupted.
+    source = new DatabaseSync(file);
     try {
       checkIntegrity(source);
     } catch (error) {

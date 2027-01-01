@@ -9,7 +9,7 @@ import {
   localDay,
   runActions,
   sampleEntries,
-  select, sharesOf,
+  daysOf, select, sharesOf,
   startState,
   textOf,
   valueOf,
@@ -157,4 +157,21 @@ test('shares add up to the whole, whatever is stored', () => {
   assert.equal(sharesOf(numbers, { of: 'drinks', by: 'day' }, names).shares.length, 2);
   const huge = makeContext(example, [entry(1e308, 'a', 1), entry(1e308, 'b', 2)], undefined, now);
   assert.deepEqual(sharesOf(huge, whole, names).shares.map(({ share }) => share), [0.5, 0.5]);
+});
+
+test('day squares cover whole weeks up to today, also over a year and clock change', () => {
+  const entry = (glasses, day, index) => ({ id: String(index), collection: 'drinks', values: { glasses, day }, created_at: '2026-01-01T12:00:00.000Z' });
+  const entries = [[8, '2025-12-31'], [1, '2026-01-02'], [2, '2026-01-02'], [5, '2025-12-21'], [-3, '2026-01-01'], [4, null]].map(([g, d], i) => entry(g, d, i));
+  const friday = new Date(2026, 0, 2, 23, 59);
+  const days = daysOf(makeContext(example, entries, undefined, friday), { of: 'drinks', day: 'day', field: 'glasses', weeks: 2 });
+  assert.equal(days.length, 14);
+  assert.deepEqual([days[0].day, days[13].day], ['2025-12-22', '2026-01-04']);
+  assert.deepEqual(days.filter(({ level }) => level).map(({ day, value, level }) => [day, value, level]), [['2025-12-31', 8, 4], ['2026-01-02', 3, 2]]);
+  assert.deepEqual(days.filter(({ future }) => future).map(({ day }) => day), ['2026-01-03', '2026-01-04']);
+
+  for (const now of [new Date(2026, 2, 30, 0, 5), new Date(2026, 10, 2, 0, 5)]) {
+    const long = daysOf(makeContext(example, [], undefined, now), { of: 'drinks', day: 'day', weeks: 26 });
+    assert.equal(new Set(long.map(({ day }) => day)).size, 182);
+    assert.ok(long.every(({ level }) => level === 0));
+  }
 });

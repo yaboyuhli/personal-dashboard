@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type F
 import { Icon } from '../../window/icons.tsx';
 import { motionOff } from '../../window/useGlide.ts';
 import type { Action, Collection, Field, Part, Recipe, Scalar, Shape } from './recipe.ts';
-import { colorOf, compare, localDay, runActions, select, sharesOf, textOf, valueOf, type Context, type Entries } from './values.ts';
+import { colorOf, compare, localDay, runActions, select, daysOf, sharesOf, textOf, valueOf, type Context, type Entries } from './values.ts';
 import { viewText } from './view-text.ts';
 import './view.css';
 
@@ -277,6 +277,9 @@ function PartView(props: PartProps) {
 
     case 'shares':
       return <Shares part={part} context={context} />;
+
+    case 'days':
+      return <Days part={part} context={context} />;
 
     case 'chart':
       return <EntryChart part={part} context={context} />;
@@ -802,6 +805,32 @@ function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; co
           ))}
         </ul>
       </div>
+    </div>
+  );
+}
+
+function Days({ part, context }: { part: Extract<Part, { part: 'days' }>; context: Context }) {
+  const days = daysOf(context, part);
+  const long = part.weeks > 6; // many weeks run from left to right, a few are read like a calendar
+  const color = colorOf(context, part.color ?? 'accent');
+  const past = days.filter(({ future }) => !future);
+  const summary = viewText.daysSummary(part.name, past.filter(({ value }) => value).length, past.length);
+  return (
+    <div className="rv-chart">
+      <span className="rv-number-label" dir="auto">{part.name}</span>
+      <svg className="rv-days" viewBox={long ? `0 0 ${part.weeks * 12} 84` : `0 0 84 ${part.weeks * 12}`}
+        data-long={long || undefined} role="img" aria-label={summary}>
+        {days.map(({ day, value, future, level }, index) => {
+          const week = Math.floor(index / 7) * 12 + 1;
+          const weekday = index % 7 * 12 + 1;
+          return !future && (
+            <rect key={day} className="rv-day" x={long ? week : weekday} y={long ? weekday : week} width="10" height="10" rx="2.5"
+              style={{ fill: level ? `color-mix(in srgb, ${color} ${10 + level * 22.5}%, var(--surface-card))` : undefined }}>
+              <title>{`${day}: ${textOf(context, [value])}${part.unit ? ' ' + part.unit : ''}`}</title>
+            </rect>
+          );
+        })}
+      </svg>
     </div>
   );
 }

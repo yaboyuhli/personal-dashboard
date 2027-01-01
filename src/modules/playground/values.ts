@@ -297,6 +297,29 @@ export function sharesOf(
   };
 }
 
+// One square for each day of the last weeks, this week included. Level 0 is nothing, 4 the fullest day.
+export function daysOf(
+  context: Context,
+  { of, day: dayField, field, where, weeks }: Pick<Extract<Part, { part: 'days' }>, 'of' | 'day' | 'field' | 'where' | 'weeks'>,
+) {
+  const { today } = getCache(context);
+  const sums = new Map<string, number>();
+  for (const { values } of select(context, of, where)) {
+    const day = toLocalDay(values[dayField] ?? null, today);
+    const amount = field === undefined ? 1 : values[field];
+    if (day === null || typeof amount !== 'number' || !(amount > 0) || !Number.isFinite(amount)) continue;
+    sums.set(day, (sums.get(day) ?? 0) + amount);
+  }
+  const { now } = context;
+  const first = now.getDate() - (now.getDay() + 6) % 7 - (weeks - 1) * 7;
+  const days = Array.from({ length: weeks * 7 }, (_, index) => {
+    const day = localDay(new Date(now.getFullYear(), now.getMonth(), first + index));
+    return { day, value: sums.get(day) ?? 0, future: day > today };
+  });
+  const most = Math.max(...days.map(({ value }) => value));
+  return days.map(entry => ({ ...entry, level: entry.value ? Math.max(1, Math.ceil(entry.value / most * 4)) : 0 }));
+}
+
 export function textOf(context: Context, text: Text): string {
   if (typeof text === 'string') return text;
   let out = '';

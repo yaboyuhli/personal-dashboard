@@ -21,6 +21,7 @@ const equal = (previous: unknown, next: unknown) => JSON.stringify(previous) ===
 export function useLive<T>(token: string, moduleId: string, operation: string, input: unknown = null) {
   const inputKey = JSON.stringify(input) ?? 'null';
   const key = `${operation}:${inputKey}`;
+  const [attempt, setAttempt] = useState(0);
   const [snapshot, setSnapshot] = useState<Snapshot<T>>(() =>
     ({ token, key, data: recall(token, key) as T | undefined, error: null }));
 
@@ -61,8 +62,9 @@ export function useLive<T>(token: string, moduleId: string, operation: string, i
       unsubscribe();
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [token, moduleId, operation, inputKey, key]);
+  }, [token, moduleId, operation, inputKey, key, attempt]);
 
-  if (snapshot.token === token && snapshot.key === key) return snapshot;
-  return { data: recall(token, key) as T | undefined, error: null };
+  const reload = () => setAttempt(n => n + 1);
+  if (snapshot.token === token && snapshot.key === key) return { ...snapshot, reload };
+  return { data: recall(token, key) as T | undefined, error: null, reload };
 }

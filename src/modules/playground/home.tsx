@@ -45,9 +45,16 @@ export function useToday(): Date {
   return now;
 }
 
-// Per-widget serialized save queue across unmounts so returning to Home never brings back older kept state.
+// Per-widget serialized save queue across unmounts so saves and timer completions never drop or reorder.
 const saveChains = new Map<string, Promise<void>>();
 const pendingKept = new Map<string, Record<string, Scalar>>();
+
+function enqueueWork<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const previous = saveChains.get(key) ?? Promise.resolve();
+  const next = previous.then(work, work);
+  saveChains.set(key, next.then(() => {}, () => {}));
+  return next;
+}
 
 function enqueueKeepState(
   token: string,
@@ -57,14 +64,11 @@ function enqueueKeepState(
 ) {
   const key = `${token}:${id}`;
   pendingKept.set(key, state);
-  const previous = saveChains.get(key) ?? Promise.resolve();
-  const next = previous.then(async () => {
+  return enqueueWork(key, async () => {
     const result = await window.dashboard.call(token, 'playground.keep_state', { id, state });
     if (pendingKept.get(key) === state) pendingKept.delete(key);
     onDone?.(result.ok, state);
   });
-  saveChains.set(key, next);
-  return next;
 }
 
 function keptValues(recipe: Recipe, state: Record<string, Scalar>): Record<string, Scalar> {
@@ -86,7 +90,8 @@ function PlaygroundHomeWidget({ token, item }: { token: string; item: HomeRecipe
 
   const initialKept = keptValues(item.recipe, startState(item.recipe, pendingKept.get(key) ?? item.state));
   const latestKeptRef = useRef<Record<string, Scalar>>(initialKept);
-  const savedKeptTextRef = useRef(JSON.stringify(initialKept));
+  const queuedKeptTextRef = useRef(JSON.stringify(initialKept));
+  const prevRecipeTextRef = useRef(JSON.stringify(item.recipe));
   const userChangedRef = useRef(new Set<string>());
   const dirtyRef = useRef(false);
   const timerRef = useRef<number>(0);
@@ -97,23 +102,38 @@ function PlaygroundHomeWidget({ token, item }: { token: string; item: HomeRecipe
     return () => { mountedRef.current = false; };
   }, []);
 
-  // Merge fresh kept values from playground.home for fields the user has not changed since.
+  // Only reset non-kept state on a new recipe; on a refresh, only update untouched kept fields.
   useEffect(() => {
-    if (pendingKept.has(key)) return;
-    const fresh = startState(item.recipe, item.state);
+    const recipeText = JSON.stringify(item.recipe);
+    const recipeChanged = recipeText !== prevRecipeTextRef.current;
+    prevRecipeTextRef.current = recipeText;
+
+    if (pendingKept.has(key) && !recipeChanged) return;
+    const fresh = startState(item.recipe, pendingKept.get(key) ?? item.state);
     setState(current => {
-      const next = { ...startState(item.recipe, current) };
+      if (recipeChanged) {
+        const next = { ...fresh };
+        for (const def of item.recipe.state) {
+          if (def.keep && userChangedRef.current.has(def.id) && def.id in current) {
+            next[def.id] = current[def.id];
+          }
+        }
+        return next;
+      }
+      let changed = false;
+      const next = { ...current };
       for (const def of item.recipe.state) {
-        if (def.keep && !userChangedRef.current.has(def.id)) {
+        if (def.keep && !userChangedRef.current.has(def.id) && next[def.id] !== fresh[def.id]) {
           next[def.id] = fresh[def.id];
+          changed = true;
         }
       }
-      return next;
+      return changed ? next : current;
     });
-    const kept = keptValues(item.recipe, fresh);
-    if (userChangedRef.current.size === 0) {
+    if (!pendingKept.has(key) && userChangedRef.current.size === 0) {
+      const kept = keptValues(item.recipe, fresh);
       latestKeptRef.current = kept;
-      savedKeptTextRef.current = JSON.stringify(kept);
+      queuedKeptTextRef.current = JSON.stringify(kept);
     }
   }, [item.recipe, item.state, key]);
 
@@ -121,15 +141,15 @@ function PlaygroundHomeWidget({ token, item }: { token: string; item: HomeRecipe
     if (!dirtyRef.current) return;
     const toSave = latestKeptRef.current;
     const text = JSON.stringify(toSave);
-    if (text === savedKeptTextRef.current) {
+    if (text === queuedKeptTextRef.current) {
       dirtyRef.current = false;
       return;
     }
     dirtyRef.current = false;
+    queuedKeptTextRef.current = text;
     void enqueueKeepState(token, item.id, toSave, (ok, saved) => {
       if (!mountedRef.current) return;
       if (ok) {
-        savedKeptTextRef.current = JSON.stringify(saved);
         for (const [field, val] of Object.entries(saved)) {
           if (latestKeptRef.current[field] === val) userChangedRef.current.delete(field);
         }
@@ -163,16 +183,17 @@ function PlaygroundHomeWidget({ token, item }: { token: string; item: HomeRecipe
   }, [item.recipe, flush]);
 
   const runMutation = useCallback(async (operation: string, input: unknown) => {
-    setBusy(true);
-    setError('');
-    const result = await window.dashboard.call(token, operation, input);
-    setBusy(false);
-    if (!result.ok) {
-      setError(en.saveFailed);
-      return false;
+    if (mountedRef.current) {
+      setBusy(true);
+      setError('');
     }
-    return true;
-  }, [token]);
+    const result = await enqueueWork(key, () => window.dashboard.call(token, operation, input));
+    if (mountedRef.current) {
+      setBusy(false);
+      if (!result.ok) setError(en.saveFailed);
+    }
+    return result.ok;
+  }, [token, key]);
 
   const handleAdd = useCallback((collection: string, values: Record<string, Scalar>) =>
     runMutation('playground.add_entry', { id: item.id, collection, values }), [item.id, runMutation]);
@@ -204,7 +225,7 @@ function PlaygroundHomeWidget({ token, item }: { token: string; item: HomeRecipe
 }
 
 export function usePlaygroundWidgets(token: string): LiveWidgetsResult {
-  const { data, error } = useLive<HomeRecipe[]>(token, manifest.id, 'playground.home');
+  const { data, error, reload } = useLive<HomeRecipe[]>(token, manifest.id, 'playground.home');
   const itemsRef = useRef(new Map<string, HomeRecipe>());
   const componentsRef = useRef(new Map<string, ComponentType<{ token: string }>>());
 
@@ -236,5 +257,5 @@ export function usePlaygroundWidgets(token: string): LiveWidgetsResult {
   }, [data]);
 
   const status = data !== undefined ? 'ready' : error ? 'error' : 'loading';
-  return { widgets, status };
+  return { widgets, status, retry: reload };
 }

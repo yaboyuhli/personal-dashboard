@@ -24,6 +24,8 @@ export interface HomeProps {
   now: Date;
   widgets: readonly HomeWidget[];
   widgetsReady?: boolean;
+  widgetsFailed?: boolean;
+  onRetryWidgets?: () => void;
   readyLiveModules?: readonly string[];
   due?: ReactNode;
 }
@@ -95,7 +97,9 @@ function WidgetCard({ widget, actions, resize, onMove, position, wide, stagger }
   );
 }
 
-export function Home({ token, name, now, widgets, widgetsReady = true, readyLiveModules = [], due }: HomeProps) {
+export function Home({
+  token, name, now, widgets, widgetsReady = true, widgetsFailed = false, onRetryWidgets, readyLiveModules = [], due,
+}: HomeProps) {
   const greeting = greetingForHour(now.getHours());
   const formattedDate = formatDate(now);
   const [saved, setSaved] = useState<HomeLayout>();
@@ -360,6 +364,12 @@ export function Home({ token, name, now, widgets, widgetsReady = true, readyLive
         </div>
       </header>
       {!!error && <p role="alert">{error}</p>}
+      {widgetsFailed && (
+        <p role="alert" className="home-widget-controls">
+          <span>{homeText.widgetsLoadError}</span>
+          {onRetryWidgets && <button type="button" onClick={onRetryWidgets}>{homeText.retry}</button>}
+        </p>
+      )}
       <div role="status" className="home-announcement">{draft && announcement}</div>
       {draft && !wide && <p className="home-grid-note">{homeText.narrow}</p>}
       {due}

@@ -67,6 +67,17 @@ export function RecipeView({
     }
   };
 
+  // Timer completions bypass the locked guard and go straight to the widget's save queue.
+  const runDone: ActionsRunner = async actions => {
+    const result = runActions({ ...context, now: new Date() }, actions);
+    if (result.state !== context.state) {
+      onState(result.state);
+    }
+    for (const item of result.add) {
+      void onAdd(item.collection, item.values);
+    }
+  };
+
   return (
     <div className="rv-root" data-hidden={hidden ? 'true' : undefined}>
       <PartView
@@ -74,6 +85,7 @@ export function RecipeView({
         context={context}
         locked={locked}
         onRun={run}
+        onDone={runDone}
         onState={onState}
         onAdd={onAdd}
         onEdit={onEdit}
@@ -89,6 +101,7 @@ type PartProps = {
   context: Context;
   locked: boolean;
   onRun: ActionsRunner;
+  onDone: ActionsRunner;
   onState: (next: Record<string, Scalar>) => void;
   onAdd: (collection: string, values: Record<string, Scalar>) => Promise<boolean>;
   onEdit: (entryId: string, values: Record<string, Scalar>) => Promise<boolean>;
@@ -97,7 +110,7 @@ type PartProps = {
 };
 
 function PartView(props: PartProps) {
-  const { part, context, locked, onRun, onState, onAdd, onEdit, onRemove, setSaving } = props;
+  const { part, context, locked, onRun, onDone, onState, onAdd, onEdit, onRemove, setSaving } = props;
 
   switch (part.part) {
     case 'row':
@@ -266,7 +279,7 @@ function PartView(props: PartProps) {
       return <EntryChart part={part} context={context} />;
 
     case 'timer':
-      return <TimerPart part={part} locked={locked} onRun={onRun} />;
+      return <TimerPart part={part} onDone={onDone} />;
 
     case 'drawing':
       return <DrawingPart part={part} context={context} locked={locked} onRun={onRun} />;
@@ -381,6 +394,22 @@ function EntryForm({
 
   const [values, setValues] = useState<Record<string, string | boolean>>(emptyDraft);
   const [error, setError] = useState<string | null>(null);
+  const touchedDatesRef = useRef(new Set<string>());
+  const currentDay = localDay(context.now);
+
+  useEffect(() => {
+    setValues(current => {
+      let changed = false;
+      const next = { ...current };
+      for (const f of fields) {
+        if (f.type === 'date' && !touchedDatesRef.current.has(f.id) && next[f.id] !== currentDay) {
+          next[f.id] = currentDay;
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [currentDay]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -432,7 +461,10 @@ function EntryForm({
         setValues(current => {
           const next = { ...current };
           for (const f of fields) {
-            if (current[f.id] === sent[f.id]) next[f.id] = fresh[f.id];
+            if (current[f.id] === sent[f.id]) {
+              next[f.id] = fresh[f.id];
+              if (f.type === 'date') touchedDatesRef.current.delete(f.id);
+            }
           }
           return next;
         });
@@ -480,10 +512,11 @@ function EntryForm({
             </div>
           );
         }
+        const showUnit = field.unit && field.unit.toLowerCase() !== field.name.toLowerCase();
         return (
           <div key={field.id} className="rv-field">
             <label className="rv-field-label" htmlFor={inputId} dir="auto">
-              {field.unit ? `${field.name} (${field.unit})` : field.name}
+              {showUnit ? `${field.name} (${field.unit})` : field.name}
             </label>
             <input
               id={inputId}
@@ -492,7 +525,10 @@ function EntryForm({
               dir={field.type === 'text' ? 'auto' : undefined}
               required={field.required}
               value={String(val ?? '')}
-              onChange={e => setValues(prev => ({ ...prev, [field.id]: e.target.value }))}
+              onChange={e => {
+                if (field.type === 'date') touchedDatesRef.current.add(field.id);
+                setValues(prev => ({ ...prev, [field.id]: e.target.value }));
+              }}
             />
           </div>
         );
@@ -731,27 +767,18 @@ function formatTimer(totalSeconds: number): string {
 
 function TimerPart({
   part,
-  locked,
-  onRun,
+  onDone,
 }: {
   part: Extract<Part, { part: 'timer' }>;
-  locked: boolean;
-  onRun: ActionsRunner;
+  onDone: ActionsRunner;
 }) {
   const totalMs = part.seconds * 1000;
   const [remainingMs, setRemainingMs] = useState(totalMs);
   const [running, setRunning] = useState(false);
-  const [pendingDone, setPendingDone] = useState(false);
   const endAtRef = useRef<number | null>(null);
   const doneFiredRef = useRef(false);
-  const onRunRef = useRef(onRun);
-  onRunRef.current = onRun;
-
-  useEffect(() => {
-    if (!pendingDone || locked || !part.done) return;
-    setPendingDone(false);
-    void onRunRef.current(part.done);
-  }, [pendingDone, locked, part.done]);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
 
   useEffect(() => {
     if (!running || endAtRef.current === null) return;
@@ -764,7 +791,7 @@ function TimerPart({
         setRunning(false);
         if (!doneFiredRef.current && part.done) {
           doneFiredRef.current = true;
-          setPendingDone(true);
+          void onDoneRef.current(part.done);
         }
       }
     };
@@ -794,14 +821,13 @@ function TimerPart({
     setRunning(false);
     if (left === 0 && !doneFiredRef.current && part.done) {
       doneFiredRef.current = true;
-      setPendingDone(true);
+      void onDoneRef.current(part.done);
     }
   };
 
   const reset = () => {
     endAtRef.current = null;
     doneFiredRef.current = false;
-    setPendingDone(false);
     setRunning(false);
     setRemainingMs(totalMs);
   };

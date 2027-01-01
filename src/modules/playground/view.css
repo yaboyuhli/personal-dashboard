@@ -243,6 +243,11 @@
   color: var(--danger);
 }
 
+.rv-form + .rv-list,
+.rv-form + .rv-empty {
+  margin-block-start: var(--space-2);
+}
+
 /* List */
 .rv-list {
   list-style: none;

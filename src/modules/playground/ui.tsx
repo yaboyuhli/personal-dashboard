@@ -22,15 +22,17 @@ function statusLabel(item: WidgetSummary) {
   return item.changed ? en.statusChanged : en.statusOnHome;
 }
 
-function DeleteDialog({ title, count, loadError, onConfirm, onCancel }: {
+function DeleteDialog({ token, widgetId, title, onConfirm, onCancel }: {
+  token: string;
+  widgetId: string;
   title: string;
-  count: number | undefined;
-  loadError: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [count, setCount] = useState(0);
 
   useLayoutEffect(() => {
     const el = dialog.current;
@@ -39,11 +41,25 @@ function DeleteDialog({ title, count, loadError, onConfirm, onCancel }: {
     return () => el?.close();
   }, []);
 
-  const waiting = count === undefined && !loadError;
+  useEffect(() => {
+    let live = true;
+    void window.dashboard.call(token, 'playground.entries', { id: widgetId }).then(result => {
+      if (!live) return;
+      if (result.ok) {
+        setCount((result.value as WidgetEntry[]).length);
+        setStatus('ready');
+      } else {
+        setStatus('error');
+      }
+    });
+    return () => { live = false; };
+  }, [token, widgetId]);
+
+  const waiting = status === 'loading';
   const body = waiting
     ? en.loadingEntries
-    : loadError
-      ? `This will permanently delete "${title}" and any saved entries (could not check how many).`
+    : status === 'error'
+      ? `This will permanently delete "${title}" and any saved entries (the number of saved entries is unknown).`
       : `This will permanently delete "${title}" and ${count === 1 ? '1 saved entry' : `${count} saved entries`}.`;
 
   return (
@@ -89,7 +105,7 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
   const { data: readData, error: readError } = useLive<{ id: string; recipe: Recipe }>(
     token, manifest.id, 'playground.read', { id: summary.id },
   );
-  const { data: savedEntries, error: entriesError } = useLive<WidgetEntry[]>(
+  const { data: savedEntries } = useLive<WidgetEntry[]>(
     token, manifest.id, 'playground.entries', { id: summary.id },
   );
   const recipe = readData?.recipe;
@@ -103,12 +119,16 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
   const [icon, setIcon] = useState<IconName>('target');
   const [width, setWidth] = useState(4);
   const [height, setHeight] = useState(8);
+  const [touched, setTouched] = useState<{ title: boolean; icon: boolean; width: boolean; height: boolean }>({
+    title: false, icon: false, width: false, height: false,
+  });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const prevRecipeKeyRef = useRef('');
-  const editedRef = useRef(false);
+  const touchedRef = useRef(touched);
+  touchedRef.current = touched;
 
   const resetSample = useCallback((nextRecipe: Recipe) => {
     setLocalEntries(sampleEntries(nextRecipe, new Date()));
@@ -116,11 +136,10 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
   }, []);
 
   const formDirty = !!recipe && (
-    title !== recipe.title ||
-    icon !== recipe.icon ||
-    (!summary.added && (width !== recipe.size.w || height !== recipe.size.h))
+    (touched.title && title !== recipe.title) ||
+    (touched.icon && icon !== recipe.icon) ||
+    (!summary.added && ((touched.width && width !== recipe.size.w) || (touched.height && height !== recipe.size.h)))
   );
-  editedRef.current = formDirty;
 
   useEffect(() => {
     if (!recipe) return;
@@ -129,13 +148,13 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
     prevRecipeKeyRef.current = recipeKey;
 
     resetSample(recipe);
-    if (changedExternally && editedRef.current) {
+    const t = touchedRef.current;
+    if (!t.title) setTitle(recipe.title);
+    if (!t.icon) setIcon(recipe.icon);
+    if (!t.width || summary.added) setWidth(recipe.size.w);
+    if (!t.height || summary.added) setHeight(recipe.size.h);
+    if (changedExternally && (t.title || t.icon || (!summary.added && (t.width || t.height)))) {
       setNotice(en.draftUpdated);
-    } else {
-      setTitle(recipe.title);
-      setIcon(recipe.icon);
-      setWidth(recipe.size.w);
-      setHeight(recipe.size.h);
     }
   }, [recipeKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -209,16 +228,17 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
     setNotice('');
     const next: Recipe = {
       ...recipe,
-      title: title.trim(),
-      icon,
+      title: touched.title ? title.trim() : recipe.title,
+      icon: touched.icon ? icon : recipe.icon,
       size: summary.added ? recipe.size : {
-        w: Math.max(2, Math.min(12, Math.round(width))),
-        h: Math.max(2, Math.min(40, Math.round(height))),
+        w: touched.width ? Math.max(2, Math.min(12, Math.round(width))) : recipe.size.w,
+        h: touched.height ? Math.max(2, Math.min(40, Math.round(height))) : recipe.size.h,
       },
     };
     const result = await window.dashboard.call(token, 'playground.draft', { id: summary.id, recipe: next });
     setBusy(false);
-    if (!result.ok) setError(en.saveFailed);
+    if (result.ok) setTouched({ title: false, icon: false, width: false, height: false });
+    else setError(en.saveFailed);
   }
 
   async function deleteForever() {
@@ -315,11 +335,17 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
           <label>
             {en.fieldTitle}
             <input type="text" required minLength={1} maxLength={40} value={title} disabled={busy}
-              onChange={event => setTitle(event.target.value)} />
+              onChange={event => {
+                setTitle(event.target.value);
+                setTouched(prev => ({ ...prev, title: true }));
+              }} />
           </label>
           <label>
             {en.fieldIcon}
-            <select value={icon} disabled={busy} onChange={event => setIcon(event.target.value as IconName)}>
+            <select value={icon} disabled={busy} onChange={event => {
+              setIcon(event.target.value as IconName);
+              setTouched(prev => ({ ...prev, icon: true }));
+            }}>
               {iconNames.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
           </label>
@@ -329,12 +355,18 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
             <label>
               {en.fieldWidth}
               <input type="number" required min={2} max={12} value={width} disabled={busy}
-                onChange={event => setWidth(Number(event.target.value))} />
+                onChange={event => {
+                  setWidth(Number(event.target.value));
+                  setTouched(prev => ({ ...prev, width: true }));
+                }} />
             </label>
             <label>
               {en.fieldHeight}
               <input type="number" required min={2} max={40} value={height} disabled={busy}
-                onChange={event => setHeight(Number(event.target.value))} />
+                onChange={event => {
+                  setHeight(Number(event.target.value));
+                  setTouched(prev => ({ ...prev, height: true }));
+                }} />
             </label>
           </>}
           <button className="pg-details-submit" disabled={busy || !formDirty}>{en.saveDetails}</button>
@@ -348,9 +380,9 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
 
       {confirmDelete && (
         <DeleteDialog
+          token={token}
+          widgetId={summary.id}
           title={recipe.title}
-          count={savedEntries?.length}
-          loadError={Boolean(entriesError)}
           onConfirm={() => void deleteForever()}
           onCancel={() => setConfirmDelete(false)}
         />

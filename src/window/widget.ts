@@ -21,4 +21,5 @@ export type LiveWidget = {
 export type LiveWidgetsResult = {
   widgets: readonly LiveWidget[];
   status: 'loading' | 'ready' | 'error';
+  retry?: () => void;
 };

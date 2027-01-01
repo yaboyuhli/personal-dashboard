@@ -215,9 +215,15 @@ const liveWidgetHooks = modules.flatMap(({ manifest, useWidgets }) =>
 function DashboardHome({ token, name, due }: { token: string; name: string; due: ReactNode }) {
   const [now, setNow] = useState(() => new Date());
   const liveResults = liveWidgetHooks.map(({ moduleId, useWidgets }) => ({ moduleId, ...useWidgets(token) }));
-  const widgetsReady = liveResults.every(result => result.status !== 'loading');
+  const widgetsReady = liveResults.every(result => result.status === 'ready');
+  const widgetsFailed = liveResults.some(result => result.status === 'error');
   const readyLiveModules = liveResults.filter(result => result.status === 'ready').map(result => result.moduleId);
   const liveWidgets = liveResults.flatMap(result => result.widgets);
+  const retryWidgets = () => {
+    for (const result of liveResults) {
+      if (result.status === 'error') result.retry?.();
+    }
+  };
   useEffect(() => {
     let timer: number;
     function update() {
@@ -234,7 +240,8 @@ function DashboardHome({ token, name, due }: { token: string; name: string; due:
     };
   }, []);
 
-  return <Home token={token} name={name} now={now} due={due} widgetsReady={widgetsReady} readyLiveModules={readyLiveModules} widgets={[
+  return <Home token={token} name={name} now={now} due={due} widgetsReady={widgetsReady}
+    widgetsFailed={widgetsFailed} onRetryWidgets={retryWidgets} readyLiveModules={readyLiveModules} widgets={[
     ...modules.flatMap(({ manifest, widgets }) =>
       widgets.map(({ id, titleKey, size, Widget }) => ({
         id, title: manifest.translations.en[titleKey], size, content: <Widget key={id} token={token} />,

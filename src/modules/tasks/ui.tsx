@@ -1,19 +1,25 @@
 import { useState, type FormEvent } from 'react';
 import { useLive } from '../../shared/useLive.ts';
+import type { WidgetContribution } from '../../window/widget.ts';
 import type { Task } from './contracts.ts';
 import en from './en.ts';
 import manifest from './manifest.ts';
 
-function sameTasks(previous: Task[], next: Task[]) {
-  return previous.length === next.length && previous.every((task, index) => {
-    const other = next[index];
-    return task.id === other.id && task.title === other.title &&
-      task.done === other.done && task.created_at === other.created_at;
-  });
+export default function TasksPage({ token }: { token: string }) {
+  return <><h1>{en.navigation}</h1><TaskList token={token} /></>;
 }
 
-export default function TasksPage({ token }: { token: string }) {
-  const { data: tasks, error: loadError } = useLive(token, manifest.id, 'tasks.list', null, sameTasks);
+function TasksWidget({ token }: { token: string }) {
+  return <TaskList token={token} openOnly />;
+}
+
+export const widgets = [
+  { id: 'tasks.next', titleKey: 'nextTasks', size: 'medium', Widget: TasksWidget },
+] satisfies WidgetContribution[];
+
+function TaskList({ token, openOnly = false }: { token: string; openOnly?: boolean }) {
+  const { data, error: loadError } = useLive<Task[]>(token, manifest.id, 'tasks.list');
+  const tasks = openOnly ? data?.filter(task => !task.done).slice(0, 5) : data;
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -39,17 +45,16 @@ export default function TasksPage({ token }: { token: string }) {
 
   return (
     <>
-      <h1>{en.navigation}</h1>
       <form onSubmit={add}>
         <label>{en.title} <input required value={title} onChange={event => setTitle(event.target.value)} /></label>
-        <button disabled={busy}>{en.add}</button>
+        <button className="button-primary" disabled={busy}>{en.add}</button>
       </form>
       {error && <p role="alert">{error}</p>}
       {loadError && <p role="alert">{en.loadFailed}</p>}
-      {tasks === undefined && !loadError && <p role="status">{en.loading}</p>}
-      {tasks?.length === 0 && <p>{en.empty}</p>}
+      {!data && !loadError && <p role="status">{en.loading}</p>}
+      {tasks?.length === 0 && <p>{openOnly && data?.length ? en.noOpenTasks : en.empty}</p>}
       {Boolean(tasks?.length) && (
-        <ul>
+        <ul className="checkbox-list">
           {tasks?.map(task => (
             <li key={task.id}>
               <label>

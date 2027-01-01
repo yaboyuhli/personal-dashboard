@@ -1,0 +1,197 @@
+.welcome-overlay {
+  --welcome-bg: #f7f8fb;
+  --welcome-bg-accent: radial-gradient(
+    circle at 50% 42%,
+    rgba(99, 132, 255, 0.12) 0%,
+    rgba(168, 125, 255, 0.06) 35%,
+    transparent 70%
+  );
+  --welcome-fg: #141824;
+  --welcome-skip-fg: #3b4256;
+  --welcome-skip-bg: rgba(20, 24, 36, 0.05);
+  --welcome-skip-bg-hover: rgba(20, 24, 36, 0.1);
+  --welcome-skip-border: rgba(20, 24, 36, 0.16);
+  --welcome-focus: #3558d6;
+  --welcome-ring-a: #4f6ef7;
+  --welcome-ring-b: #8b6cf6;
+  --welcome-ring-c: #38bdf8;
+  --welcome-ring-track: rgba(20, 24, 36, 0.08);
+  --welcome-glow: rgba(99, 132, 255, 0.28);
+
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding-block: clamp(1.5rem, 4vb, 3.5rem);
+  padding-inline: clamp(1.25rem, 4vi, 3.5rem);
+  background-color: var(--welcome-bg);
+  background-image: var(--welcome-bg-accent);
+  color: var(--welcome-fg);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  cursor: pointer;
+  user-select: none;
+  opacity: 1;
+  transition: opacity 350ms ease;
+}
+
+@media (prefers-color-scheme: dark) {
+  .welcome-overlay {
+    --welcome-bg: #0c0f17;
+    --welcome-bg-accent: radial-gradient(
+      circle at 50% 42%,
+      rgba(110, 142, 255, 0.16) 0%,
+      rgba(168, 125, 255, 0.08) 35%,
+      transparent 70%
+    );
+    --welcome-fg: #f3f5fa;
+    --welcome-skip-fg: #c7cedf;
+    --welcome-skip-bg: rgba(243, 245, 250, 0.06);
+    --welcome-skip-bg-hover: rgba(243, 245, 250, 0.12);
+    --welcome-skip-border: rgba(243, 245, 250, 0.18);
+    --welcome-focus: #8fa8ff;
+    --welcome-ring-a: #7c96ff;
+    --welcome-ring-b: #b38cff;
+    --welcome-ring-c: #67d4ff;
+    --welcome-ring-track: rgba(243, 245, 250, 0.1);
+    --welcome-glow: rgba(124, 150, 255, 0.34);
+  }
+}
+
+.welcome-overlay.welcome-fading {
+  opacity: 0;
+}
+
+.welcome-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(1.25rem, 3.5vmin, 2.5rem);
+  max-inline-size: min(44rem, 90vi);
+  text-align: center;
+  animation: welcome-enter 450ms ease-out both;
+}
+
+.welcome-ring {
+  position: relative;
+  inline-size: clamp(6rem, 18vmin, 12rem);
+  block-size: clamp(6rem, 18vmin, 12rem);
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: radial-gradient(
+    circle,
+    transparent 62%,
+    var(--welcome-ring-track) 63%,
+    transparent 65%
+  );
+}
+
+.welcome-ring::before,
+.welcome-ring::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    var(--welcome-ring-a) 90deg,
+    var(--welcome-ring-b) 190deg,
+    var(--welcome-ring-c) 275deg,
+    transparent 350deg
+  );
+  animation: welcome-spin 6s linear infinite;
+}
+
+.welcome-ring::before {
+  filter: blur(clamp(8px, 1.5vmin, 18px));
+  opacity: 0.65;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 8px), #000 calc(100% - 3px));
+}
+
+.welcome-ring::after {
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  box-shadow: 0 0 clamp(10px, 2vmin, 24px) var(--welcome-glow);
+}
+
+.welcome-greeting {
+  color: inherit;
+  margin-block: 0;
+  margin-inline: 0;
+  font-size: clamp(1.5rem, 4vmin, 3.25rem);
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.welcome-name {
+  unicode-bidi: isolate;
+}
+
+.welcome-skip {
+  position: fixed;
+  inset-block-end: clamp(1.25rem, 3.5vb, 2.75rem);
+  inset-inline-end: clamp(1.25rem, 3.5vi, 2.75rem);
+  padding-block: 0.5rem;
+  padding-inline: 1rem;
+  min-block-size: auto;
+  box-shadow: none;
+  border: 1px solid var(--welcome-skip-border);
+  border-radius: 999px;
+  background-color: var(--welcome-skip-bg);
+  color: var(--welcome-skip-fg);
+  font: inherit;
+  font-size: clamp(0.875rem, 1.4vmin, 1rem);
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.welcome-overlay .welcome-skip:hover:not(:disabled) {
+  background-color: var(--welcome-skip-bg-hover);
+  border-color: var(--welcome-skip-border);
+}
+
+.welcome-skip:focus-visible {
+  outline: 2px solid var(--welcome-focus);
+  outline-offset: 3px;
+}
+
+@keyframes welcome-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes welcome-enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-content,
+  .welcome-ring::before,
+  .welcome-ring::after {
+    animation: none;
+  }
+
+  .welcome-overlay {
+    transition: opacity 200ms ease;
+  }
+}
+
+html:has(.welcome-overlay) {
+  overflow: hidden;
+}

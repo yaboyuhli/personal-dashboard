@@ -121,6 +121,55 @@ function validate(schema, value, file) {
   return result.data;
 }
 
+function checkWidgets(file, { id, translations }, ids) {
+  // Read metadata without executing renderer code or importing TSX.
+  const source = ts.createSourceFile(file, ts.sys.readFile(file), ts.ScriptTarget.Latest, true);
+  const couldExportWidgets = source.statements.some(node => ts.isExportDeclaration(node) ||
+    node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword) &&
+    (ts.isVariableStatement(node) || node.name?.getText(source) === 'widgets'));
+  if (!couldExportWidgets) return;
+
+  const program = ts.createProgram([file], {
+    module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
+    jsx: ts.JsxEmit.Preserve, noLib: true, types: [],
+  });
+  const checker = program.getTypeChecker();
+  const entry = checker.getSymbolAtLocation(program.getSourceFile(file));
+  const exported = entry && checker.getExportsOfModule(entry).find(symbol => symbol.name === 'widgets');
+  if (!exported) return;
+  const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
+  const declaration = symbol.valueDeclaration;
+  let list = declaration && ts.isVariableDeclaration(declaration) ? declaration.initializer : undefined;
+  while (list && (ts.isSatisfiesExpression(list) || ts.isAsExpression(list) || ts.isParenthesizedExpression(list))) {
+    list = list.expression;
+  }
+  if (!list || !ts.isArrayLiteralExpression(list)) fail(file, 'widgets must be an exported array literal');
+  for (const widget of list.elements) {
+    if (!ts.isObjectLiteralExpression(widget)) fail(file, 'widget must be an object literal');
+    if (widget.properties.some(property => ts.isSpreadAssignment(property) ||
+        property.name && ts.isComputedPropertyName(property.name))) {
+      fail(file, 'widget properties must be declared directly');
+    }
+    const field = name => {
+      const property = widget.properties.find(property => ts.isPropertyAssignment(property) &&
+        (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) && property.name.text === name);
+      const value = property?.initializer;
+      if (!value || !ts.isStringLiteralLike(value)) fail(file, `widget ${name} must be a string literal`);
+      return value.text;
+    };
+    const widgetId = field('id');
+    const title = field('titleKey');
+    if (!widgetId.startsWith(id + '.') || !widgetId.slice(id.length + 1).trim()) {
+      fail(file, `widget must use the ${id}. prefix and a name: ${widgetId}`);
+    }
+    if (ids.has(widgetId)) fail(file, `duplicate widget id: ${widgetId}`);
+    ids.add(widgetId);
+    if (!Object.hasOwn(translations.en, title) || !translations.en[title].trim()) {
+      fail(file, `missing English title for widget: ${widgetId}`);
+    }
+  }
+}
+
 export async function checkModules(root = project) {
   root = path.resolve(root);
   const directory = path.join(root, 'src', 'modules');
@@ -159,6 +208,7 @@ export async function checkModules(root = project) {
 
   const names = new Set();
   const toolNames = new Set();
+  const widgetIds = new Set();
   for (const module of modules) {
     const manifest = module.data;
     const { id } = manifest;
@@ -166,6 +216,7 @@ export async function checkModules(root = project) {
       fail(module.manifest, `folder name ${module.folder} differs from module id ${id}`);
     }
     if (!manifest.translations.en.navigation) fail(module.manifest, 'missing en navigation text');
+    checkWidgets(module.ui, manifest, widgetIds);
     for (const [permission, label] of Object.entries(manifest.permissions)) {
       if (!permission.startsWith(`${id}.`) || !permission.slice(id.length + 1).trim()) {
         fail(module.manifest, `permission must use the ${id}. prefix and a name: ${permission}`);

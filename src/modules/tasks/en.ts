@@ -1,5 +1,7 @@
 export default {
   navigation: 'Tasks',
+  nextTasks: 'Next tasks',
+  noOpenTasks: 'There are no open tasks.',
   permissionRead: 'Read tasks',
   permissionWrite: 'Change tasks',
   'tasks.list': 'List tasks',

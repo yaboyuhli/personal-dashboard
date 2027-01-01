@@ -1,8 +1,12 @@
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, ipcMain, session, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session, type IpcMainInvokeEvent } from 'electron';
 import { migrations, operations, operationLabels, permissionLabels } from '../generated/core.ts';
-import { accessChannels, approvalChanged, callChannel, dataChanged, profileChannels, type CallResult } from '../shared/bridge.ts';
+import {
+  accessChannels, approvalChanged, callChannel, dataChanged, profileChannels, unsavedChannel, welcomeChannel,
+  type CallResult,
+} from '../shared/bridge.ts';
 import { Profiles } from './profiles.ts';
+import { leaveText } from '../shared/leave-text.ts';
 
 export function startDashboard(directory: URL, onReady?: (profiles: Profiles) => void) {
   const windowDirectory = new URL('window/', directory);
@@ -10,6 +14,8 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
   const assets = new URL('assets/', windowDirectory);
   const preload = fileURLToPath(new URL('preload.cjs', directory));
   let window: BrowserWindow | undefined;
+  let allowClose = () => true;
+  let resetUnsaved = () => {};
 
   function openWindow() {
     const current = new BrowserWindow({
@@ -24,7 +30,11 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
     current.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     current.webContents.on('will-frame-navigate', event => event.preventDefault());
     current.webContents.on('will-redirect', event => event.preventDefault());
-    current.on('closed', () => { window = undefined; });
+    current.on('close', event => { if (!allowClose()) event.preventDefault(); });
+    current.on('closed', () => {
+      window = undefined;
+      resetUnsaved();
+    });
     void current.loadURL(page.href);
   }
 
@@ -71,13 +81,31 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       register(accessChannels.set, (token, name, granted) => profiles.setPermission(token, name, granted));
       register(accessChannels.pending, token => profiles.pendingApproval(token));
       register(accessChannels.decide, (token, id, approve) => profiles.decideApproval(token, id, approve));
+      register(welcomeChannel, token => profiles.welcome(token));
+      register(unsavedChannel, (token, dirty) => profiles.setUnsaved(token, dirty));
 
       let quitting = false;
       let closed = false;
+      resetUnsaved = () => profiles.clearUnsaved();
+      allowClose = () => {
+        if (quitting || !window || !profiles.hasUnsaved()) return true;
+        try {
+          return dialog.showMessageBoxSync(window, {
+            type: 'question',
+            message: leaveText.question,
+            buttons: [leaveText.stay, leaveText.leave],
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true,
+          }) === 1;
+        } catch {
+          return true;
+        }
+      };
       app.on('before-quit', event => {
         if (closed) return;
         event.preventDefault();
-        if (quitting) return;
+        if (quitting || !allowClose()) return;
         quitting = true;
         void profiles.close().finally(() => { // a failed close must not keep the app open
           closed = true;

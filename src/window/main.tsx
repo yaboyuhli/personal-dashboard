@@ -1,8 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { modules } from '../generated/window.ts';
 import type { ActiveProfile, CallResult, PendingApproval, Permission, ProfileList } from '../shared/bridge.ts';
+import { leaveText } from '../shared/leave-text.ts';
 import en from './en.ts';
+import { Home } from './home.tsx';
+import { UnsavedContext } from './unsaved.ts';
+import { Welcome } from './welcome.tsx';
+import './theme.css';
 import './shell.css';
 
 document.title = en.title;
@@ -15,10 +20,10 @@ function ApprovalDialog({ approval, decide }: {
   const refuse = useRef<HTMLButtonElement>(null);
 
   useLayoutEffect(() => {
-    const current = dialog.current;
-    current?.showModal();
+    const element = dialog.current;
+    element?.showModal();
     refuse.current?.focus();
-    return () => current?.close();
+    return () => element?.close();
   }, []);
 
   return (
@@ -31,29 +36,19 @@ function ApprovalDialog({ approval, decide }: {
       <p>{en.risk} · {en.risks[approval.risk]}</p>
       <pre tabIndex={0}>{JSON.stringify(approval.input, null, 2)}</pre>
       <button ref={refuse} onClick={() => decide(false)}>{en.refuse}</button>{' '}
-      <button onClick={() => decide(true)}>{en.approve}</button>
+      <button className="button-primary" onClick={() => decide(true)}>{en.approve}</button>
     </dialog>
   );
 }
 
-function Access({ token }: { token: string }) {
+function Permissions({ token }: { token: string }) {
   const bridge = window.dashboard;
   const [permissions, setPermissions] = useState<Permission[]>([]);
-  const [approval, setApproval] = useState<PendingApproval | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const deciding = useRef(false);
 
   useEffect(() => {
     let live = true;
-    let request = 0;
-    async function refreshApproval() {
-      const version = ++request;
-      const result = await bridge.pendingApproval(token);
-      if (live && version === request && result.ok) setApproval(result.value);
-    }
-    const unsubscribe = bridge.onApprovalChanged(() => void refreshApproval());
-    void refreshApproval();
     void bridge.listPermissions(token).then(result => {
       if (!live) return;
       if (result.ok) setPermissions(result.value);
@@ -61,7 +56,6 @@ function Access({ token }: { token: string }) {
     });
     return () => {
       live = false;
-      unsubscribe();
     };
   }, [bridge, token]);
 
@@ -78,66 +72,227 @@ function Access({ token }: { token: string }) {
     setSaving(false);
   }
 
+  return (
+    <section aria-labelledby="permissions-heading">
+      <h2 id="permissions-heading">{en.permissions}</h2>
+      <ul className="checkbox-list">{permissions.map(({ name, label, granted }) => (
+        <li key={name}>
+          <label>
+            <input type="checkbox" checked={granted} disabled={saving}
+              onChange={event => void grant(name, event.target.checked)} /> {label}
+          </label>
+        </li>
+      ))}</ul>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}
+
+function Approvals({ token, paused }: { token: string; paused: boolean }) {
+  const [approval, setApproval] = useState<PendingApproval | null>(null);
+  const [error, setError] = useState('');
+  const deciding = useRef(false);
+
+  useEffect(() => {
+    let version = 0;
+    async function refresh() {
+      const request = ++version;
+      const result = await window.dashboard.pendingApproval(token);
+      if (request === version && result.ok) setApproval(result.value);
+    }
+    const unsubscribe = window.dashboard.onApprovalChanged(() => void refresh());
+    void refresh();
+    return () => { version++; unsubscribe(); };
+  }, [token]);
+
   async function decide(id: string, approve: boolean) {
     if (deciding.current) return;
     deciding.current = true;
     setError('');
-    const result = await bridge.decideApproval(token, id, approve);
+    const result = await window.dashboard.decideApproval(token, id, approve);
     deciding.current = false;
     if (!result.ok) setError(en.approvalError);
   }
 
   return (
-    <section aria-labelledby="permissions-heading">
-      <h2 id="permissions-heading">{en.permissions}</h2>
-      {permissions.map(({ name, label, granted }) => (
-        <div key={name}>
-          <label>
-            <input type="checkbox" checked={granted} disabled={saving}
-              onChange={event => void grant(name, event.target.checked)} /> {label}
-          </label>
-        </div>
-      ))}
+    <>
       {error && <p role="alert">{error}</p>}
-      {approval && <ApprovalDialog key={approval.id} approval={approval}
+      {!paused && approval && <ApprovalDialog key={approval.id} approval={approval}
         decide={approve => void decide(approval.id, approve)} />}
-    </section>
+    </>
   );
 }
 
-function Workspace({ token }: { token: string }) {
-  const [selected, select] = useState<string | undefined>(modules[0]?.manifest.id);
-  const Page = modules.find(({ manifest }) => manifest.id === selected)?.Page;
+function LeaveDialog({ decide }: { decide: (leave: boolean) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const stay = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    dialog.current?.showModal();
+    stay.current?.focus();
+  }, []);
+
+  function finish(leave: boolean) {
+    dialog.current?.close();
+    decide(leave);
+  }
 
   return (
-    <>
-      <nav aria-label={en.navigation}>
-        <ul>
-          {modules.map(({ manifest }) => (
-            <li key={manifest.id}>
-              <button
-                type="button"
-                aria-current={selected === manifest.id ? 'page' : undefined}
-                onClick={() => select(manifest.id)}
-              >
-                {manifest.translations.en.navigation}
+    <dialog ref={dialog} aria-labelledby="leave-heading" onCancel={event => {
+      event.preventDefault();
+      finish(false);
+    }}>
+      <h2 id="leave-heading">{leaveText.question}</h2>
+      <button ref={stay} onClick={() => finish(false)}>{leaveText.stay}</button>{' '}
+      <button className="button-danger" onClick={() => finish(true)}>{leaveText.leave}</button>
+    </dialog>
+  );
+}
+
+function DashboardHome({ token, name }: { token: string; name: string }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer: number;
+    function update() {
+      window.clearTimeout(timer);
+      const date = new Date();
+      setNow(date);
+      timer = window.setTimeout(update, 60_000 - date.getTime() % 60_000);
+    }
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, []);
+
+  return <Home name={name} now={now} widgets={modules.flatMap(({ manifest, widgets }) =>
+    widgets.map(({ id, titleKey, size, Widget }) => ({
+      id, title: manifest.translations.en[titleKey], size, content: <Widget token={token} />,
+    })),
+  )} />;
+}
+
+type ProfileControls = {
+  list: ProfileList | null;
+  busy: boolean;
+  error: string;
+  activate: (action: () => Promise<CallResult<ActiveProfile>>) => Promise<void>;
+};
+type Guard = (action: () => void) => void;
+
+function ProfilePicker({ list, busy, error, activate, guard }: ProfileControls & { guard: Guard }) {
+  const [name, setName] = useState('');
+  const active = list?.active;
+  const bridge = window.dashboard;
+
+  function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    guard(() => void activate(() => bridge.createProfile(active?.token ?? null, name)));
+  }
+
+  return (
+    <section aria-labelledby="profiles-heading">
+      <h2 id="profiles-heading">{active ? en.profiles : list?.profiles.length ? en.choose : en.first}</h2>
+      {!!list?.profiles.length && (
+        <ul className="plain-list">
+          {list.profiles.map(profile => (
+            <li key={profile.id}>
+              <button type="button" disabled={busy || profile.name === null || active?.id === profile.id}
+                aria-current={active?.id === profile.id ? 'true' : undefined}
+                onClick={() => guard(() => void activate(() => bridge.switchProfile(active?.token ?? null, profile.id)))}>
+                {profile.name ?? en.unavailable}
               </button>
             </li>
           ))}
         </ul>
-      </nav>
-      <main>
-        {Page && <Page key={selected} token={token} />}
-        <Access token={token} />
-      </main>
-    </>
+      )}
+      {list && <form onSubmit={create}>
+        <label>{en.name} <input required maxLength={60} disabled={busy} value={name}
+          onChange={event => setName(event.target.value)} /></label>
+        <button className="button-primary" disabled={busy}>{en.add}</button>
+      </form>}
+      {busy && <p role="status">{en.loading}</p>}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}
+
+function Workspace({ token, name, controls }: { token: string; name: string; controls: ProfileControls }) {
+  const [selected, select] = useState('home');
+  const [welcome, setWelcome] = useState<'loading' | 'show' | 'done'>('loading');
+  const [pending, setPending] = useState<(() => void) | null>(null);
+  const dirty = useRef(false);
+  const main = useRef<HTMLElement>(null);
+  const Page = modules.find(({ manifest }) => 'module:' + manifest.id === selected)?.Page;
+  const report = useCallback((value: boolean) => {
+    if (dirty.current === value) return;
+    dirty.current = value;
+    void window.dashboard.setUnsaved(token, value);
+  }, [token]);
+
+  useEffect(() => {
+    let active = true;
+    void window.dashboard.welcome(token).then(result => {
+      if (active) setWelcome(result.ok && result.value ? 'show' : 'done');
+    });
+    return () => { active = false; };
+  }, [token]);
+
+  useLayoutEffect(() => {
+    if (welcome === 'done') main.current?.focus();
+  }, [welcome]);
+
+  function guard(action: () => void) {
+    if (dirty.current) setPending(() => action);
+    else action();
+  }
+
+  const links = [
+    { id: 'home', label: en.home },
+    ...modules.map(({ manifest }) => ({ id: 'module:' + manifest.id, label: manifest.translations.en.navigation })),
+    { id: 'settings', label: en.settings },
+  ];
+
+  return (
+    <UnsavedContext.Provider value={report}>
+      <div className="workspace" inert={welcome !== 'done'} data-starting={welcome === 'loading' || undefined}>
+        <nav aria-label={en.navigation}>
+          <ul>
+            {links.map(({ id, label }) => (
+              <li key={id}>
+                <button type="button" disabled={controls.busy}
+                  aria-current={selected === id ? 'page' : undefined}
+                  onClick={() => { if (selected !== id) guard(() => select(id)); }}>
+                  {label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <main ref={main} tabIndex={-1}>
+          {selected === 'home' && <DashboardHome token={token} name={name} />}
+          {Page && <Page token={token} />}
+          {selected === 'settings' && <>
+            <h1>{en.settings}</h1>
+            <ProfilePicker {...controls} guard={guard} />
+            <Permissions token={token} />
+          </>}
+        </main>
+      </div>
+      {welcome === 'show' && <Welcome name={name} onDone={() => setWelcome('done')} />}
+      {pending && <LeaveDialog decide={leave => {
+        setPending(null);
+        if (leave) pending();
+      }} />}
+      <Approvals token={token} paused={welcome !== 'done' || !!pending || controls.busy} />
+    </UnsavedContext.Provider>
   );
 }
 
 function Shell() {
   const [list, setList] = useState<ProfileList | null>(null);
   const [busy, setBusy] = useState(true);
-  const [name, setName] = useState('');
   const [error, setError] = useState('');
   const bridge = window.dashboard;
 
@@ -165,51 +320,20 @@ function Shell() {
     setBusy(true);
     setError('');
     const result = await action();
-    if (result.ok) setName('');
-    else setError(en.errors[result.code]);
+    if (!result.ok) setError(en.errors[result.code]);
     await refresh();
     setBusy(false);
   }
 
   const active = list?.active;
-  function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void activate(() => bridge.createProfile(active?.token ?? null, name));
-  }
+  const controls = { list, busy, error, activate };
+  if (active) return <Workspace key={active.token} token={active.token}
+    name={list.profiles.find(profile => profile.id === active.id)?.name ?? ''} controls={controls} />;
 
   return (
-    <>
-      <aside aria-label={en.profiles}>
-        {list && (
-          <>
-            <h2>{active ? en.profiles : list.profiles.length ? en.choose : en.first}</h2>
-            {list.profiles.length > 0 && (
-              <ul>
-                {list.profiles.map(profile => (
-                  <li key={profile.id}>
-                    <button
-                      type="button"
-                      disabled={busy || profile.name === null || active?.id === profile.id}
-                      aria-current={active?.id === profile.id ? 'true' : undefined}
-                      onClick={() => void activate(() => bridge.switchProfile(active?.token ?? null, profile.id))}
-                    >
-                      {profile.name ?? en.unavailable}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <form onSubmit={create}>
-              <label>{en.name} <input required value={name} onChange={event => setName(event.target.value)} /></label>
-              <button disabled={busy}>{en.add}</button>
-            </form>
-          </>
-        )}
-        {busy && <p role="status">{en.loading}</p>}
-        {error && <p role="alert">{error}</p>}
-      </aside>
-      {!busy && active && <Workspace key={active.token} token={active.token} />}
-    </>
+    <main className="profile-screen">
+      <ProfilePicker {...controls} guard={action => action()} />
+    </main>
   );
 }
 

@@ -1,0 +1,152 @@
+/* Home layout and components — logical CSS only, uses tokens from theme.css. */
+
+.home {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  inline-size: 100%;
+  max-inline-size: 90rem;
+  margin-inline: auto;
+  padding-block: var(--space-6);
+  padding-inline: var(--space-5);
+}
+
+.home-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block-end: var(--space-4);
+  border-block-end: 1px solid var(--border-subtle);
+  min-inline-size: 0;
+}
+
+.home-greeting {
+  margin: 0;
+  font-size: clamp(var(--text-xl), 2.2vw + 1rem, var(--text-2xl));
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+
+.home-date {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* Responsive widget grid: works from 360px to 4K */
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr));
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.home-widget {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  padding-block: var(--space-5);
+  padding-inline: var(--space-5);
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
+.home-widget-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.home-widget-body {
+  min-inline-size: 0;
+  color: var(--text-primary);
+}
+
+/* Large widgets span two columns only when the grid has room for two columns */
+@container (min-inline-size: 38rem) {
+  .home-widget[data-size='large'] {
+    grid-column: span 2;
+  }
+}
+
+/* Empty state */
+.home-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding-block: var(--space-7);
+  padding-inline: var(--space-5);
+  text-align: center;
+  background-color: var(--surface-card);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+.home-empty-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.home-empty-body {
+  margin: 0;
+  max-inline-size: 32ch;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* Wisdom card */
+.wisdom-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding-block: var(--space-5);
+  padding-inline: var(--space-5);
+  min-inline-size: 0;
+  background-color: var(--surface-card);
+  background-image: linear-gradient(135deg, var(--accent-soft), var(--accent-glow) 60%, transparent);
+  border: 1px solid var(--border-subtle);
+  border-inline-start: 3px solid var(--accent-violet);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-ring);
+}
+
+.wisdom-card-quote {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-relaxed);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.wisdom-card-source {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+@media (forced-colors: active) {
+  .home-widget,
+  .home-empty,
+  .wisdom-card {
+    background-image: none;
+    border: 1px solid CanvasText;
+  }
+
+  .wisdom-card {
+    border-inline-start: 3px solid Highlight;
+  }
+}

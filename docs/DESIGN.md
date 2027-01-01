@@ -44,7 +44,7 @@ A module may contribute any of these, all optional:
 
 ### Changes
 
-After a successful draft, write or external operation from the window or AI gateway, core sends a `data-changed` event with only the module ID. It groups changes within one event-loop turn by module and only sends for the active profile. Pages can refresh when their module changes or the window becomes visible. They keep showing the current data during refresh and report errors alongside it. Equal results leave the view unchanged, and late results from superseded requests or closed pages are discarded.
+After a successful draft, write or external operation from the window or AI gateway, core sends a `data-changed` event with only the module ID. It groups changes within one event-loop turn by module and only sends for the active profile. Pages can refresh when their module changes or the window becomes visible. Returning to a page shows its last data at once. They keep showing the current data during refresh and report errors alongside it. Equal results leave the view unchanged, and late results from superseded requests or closed pages are discarded.
 
 ## 4. Profiles and data
 - One folder per profile: database, secrets, assets, backups.

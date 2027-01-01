@@ -115,8 +115,12 @@ test('overlapping switches cannot mix profiles or admit stale calls', async t =>
   });
   const first = await profiles.create(null, 'Personal');
   assert.equal(first.ok, true);
+  const day = new Date(2026, 11, 31, 12);
+  assert.deepEqual(profiles.welcome(first.value.token, day), { ok: true, value: true });
+  assert.deepEqual(profiles.welcome(first.value.token, day), { ok: true, value: false });
   const second = await profiles.create(first.value.token, 'Work');
   assert.equal(second.ok, true);
+  assert.deepEqual(profiles.welcome(second.value.token, day), { ok: true, value: true });
   const opening = profiles.switch(second.value.token, first.value.id);
   const overlapping = profiles.switch(second.value.token, second.value.id);
   assert.deepEqual(await profiles.listPermissions(second.value.token), { ok: false, code: 'PROFILE_CHANGED' });
@@ -125,6 +129,8 @@ test('overlapping switches cannot mix profiles or admit stale calls', async t =>
   assert.equal(opened.ok, true);
   assert.equal(opened.value.id, first.value.id);
   assert.deepEqual(profiles.list().active, opened.value);
+  assert.deepEqual(profiles.welcome(opened.value.token, day), { ok: true, value: false });
+  assert.deepEqual(profiles.welcome(opened.value.token, new Date(2027, 0, 1, 12)), { ok: true, value: true });
 });
 
 test('a slow operation cannot return data after switching profiles', async t => {

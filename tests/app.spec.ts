@@ -7,9 +7,14 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
   const first = await launch();
   try {
     const page = await first.firstWindow();
+    const nav = page.getByRole('navigation');
+    const welcome = page.getByRole('region', { name: 'Welcome' });
     await page.getByLabel('Profile name').fill('Personal');
     await page.getByRole('button', { name: 'Create profile' }).click();
-    await expect(page.getByRole('navigation').getByRole('button', { name: 'Tasks' })).toBeVisible();
+    await expect(welcome.getByText('Hi Personal')).toBeVisible();
+    await expect(welcome.getByRole('button', { name: 'Skip' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(welcome).toHaveCount(0);
     await expect(page.getByText('There are no tasks yet.')).toBeVisible();
     const result = await page.evaluate(async () => {
       const profiles = await window.dashboard.listProfiles();
@@ -40,8 +45,11 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     const dialog = page.getByRole('dialog');
     expect(await ask()).toBe('FORBIDDEN');
     await expect(dialog).toHaveCount(0);
+    await nav.getByRole('button', { name: 'Settings' }).click();
     await expect(permission).not.toBeChecked();
     await permission.click(); // changes only after it is saved
+    await expect(permission).toBeChecked();
+    await nav.getByRole('button', { name: 'Home', exact: true }).click();
 
     const refused = ask();
     await expect(dialog.getByText('Add task', { exact: true })).toBeVisible();
@@ -69,13 +77,53 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     expect(await approved).toBe('OK');
     await expect(dialog).toHaveCount(0);
     const task = page.getByRole('checkbox', { name: title });
-    await expect(task).toHaveCount(1);
+    await expect(page.getByRole('region', { name: 'Next tasks' }).getByRole('checkbox', { name: title })).toBeVisible();
     await expect(taskTitle).toHaveValue('Still typing');
     await expect(taskTitle).toBeFocused();
     expect(await existing.evaluate((item, before) => item === before, existingElement)).toBe(true);
+    await nav.getByRole('button', { name: 'Tasks', exact: true }).click();
     await task.click();
     await expect(task).toBeChecked();
     await expect(task).toBeFocused();
+
+    await nav.getByRole('button', { name: 'Notes', exact: true }).click();
+    await page.getByLabel('Note title').fill('Groceries');
+    const body = page.getByLabel('Note body');
+    await body.fill('Buy apples.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Note saved.')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Notes list' }).getByRole('button', { name: /Groceries/ })).toBeVisible();
+
+    const remove = page.getByRole('button', { name: 'Delete', exact: true });
+    await remove.click();
+    const confirmDelete = page.getByRole('alertdialog');
+    await confirmDelete.getByRole('button', { name: 'Cancel' }).click();
+    await expect(confirmDelete).toHaveCount(0);
+    await expect(remove).toBeFocused();
+
+    await body.fill('Buy apples and pears.');
+    await nav.getByRole('button', { name: 'Home', exact: true }).click();
+    const leave = page.getByRole('dialog', { name: 'Leave without saving?' });
+    const stay = leave.getByRole('button', { name: 'Stay' });
+    await expect(stay).toBeFocused();
+    await stay.click();
+    await expect(leave).toHaveCount(0);
+    await expect(body).toHaveValue('Buy apples and pears.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Note saved.')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Notes list' }).getByText(/Buy apples and pears/)).toBeVisible();
+
+    // Going back shows the last data in the very first frame, without a loading text.
+    await page.evaluate(() => {
+      const seen = window as unknown as { sawLoading: boolean };
+      seen.sawLoading = false;
+      new MutationObserver(() => {
+        if (document.body.textContent?.includes('Loading')) seen.sawLoading = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await nav.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Latest notes' }).getByText('Groceries')).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { sawLoading: boolean }).sawLoading)).toBe(false);
   } finally {
     await first.close();
   }
@@ -83,8 +131,12 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
   const restarted = await launch();
   try {
     const page = await restarted.firstWindow();
+    const nav = page.getByRole('navigation');
+    const welcome = page.getByRole('region', { name: 'Welcome' });
+    await expect(nav).toBeVisible();
+    await expect(welcome).toHaveCount(0);
+    await nav.getByRole('button', { name: 'Tasks', exact: true }).click();
     const permission = page.getByRole('checkbox', { name: 'Change tasks' });
-    await expect(permission).toBeChecked();
     const task = page.getByRole('checkbox', { name: '<b>Buy apples</b> & oranges' });
     await expect(task).toBeChecked();
     const oldToken = await page.evaluate(async () => {
@@ -93,17 +145,22 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
       return profiles.value.active.token;
     });
 
+    await nav.getByRole('button', { name: 'Settings' }).click();
+    await expect(permission).toBeChecked();
     await page.getByLabel('Profile name').fill('Work');
     await page.getByRole('button', { name: 'Create profile' }).click();
     await expect(page.getByText('There are no tasks yet.')).toBeVisible();
     await expect(task).toHaveCount(0);
+    await nav.getByRole('button', { name: 'Settings' }).click();
     await expect(permission).not.toBeChecked();
     expect(await page.evaluate(token => window.dashboard.call(token, 'tasks.list', null), oldToken))
       .toEqual({ ok: false, code: 'PROFILE_CHANGED' });
 
     await page.getByRole('button', { name: 'Personal', exact: true }).click();
+    await expect(nav.getByRole('button', { name: 'Home', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(welcome).toHaveCount(0);
+    await nav.getByRole('button', { name: 'Tasks', exact: true }).click();
     await expect(task).toBeChecked();
-    await expect(permission).toBeChecked();
   } finally {
     await restarted.close();
   }

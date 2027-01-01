@@ -4,13 +4,11 @@
 |---|---|---|
 | 0. Prototype | Throwaway code, kept out of the app | See below |
 | 1. Foundation | Window, profiles, database, module registry, permissions, backups | Module check and update journey pass |
-| 2. Dashboard | Welcome, Home, Tasks, Notes, widgets, themes, search, basic notifications, first-time setup | Useful with no AI or internet |
-| 3. Assistant | Chat with ChatGPT, tools, approvals, custom name and style, briefing | Daily journey passes |
+| 2. Dashboard | Welcome, Home, Tasks, Notes, widgets with free placement, user-created themes, calendar page, search, basic notifications, first-time setup | Useful with no AI or internet |
+| 3. Assistant | Chat with ChatGPT, tools, approvals, custom name and style, briefing, creating themes and widgets from ready parts with the assistant, including a body diagram with clickable muscles | Daily journey passes |
 | 4. First release | Installers for Windows and macOS, update notice | A new user installs it without help |
-| 5. Next | Email, Gemini, Claude, then Customize with AI | Each ships by itself |
-| Later | Hadith collection, language packs, workspaces, sidebar folders, widgets written in code, marketplace, sync | Reviewed when planned |
-
-Basic arranging of widgets by hand is part of step 2. AI help with it is part of step 5.
+| 5. Next | Email, Gemini, Claude | Each ships by itself |
+| Later | widgets written in code, Hadith collection, language packs, workspaces, sidebar folders, marketplace, sync | Reviewed when planned |
 
 ## Step 0: one prototype
 ChatGPT, Gemini and Claude each add a bookmark through the same app tool, after the user approves.

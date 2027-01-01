@@ -1,23 +1,4 @@
 .welcome-overlay {
-  --welcome-bg: #f7f8fb;
-  --welcome-bg-accent: radial-gradient(
-    circle at 50% 42%,
-    rgba(99, 132, 255, 0.12) 0%,
-    rgba(168, 125, 255, 0.06) 35%,
-    transparent 70%
-  );
-  --welcome-fg: #141824;
-  --welcome-skip-fg: #3b4256;
-  --welcome-skip-bg: rgba(20, 24, 36, 0.05);
-  --welcome-skip-bg-hover: rgba(20, 24, 36, 0.1);
-  --welcome-skip-border: rgba(20, 24, 36, 0.16);
-  --welcome-focus: #3558d6;
-  --welcome-ring-a: #4f6ef7;
-  --welcome-ring-b: #8b6cf6;
-  --welcome-ring-c: #38bdf8;
-  --welcome-ring-track: rgba(20, 24, 36, 0.08);
-  --welcome-glow: rgba(99, 132, 255, 0.28);
-
   position: fixed;
   inset: 0;
   z-index: 1000;
@@ -28,32 +9,11 @@
   background-color: var(--welcome-bg);
   background-image: var(--welcome-bg-accent);
   color: var(--welcome-fg);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: var(--welcome-font);
   cursor: pointer;
   user-select: none;
   opacity: 1;
   transition: opacity 350ms ease;
-}
-
-:root:is(:root:has([data-preview="dark"]), :root:has([data-appearance="dark"]):not(:has([data-preview]))) .welcome-overlay {
-  --welcome-bg: #0c0f17;
-  --welcome-bg-accent: radial-gradient(
-    circle at 50% 42%,
-    rgba(110, 142, 255, 0.16) 0%,
-    rgba(168, 125, 255, 0.08) 35%,
-    transparent 70%
-  );
-  --welcome-fg: #f3f5fa;
-  --welcome-skip-fg: #c7cedf;
-  --welcome-skip-bg: rgba(243, 245, 250, 0.06);
-  --welcome-skip-bg-hover: rgba(243, 245, 250, 0.12);
-  --welcome-skip-border: rgba(243, 245, 250, 0.18);
-  --welcome-focus: #8fa8ff;
-  --welcome-ring-a: #7c96ff;
-  --welcome-ring-b: #b38cff;
-  --welcome-ring-c: #67d4ff;
-  --welcome-ring-track: rgba(243, 245, 250, 0.1);
-  --welcome-glow: rgba(124, 150, 255, 0.34);
 }
 
 .welcome-overlay.welcome-fading {
@@ -104,11 +64,11 @@
 .welcome-ring::before {
   filter: blur(clamp(8px, 1.5vmin, 18px));
   opacity: 0.65;
-  mask: radial-gradient(farthest-side, transparent calc(100% - 8px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 8px), currentColor calc(100% - 3px));
 }
 
 .welcome-ring::after {
-  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), currentColor calc(100% - 2px));
   box-shadow: 0 0 clamp(10px, 2vmin, 24px) var(--welcome-glow);
 }
 

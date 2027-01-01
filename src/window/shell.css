@@ -44,6 +44,18 @@ main {
   background-repeat: no-repeat;
 }
 
+:root[data-backdrop='true'] main {
+  background-image: none;
+}
+
+:root[data-backdrop='true'] main > .page-view:not(:has(> .home)) {
+  padding: var(--space-5);
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
 @media (forced-colors: active) {
   main {
     background-image: none;

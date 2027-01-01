@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const backdropShapes = [
-  'glow', 'dot', 'streak', 'flake', 'petal', 'bubble', 'star', 'ember',
+  'flame', 'glow', 'dot', 'streak', 'flake', 'petal', 'bubble', 'star', 'ember',
 ] as const;
 export type BackdropShape = typeof backdropShapes[number];
 
@@ -15,6 +15,10 @@ const range = (min: number, max: number) =>
   z.tuple([z.number().min(min).max(max), z.number().min(min).max(max)])
     .refine(([low, high]) => low <= high);
 
+// For shape 'flame' (a continuous noise field, not discrete pieces):
+// amount controls how closed/dense the fire is, size[1] (max) is height in percent of the window (1..100),
+// speed controls upward rise, sway controls how much tongues lean and wander, direction stays 0,
+// and life, fade, grow and from are ignored.
 export const backdropLayerSchema = z.strictObject({
   shape: z.enum(backdropShapes),
   colors: z.array(hexColor).min(1).max(4),
@@ -46,63 +50,63 @@ export type BackdropPresetName = typeof backdropPresetNames[number];
 
 export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
   fire: backdropSchema.parse({
-    strength: 85,
+    strength: 90,
     layers: [
       {
         shape: 'glow',
-        colors: ['#fff2b2', '#ff9a2e', '#d9381e', '#6e1108'],
-        amount: 55,
-        size: [90, 220],
-        speed: 140,
+        colors: ['#ff7a18', '#b8250a'],
+        amount: 14,
+        size: [140, 260],
+        speed: 35,
         direction: 0,
-        sway: 45,
+        sway: 25,
         spin: 0,
         from: 'bottom',
-        life: [1.1, 2.2],
-        fade: 'out',
-        grow: -65,
+        life: [2.5, 4.5],
+        fade: 'in_out',
+        grow: -20,
         blend: 'light',
       },
       {
-        shape: 'glow',
-        colors: ['#fff8d6', '#ffb338', '#e04819'],
-        amount: 28,
-        size: [55, 130],
+        shape: 'flame',
+        colors: ['#fff4b8', '#ff8c1a', '#d9260d', '#5c0804'],
+        amount: 85,
+        size: [20, 45],
         speed: 110,
         direction: 0,
-        sway: 35,
+        sway: 55,
         spin: 0,
         from: 'bottom',
-        life: [0.8, 1.5],
+        life: [1, 2],
         fade: 'out',
-        grow: -75,
+        grow: 0,
         blend: 'light',
       },
       {
         shape: 'ember',
         colors: ['#fff0a8', '#ff8c24', '#c92a0e'],
-        amount: 45,
-        size: [3, 7],
-        speed: 95,
+        amount: 40,
+        size: [2.5, 6],
+        speed: 105,
         direction: 0,
         sway: 75,
         spin: 20,
         from: 'bottom',
-        life: [2.5, 6.5],
+        life: [3.0, 7.0],
         fade: 'out',
-        grow: -40,
+        grow: -35,
         blend: 'light',
       },
     ],
   }),
   snow: backdropSchema.parse({
-    strength: 70,
+    strength: 75,
     layers: [
       {
         shape: 'flake',
-        colors: ['#ffffff', '#dce8ff'],
+        colors: ['#ffffff', '#c8daf5'],
         amount: 70,
-        size: [3, 7],
+        size: [4, 8],
         speed: 28,
         direction: 185,
         sway: 35,
@@ -115,9 +119,9 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
       },
       {
         shape: 'flake',
-        colors: ['#ffffff', '#eef5ff'],
+        colors: ['#ffffff', '#d8e7fc'],
         amount: 35,
-        size: [8, 14],
+        size: [9, 16],
         speed: 48,
         direction: 188,
         sway: 50,
@@ -130,9 +134,9 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
       },
       {
         shape: 'glow',
-        colors: ['#ffffff', '#e6f0ff'],
+        colors: ['#ffffff', '#d4e4fa'],
         amount: 14,
-        size: [22, 42],
+        size: [24, 44],
         speed: 72,
         direction: 190,
         sway: 60,
@@ -146,13 +150,13 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
     ],
   }),
   rain: backdropSchema.parse({
-    strength: 60,
+    strength: 65,
     layers: [
       {
         shape: 'streak',
-        colors: ['#a8c8f0', '#7ca4d8'],
+        colors: ['#8cb6e8', '#5a8bc4'],
         amount: 95,
-        size: [14, 24],
+        size: [16, 26],
         speed: 320,
         direction: 194,
         sway: 0,
@@ -165,9 +169,9 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
       },
       {
         shape: 'streak',
-        colors: ['#cfe2fa', '#92b8e8'],
+        colors: ['#b8d4f5', '#76a4db'],
         amount: 45,
-        size: [24, 38],
+        size: [26, 42],
         speed: 390,
         direction: 195,
         sway: 0,
@@ -181,13 +185,13 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
     ],
   }),
   stars: backdropSchema.parse({
-    strength: 85,
+    strength: 90,
     layers: [
       {
         shape: 'dot',
-        colors: ['#ffffff', '#d8e6ff', '#fff2cc'],
-        amount: 95,
-        size: [2, 4],
+        colors: ['#ffffff', '#c8dcff', '#fff0c2'],
+        amount: 120,
+        size: [1.5, 4],
         speed: 2,
         direction: 280,
         sway: 0,
@@ -200,13 +204,13 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
       },
       {
         shape: 'star',
-        colors: ['#ffffff', '#e6f0ff', '#ffe8b6'],
-        amount: 28,
-        size: [6, 12],
+        colors: ['#ffffff', '#d4e4ff', '#ffe6a8'],
+        amount: 18,
+        size: [8, 16],
         speed: 1,
         direction: 280,
         sway: 0,
-        spin: 5,
+        spin: 4,
         from: 'everywhere',
         life: [8, 20],
         fade: 'twinkle',
@@ -215,9 +219,9 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
       },
       {
         shape: 'star',
-        colors: ['#ffffff', '#cfe2ff'],
+        colors: ['#ffffff', '#c8dcff'],
         amount: 4,
-        size: [5, 9],
+        size: [6, 10],
         speed: 18,
         direction: 255,
         sway: 5,
@@ -231,13 +235,13 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
     ],
   }),
   bubbles: backdropSchema.parse({
-    strength: 65,
+    strength: 70,
     layers: [
       {
         shape: 'bubble',
-        colors: ['#b8e4ff', '#d8c8ff', '#a8f0e4'],
+        colors: ['#8ecdf5', '#b8a4f2', '#7ad9ca'],
         amount: 40,
-        size: [12, 34],
+        size: [14, 36],
         speed: 38,
         direction: 0,
         sway: 55,
@@ -250,9 +254,9 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
       },
       {
         shape: 'bubble',
-        colors: ['#d6f2ff', '#ffffff'],
+        colors: ['#b5e2fa', '#ffffff'],
         amount: 30,
-        size: [5, 11],
+        size: [6, 12],
         speed: 58,
         direction: 0,
         sway: 40,
@@ -266,13 +270,13 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
     ],
   }),
   petals: backdropSchema.parse({
-    strength: 65,
+    strength: 70,
     layers: [
       {
         shape: 'petal',
-        colors: ['#f8b4c8', '#ffd2df', '#f29cb8'],
+        colors: ['#f29cb8', '#e87ca0', '#f8b4c8'],
         amount: 38,
-        size: [10, 20],
+        size: [11, 22],
         speed: 36,
         direction: 162,
         sway: 75,
@@ -285,9 +289,9 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
       },
       {
         shape: 'petal',
-        colors: ['#ffd9e6', '#f4a8c0'],
+        colors: ['#f6b8cc', '#e588a8'],
         amount: 24,
-        size: [6, 11],
+        size: [7, 13],
         speed: 24,
         direction: 168,
         sway: 60,
@@ -301,88 +305,6 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
     ],
   }),
 };
-
-function channels(hex: string): [number, number, number] {
-  return [
-    parseInt(hex.slice(1, 3), 16),
-    parseInt(hex.slice(3, 5), 16),
-    parseInt(hex.slice(5, 7), 16),
-  ];
-}
-
-function toHex(rgb: readonly [number, number, number]): string {
-  return '#' + rgb.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
-}
-
-function mixHex(first: string, second: string, amount: number): string {
-  const a = channels(first);
-  const b = channels(second);
-  return toHex([
-    a[0] + (b[0] - a[0]) * amount,
-    a[1] + (b[1] - a[1]) * amount,
-    a[2] + (b[2] - a[2]) * amount,
-  ]);
-}
-
-function luminance(hex: string): number {
-  const [r, g, b] = channels(hex).map(value => {
-    const srgb = value / 255;
-    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrastRatio(first: string, second: string): number {
-  const a = luminance(first);
-  const b = luminance(second);
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-}
-
-// Collect every colour the backdrop can paint, including additive sums for 'light' layers.
-export function backdropWorstColors(backdrop: Backdrop): string[] {
-  const unique = new Set<string>();
-  const allLight: [number, number, number] = [0, 0, 0];
-  let hasLight = false;
-  for (const layer of backdrop.layers) {
-    const layerSum: [number, number, number] = [0, 0, 0];
-    for (const color of layer.colors) {
-      const lower = color.toLowerCase();
-      unique.add(lower);
-      if (layer.blend === 'light') {
-        hasLight = true;
-        const [r, g, b] = channels(lower);
-        layerSum[0] = Math.min(255, layerSum[0] + r);
-        layerSum[1] = Math.min(255, layerSum[1] + g);
-        layerSum[2] = Math.min(255, layerSum[2] + b);
-        allLight[0] = Math.min(255, allLight[0] + r);
-        allLight[1] = Math.min(255, allLight[1] + g);
-        allLight[2] = Math.min(255, allLight[2] + b);
-      }
-    }
-    if (layer.blend === 'light') unique.add(toHex(layerSum));
-  }
-  if (hasLight) unique.add(toHex(allLight));
-  return [...unique];
-}
-
-// Highest canvas opacity (0..100) that keeps every text colour at >= 4.5 contrast
-// over the worst mix of the page background and the backdrop's colours, never above strength.
-export function backdropOpacity(
-  palette: { background: string },
-  backdrop: Backdrop | undefined,
-  texts: readonly string[],
-): number {
-  if (!backdrop || backdrop.strength <= 0) return 0;
-  const samples = backdropWorstColors(backdrop);
-  let amount = Math.min(100, Math.floor(backdrop.strength));
-  while (amount > 0 && samples.some(sample => {
-    const mixed = mixHex(palette.background, sample, amount / 100);
-    return texts.some(text => contrastRatio(text, mixed) < 4.5);
-  })) {
-    amount--;
-  }
-  return amount;
-}
 
 function sameLayerShape(a: BackdropLayer, b: BackdropLayer): boolean {
   return a.shape === b.shape

@@ -9,8 +9,8 @@ import { z } from 'zod';
 import { moduleDatabase } from '../src/core/database.ts';
 import { Profiles } from '../src/core/profiles.ts';
 import { changeHomeWidget, defaultHomeLayout, mergeHomeLayout, setHomeWidgetHidden } from '../src/shared/home-layout.ts';
-import { backdropOpacity, backdropPresets, backdropSchema, backdropWorstColors } from '../src/shared/backdrop.ts';
-import { builtInThemes, checkReadability, contrast, defaultThemes, modes, pageGlow, renderColors, suggestColor, themeSchema } from '../src/shared/themes.ts';
+import { backdropPresets, backdropSchema } from '../src/shared/backdrop.ts';
+import { builtInThemes, checkReadability, contrast, defaultThemes, pageGlow, suggestColor, themeSchema } from '../src/shared/themes.ts';
 
 test('profile preferences upgrade, validate, and stay with their profile', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
@@ -158,7 +158,7 @@ test('themes upgrade, validate, stay with their profile, and check readability',
   const suggestion = suggestColor('#cccccc', ['#ffffff']);
   assert.ok(suggestion && contrast(suggestion, '#ffffff') >= 4.5);
 
-  // Moving backdrop validation, presets, and contrast cap
+  // Moving backdrop validation and presets
   const withoutBackdrop = { ...builtInThemes[1].theme };
   delete withoutBackdrop.backdrop;
   assert.equal(themeSchema.safeParse(withoutBackdrop).success, true);
@@ -179,38 +179,6 @@ test('themes upgrade, validate, stay with their profile, and check readability',
     { strength: 50, layers: [{ ...baseLayer, shape: 'square' }] },
     { strength: 50, layers: [baseLayer], extra: true },
   ]) assert.equal(backdropSchema.safeParse(invalidBackdrop).success, false);
-
-  const mixHex = (first, second, amount) => {
-    const rgb = hex => [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
-    const a = rgb(first);
-    const b = rgb(second);
-    return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * amount).toString(16).padStart(2, '0')).join('');
-  };
-  for (const { id, theme } of builtInThemes) {
-    if (!theme.backdrop) continue;
-    const worst = backdropWorstColors(theme.backdrop);
-    for (const mode of modes) {
-      const p = theme[mode];
-      const c = renderColors(p, mode, id === 'calm');
-      const texts = [p.text, c.muted, c.link];
-      const opacity = backdropOpacity(p, theme.backdrop, texts);
-      assert.ok(opacity <= theme.backdrop.strength);
-      for (const sample of worst) {
-        const mixed = mixHex(p.background, sample, opacity / 100);
-        for (const text of texts) assert.ok(contrast(text, mixed) >= 4.5);
-      }
-    }
-  }
-  const brightLight = backdropSchema.parse({
-    strength: 100,
-    layers: [{ ...baseLayer, colors: ['#ffffaa', '#aaffff'], blend: 'light' }],
-  });
-  const lightPage = { background: '#f5f5f5', card: '#ffffff', text: '#595959', accent: '#000000', glow: '#ffffff' };
-  const brightOpacity = backdropOpacity(lightPage, brightLight, [lightPage.text]);
-  assert.ok(brightOpacity <= 100);
-  for (const sample of backdropWorstColors(brightLight)) {
-    assert.ok(contrast(lightPage.text, mixHex(lightPage.background, sample, brightOpacity / 100)) >= 4.5);
-  }
 });
 
 test('Home layouts upgrade, validate, merge, and stay with their profile', async t => {

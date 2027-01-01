@@ -1,8 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Backdrop, BackdropLayer, BackdropShape } from '../shared/backdrop.ts';
-import type { ProfilePreferences } from '../shared/profile-preferences.ts';
-
-type Motion = ProfilePreferences['motion'];
+import type { Motion } from '../shared/profile-preferences.ts';
 import type { Mode } from '../shared/themes.ts';
 
 const MAX_FPS = 30;
@@ -32,21 +30,27 @@ function parseHex(hex: string): [number, number, number] {
   ];
 }
 
-function sampleColor(colors: readonly string[], t: number): string {
-  if (colors.length === 1) return colors[0];
+function sampleRgb(colors: readonly string[], t: number): [number, number, number] {
+  if (colors.length === 1) return parseHex(colors[0]);
   const clamped = Math.max(0, Math.min(1, t));
   const scaled = clamped * (colors.length - 1);
   const index = Math.min(colors.length - 2, Math.floor(scaled));
   const frac = scaled - index;
   const a = parseHex(colors[index]);
   const b = parseHex(colors[index + 1]);
-  const r = Math.round(a[0] + (b[0] - a[0]) * frac);
-  const g = Math.round(a[1] + (b[1] - a[1]) * frac);
-  const bl = Math.round(a[2] + (b[2] - a[2]) * frac);
-  return `rgb(${r} ${g} ${bl})`;
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * frac),
+    Math.round(a[1] + (b[1] - a[1]) * frac),
+    Math.round(a[2] + (b[2] - a[2]) * frac),
+  ];
 }
 
-function createSprite(shape: BackdropShape, color: string): HTMLCanvasElement {
+function sampleColor(colors: readonly string[], t: number): string {
+  const [r, g, b] = sampleRgb(colors, t);
+  return `rgb(${r} ${g} ${b})`;
+}
+
+function createSprite(shape: Exclude<BackdropShape, 'flame'>, color: string, mode: Mode): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = SPRITE_SIZE;
   canvas.height = SPRITE_SIZE;
@@ -59,26 +63,27 @@ function createSprite(shape: BackdropShape, color: string): HTMLCanvasElement {
     grad.addColorStop(0, color);
     grad.addColorStop(0.45, color);
     grad.addColorStop(1, 'transparent');
-    ctx.globalAlpha = 0.85;
+    ctx.globalAlpha = 0.55;
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
   } else if (shape === 'dot') {
-    const grad = ctx.createRadialGradient(half, half, 0, half, half, half * 0.85);
-    grad.addColorStop(0, color);
-    grad.addColorStop(0.7, color);
-    grad.addColorStop(1, 'transparent');
-    ctx.fillStyle = grad;
+    const halo = ctx.createRadialGradient(half, half, 0, half, half, half * 0.95);
+    halo.addColorStop(0, color);
+    halo.addColorStop(0.32, color);
+    halo.addColorStop(0.62, mode === 'light' ? 'rgba(130, 175, 235, 0.35)' : 'rgba(255, 255, 255, 0.25)');
+    halo.addColorStop(1, 'transparent');
+    ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(half, half, half * 0.85, 0, Math.PI * 2);
+    ctx.arc(half, half, half * 0.95, 0, Math.PI * 2);
     ctx.fill();
   } else if (shape === 'streak') {
     const grad = ctx.createLinearGradient(half, 2, half, SPRITE_SIZE - 2);
     grad.addColorStop(0, 'transparent');
-    grad.addColorStop(0.35, color);
+    grad.addColorStop(0.3, color);
     grad.addColorStop(0.85, color);
     grad.addColorStop(1, 'transparent');
     ctx.strokeStyle = grad;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 4.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(half, 3);
@@ -86,7 +91,7 @@ function createSprite(shape: BackdropShape, color: string): HTMLCanvasElement {
     ctx.stroke();
   } else if (shape === 'flake') {
     ctx.strokeStyle = color;
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 3.6;
     ctx.lineCap = 'round';
     ctx.translate(half, half);
     for (let i = 0; i < 6; i++) {
@@ -111,30 +116,35 @@ function createSprite(shape: BackdropShape, color: string): HTMLCanvasElement {
   } else if (shape === 'bubble') {
     const r = half * 0.82;
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2.6;
-    ctx.globalAlpha = 0.75;
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.82;
     ctx.beginPath();
     ctx.arc(half, half, r, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.globalAlpha = 0.16;
+    ctx.globalAlpha = 0.18;
     ctx.fillStyle = color;
     ctx.fill();
-    ctx.globalAlpha = 0.85;
+    ctx.globalAlpha = 0.9;
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     ctx.arc(half - r * 0.32, half - r * 0.32, r * 0.18, 0, Math.PI * 2);
     ctx.fill();
   } else if (shape === 'star') {
-    const grad = ctx.createRadialGradient(half, half, 0, half, half, half * 0.9);
-    grad.addColorStop(0, color);
-    grad.addColorStop(0.3, color);
-    grad.addColorStop(1, 'transparent');
-    ctx.fillStyle = grad;
+    const glow = ctx.createRadialGradient(half, half, 0, half, half, half * 0.65);
+    glow.addColorStop(0, color);
+    glow.addColorStop(0.35, mode === 'light' ? 'rgba(130, 175, 235, 0.4)' : 'rgba(255, 255, 255, 0.35)');
+    glow.addColorStop(1, 'transparent');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(half, half, half * 0.65, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = color;
     ctx.translate(half, half);
     ctx.beginPath();
     for (let i = 0; i < 8; i++) {
       const angle = (i * Math.PI) / 4;
-      const radius = i % 2 === 0 ? half * 0.88 : half * 0.22;
+      const radius = i % 2 === 0 ? half * 0.92 : half * 0.14;
       const x = Math.cos(angle) * radius;
       const y = Math.sin(angle) * radius;
       if (i === 0) ctx.moveTo(x, y);
@@ -145,7 +155,7 @@ function createSprite(shape: BackdropShape, color: string): HTMLCanvasElement {
   } else if (shape === 'ember') {
     const grad = ctx.createRadialGradient(half, half, 0, half, half, half * 0.9);
     grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.32, color);
+    grad.addColorStop(0.35, color);
     grad.addColorStop(1, 'transparent');
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -155,6 +165,20 @@ function createSprite(shape: BackdropShape, color: string): HTMLCanvasElement {
 
   return canvas;
 }
+
+type FlameField = {
+  kind: 'flame';
+  layer: BackdropLayer;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  image: ImageData;
+  lut: Uint8ClampedArray;
+  perm: Uint8Array;
+  vals: Float32Array;
+  cols: number;
+  rows: number;
+  time: number;
+};
 
 type Piece = {
   x: number;
@@ -169,7 +193,8 @@ type Piece = {
   angle: number;
 };
 
-type LayerState = {
+type ParticleLayer = {
+  kind: 'particles';
   layer: BackdropLayer;
   sprites: HTMLCanvasElement[];
   vx: number;
@@ -181,6 +206,122 @@ type LayerState = {
   rng: () => number;
 };
 
+type LayerState = FlameField | ParticleLayer;
+
+// From cool, transparent tips (the last colour) to the hot core (the first one).
+function buildFlameLut(colors: readonly string[], mode: Mode): Uint8ClampedArray {
+  const lut = new Uint8ClampedArray(256 * 4);
+  for (let index = 0; index < 256; index++) {
+    const heat = index / 255;
+    const [r, g, b] = sampleRgb(colors, 1 - ease(0.02, 1.02, heat));
+    lut.set([r, g, b, 255 * ease(0, mode === 'dark' ? 0.16 : 0.5, heat)], index * 4);
+  }
+  return lut;
+}
+
+function createFlameField(layer: BackdropLayer, width: number, height: number, seed: number, mode: Mode): FlameField {
+  const aspect = width / Math.max(1, height);
+  const cols = Math.max(96, Math.min(240, Math.round(Math.sqrt(32400 * aspect))));
+  const rows = Math.max(54, Math.min(160, Math.round(cols / aspect)));
+  const canvas = document.createElement('canvas');
+  canvas.width = cols;
+  canvas.height = rows;
+  const ctx = canvas.getContext('2d')!;
+  const image = ctx.createImageData(cols, rows);
+  const rng = mulberry32(seed);
+  const perm = new Uint8Array(512);
+  const vals = new Float32Array(256);
+  for (let i = 0; i < 256; i++) {
+    perm[i] = i;
+    vals[i] = rng();
+  }
+  for (let i = 255; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = perm[i];
+    perm[i] = perm[j];
+    perm[j] = tmp;
+  }
+  for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
+  return {
+    kind: 'flame',
+    layer,
+    canvas,
+    ctx,
+    image,
+    lut: buildFlameLut(layer.colors, mode),
+    perm,
+    vals,
+    cols,
+    rows,
+    time: 0,
+  };
+}
+
+function valueNoise(x: number, y: number, perm: Uint8Array, vals: Float32Array): number {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const xf = x - xi;
+  const yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+  const x0 = xi & 255;
+  const x1 = (xi + 1) & 255;
+  const y0 = yi & 255;
+  const y1 = (yi + 1) & 255;
+  const aa = vals[perm[perm[x0] + y0]];
+  const ba = vals[perm[perm[x1] + y0]];
+  const ab = vals[perm[perm[x0] + y1]];
+  const bb = vals[perm[perm[x1] + y1]];
+  const r0 = aa + (ba - aa) * u;
+  const r1 = ab + (bb - ab) * u;
+  return r0 + (r1 - r0) * v;
+}
+
+const ease = (from: number, to: number, value: number) => {
+  const t = Math.max(0, Math.min(1, (value - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
+
+// Tongues of fire: every column has a tip height from ridged noise, so tips are pointed. The column
+// a cell belongs to is bent by rising noise, and more so higher up, so the tongues lick and lean.
+function renderFlameField(field: FlameField) {
+  const { layer, cols, rows, image, lut, perm, vals, time } = field;
+  const data = image.data;
+  data.fill(0);
+  const height = rows * Math.max(0.05, Math.min(1, layer.size[1] / 100));
+  const sway = layer.sway / 100;
+  const density = 0.55 + (layer.amount / 150) * 0.6;
+  const rise = time * layer.speed / 70;
+  const drift = time * (0.25 + sway * 0.5) * 0.3;
+  const noise = (x: number, y: number) => valueNoise(x, y, perm, vals);
+
+  for (let y = Math.max(0, Math.ceil(rows - 1 - height * 1.25)); y < rows; y++) {
+    const h = (rows - 1 - y) / height;
+    for (let x = 0; x < cols; x++) {
+      const across = x / height;
+      const bend = ((noise(across * 1.7, h * 1.5 - rise * 0.8) - 0.5) * 0.9
+        + (noise(across * 4.3 + 9, h * 3.2 - rise * 1.5) - 0.5) * 0.35) * (0.15 + h) * (0.5 + sway * 0.8);
+      const column = across + bend;
+      const wide = noise(column * 3.1 + drift, time * 0.55);
+      const fine = noise(column * 7.3 + 31, time * 1.1 - h * 0.6);
+      const ridge = (1 - Math.abs(2 * wide - 1)) * 0.72 + (1 - Math.abs(2 * fine - 1)) * 0.28;
+      const tip = 0.16 + 1.02 * Math.pow(ridge, 1.7) * density;
+      if (h >= tip) continue;
+      const streaks = noise(column * 8, h * 3 - rise * 1.9) * 0.6 + noise(column * 15, h * 6 - rise * 2.8) * 0.4;
+      const heat = Math.min(1, (1 - h / tip) * (0.68 + 0.5 * streaks) - Math.max(0, 0.5 - streaks) * 0.8 * h);
+      if (heat <= 0) continue;
+      const source = Math.floor(heat * 255) * 4;
+      const target = (y * cols + x) * 4;
+      data[target] = lut[source];
+      data[target + 1] = lut[source + 1];
+      data[target + 2] = lut[source + 2];
+      data[target + 3] = lut[source + 3];
+    }
+  }
+
+  field.ctx.putImageData(image, 0, 0);
+}
+
 function spawnPiece(
   layer: BackdropLayer,
   width: number,
@@ -191,19 +332,10 @@ function spawnPiece(
   const life = layer.life[0] + rng() * (layer.life[1] - layer.life[0]);
   const size = layer.size[0] + rng() * (layer.size[1] - layer.size[0]);
   const speed = layer.speed * (0.75 + rng() * 0.5);
-  let x = rng() * width;
+  const x = rng() * width;
   let y = rng() * height;
-  if (!initial) {
-    if (layer.from === 'bottom') {
-      y = height + size * 0.35;
-    } else if (layer.from === 'top') {
-      y = -size * 0.35;
-    }
-  } else if (layer.from === 'bottom') {
-    y = height + size * 0.35;
-  } else if (layer.from === 'top') {
-    y = -size * 0.35;
-  }
+  if (layer.from === 'bottom') y = height + size * 0.35;
+  else if (layer.from === 'top') y = -size * 0.35;
   return {
     x,
     y,
@@ -218,19 +350,24 @@ function spawnPiece(
   };
 }
 
-function createLayers(backdrop: Backdrop, width: number, height: number): LayerState[] {
+function createLayers(backdrop: Backdrop, width: number, height: number, mode: Mode): LayerState[] {
   return backdrop.layers.map((layer, index) => {
-    const rng = mulberry32(0x9e3779b9 ^ (index + 1) * 2654435761);
+    const seed = 0x9e3779b9 ^ (index + 1) * 2654435761;
+    if (layer.shape === 'flame') {
+      return createFlameField(layer, width, height, seed, mode);
+    }
+    const rng = mulberry32(seed);
     const rad = (layer.direction * Math.PI) / 180;
     const vx = Math.sin(rad);
     const vy = -Math.cos(rad);
     const sprites = Array.from({ length: COLOR_STEPS }, (_, step) =>
-      createSprite(layer.shape, sampleColor(layer.colors, step / (COLOR_STEPS - 1))),
+      createSprite(layer.shape as Exclude<BackdropShape, 'flame'>, sampleColor(layer.colors, step / (COLOR_STEPS - 1)), mode),
     );
     const pieces = Array.from({ length: layer.amount }, () =>
       spawnPiece(layer, width, height, rng, true),
     );
     return {
+      kind: 'particles',
       layer,
       sprites,
       vx,
@@ -250,7 +387,7 @@ function fadeAlpha(fade: BackdropLayer['fade'], progress: number, phase: number)
   }
   if (fade === 'twinkle') {
     const envelope = Math.sin(progress * Math.PI);
-    const pulse = 0.45 + 0.55 * Math.sin(progress * Math.PI * 4 + phase);
+    const pulse = 0.5 + 0.5 * Math.sin(progress * Math.PI * 4 + phase);
     return Math.max(0, envelope * pulse);
   }
   return Math.sin(progress * Math.PI);
@@ -266,6 +403,10 @@ function stepLayers(
 ) {
   const effectiveDt = dt * speedFactor;
   for (const state of states) {
+    if (state.kind === 'flame') {
+      state.time += effectiveDt;
+      continue;
+    }
     const { layer, vx, vy, px, py, pieces, rng } = state;
     const count = Math.max(1, Math.round(pieces.length * budget));
     const swayAmp = (layer.sway / 100) * 55;
@@ -296,6 +437,7 @@ function drawLayers(
   height: number,
   dpr: number,
   budget: number,
+  mode: Mode,
 ) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
@@ -304,7 +446,7 @@ function drawLayers(
   const glowH = glowCanvas.height;
   let hasGlow = false;
   for (const state of states) {
-    if (state.layer.shape === 'glow') {
+    if (state.kind === 'particles' && state.layer.shape === 'glow') {
       hasGlow = true;
       break;
     }
@@ -315,13 +457,23 @@ function drawLayers(
   }
 
   for (const state of states) {
+    const blendOp = state.layer.blend === 'light' && mode === 'dark' ? 'lighter' : 'source-over';
+    if (state.kind === 'flame') {
+      renderFlameField(state);
+      ctx.globalCompositeOperation = blendOp;
+      ctx.globalAlpha = 1;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(state.canvas, 0, 0, width, height);
+      continue;
+    }
+
     const { layer, sprites, baseAngle, pieces } = state;
     const isGlow = layer.shape === 'glow';
     const target = isGlow ? glowCtx : ctx;
     const scaleX = isGlow ? glowW / width : 1;
     const scaleY = isGlow ? glowH / height : 1;
     const count = Math.max(1, Math.round(pieces.length * budget));
-    target.globalCompositeOperation = layer.blend === 'light' ? 'lighter' : 'source-over';
+    target.globalCompositeOperation = blendOp;
 
     for (let i = 0; i < count; i++) {
       const piece = pieces[i];
@@ -347,13 +499,15 @@ function drawLayers(
         target.drawImage(sprite, piece.x - size / 2, piece.y - size / 2, size, size);
       }
     }
-  }
 
-  if (hasGlow) {
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(glowCanvas, 0, 0, width, height);
+    if (isGlow) {
+      ctx.globalCompositeOperation = blendOp;
+      ctx.globalAlpha = 1;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(glowCanvas, 0, 0, width, height);
+      glowCtx.setTransform(1, 0, 0, 1, 0, 0);
+      glowCtx.clearRect(0, 0, glowW, glowH);
+    }
   }
 }
 
@@ -395,9 +549,8 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
     }
 
     resizeCanvas();
-    let states = createLayers(backdrop, width, height);
+    let states = createLayers(backdrop, width, height, mode);
 
-    // Pre-advance so the first frame (and static still frames) are well-populated.
     for (let i = 0; i < 60; i++) {
       stepLayers(states, 0.15, 1, width, height, budget);
     }
@@ -411,7 +564,7 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
     }
 
     function renderOnce() {
-      drawLayers(ctx!, glowCanvas, glowCtx!, states, width, height, dpr, budget);
+      drawLayers(ctx!, glowCanvas, glowCtx!, states, width, height, dpr, budget, mode);
     }
 
     function stopLoop() {
@@ -436,7 +589,7 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
 
       const start = performance.now();
       if (dt > 0) stepLayers(states, dt, speedFactor(), width, height, budget);
-      drawLayers(ctx!, glowCanvas, glowCtx!, states, width, height, dpr, budget);
+      drawLayers(ctx!, glowCanvas, glowCtx!, states, width, height, dpr, budget, mode);
       const elapsed = performance.now() - start;
 
       if (halvings < 2) {
@@ -464,7 +617,7 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
 
     function onResize() {
       resizeCanvas();
-      states = createLayers(backdrop!, width, height);
+      states = createLayers(backdrop!, width, height, mode);
       for (let i = 0; i < 60; i++) {
         stepLayers(states, 0.15, 1, width, height, budget);
       }

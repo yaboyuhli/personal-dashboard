@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, session, type IpcMainInvokeEvent } from 'electron';
 import { calendars, migrations, notifications, operations, operationLabels, permissionLabels, searches } from '../generated/core.ts';
 import {
-  accessChannels, approvalChanged, calendarChannel, callChannel, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, profileChannels, searchChannel,
+  accessChannels, approvalChanged, calendarChannel, callChannel, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, themeChannels, profileChannels, searchChannel,
   unsavedChannel, welcomeChannel,
   type CallResult,
 } from '../shared/bridge.ts';
@@ -88,6 +88,8 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       register(welcomeChannel, token => profiles.welcome(token));
       register(homeLayoutChannels.read, token => profiles.readHomeLayout(token));
       register(homeLayoutChannels.save, (token, layout) => profiles.saveHomeLayout(token, layout));
+      register(themeChannels.read, token => profiles.readThemes(token));
+      register(themeChannels.save, (token, themes) => profiles.saveThemes(token, themes));
       register(preferenceChannels.read, token => profiles.readPreferences(token));
       register(preferenceChannels.save, (token, preferences) => profiles.savePreferences(token, preferences));
       register(unsavedChannel, (token, dirty) => profiles.setUnsaved(token, dirty));

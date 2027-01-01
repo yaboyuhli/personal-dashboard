@@ -20,7 +20,7 @@
   font: inherit;
   color: var(--text-primary);
   background: var(--surface-card);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-md);
 }
 

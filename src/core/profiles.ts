@@ -14,7 +14,8 @@ import { moduleDatabase, openDatabase } from './database.ts';
 import { gateway } from './gateway.ts';
 import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
 import { shouldWelcome } from '../shared/welcome-day.ts';
-import { homeLayoutLimit, widgetSizes, type HomeLayout } from '../shared/home-layout.ts';
+import { defaultHomeLayout, homeLayoutSchema, readHomeLayout, type HomeLayout } from '../shared/home-layout.ts';
+import { defaultThemes, themeCollectionSchema, type ThemeCollection } from '../shared/themes.ts';
 import { appearances, defaultPreferences, type ProfilePreferences } from '../shared/profile-preferences.ts';
 
 const uuid = z.uuid();
@@ -46,12 +47,6 @@ const calendarItems = z.array(z.strictObject({
   done: z.boolean(),
 })).refine(items => new Set(items.map(({ id }) => id)).size === items.length);
 const completionInput = z.json();
-const homeLayout = z.array(z.strictObject({
-  id: z.string().regex(/^[a-z][a-z0-9]*\.[\s\S]*\S[\s\S]*$/),
-  size: z.enum(widgetSizes),
-  hidden: z.boolean(),
-})).max(homeLayoutLimit).refine(entries => new Set(entries.map(({ id }) => id)).size === entries.length);
-
 const preferences = z.strictObject({
   appearance: z.enum(appearances),
   startPage: z.string().regex(/^(?:home|module:[a-z][a-z0-9]*)$/),
@@ -72,6 +67,7 @@ const coreMigrations: Migrations = {
     'CREATE TABLE core_welcome (id INTEGER PRIMARY KEY CHECK (id = 1), day TEXT NOT NULL) STRICT',
     'CREATE TABLE core_home_layout (id INTEGER PRIMARY KEY CHECK (id = 1), layout TEXT NOT NULL) STRICT',
     'CREATE TABLE core_preferences (id INTEGER PRIMARY KEY CHECK (id = 1), preferences TEXT NOT NULL) STRICT',
+    'CREATE TABLE core_themes (id INTEGER PRIMARY KEY CHECK (id = 1), themes TEXT NOT NULL) STRICT',
   ],
 };
 
@@ -472,19 +468,19 @@ export class Profiles {
     const stored = session.core.prepare('SELECT layout FROM core_home_layout WHERE id = 1').get()?.layout;
     if (typeof stored === 'string') {
       try {
-        const parsed = homeLayout.safeParse(JSON.parse(stored));
-        if (parsed.success) return { ok: true, value: parsed.data };
+        const parsed = readHomeLayout(JSON.parse(stored));
+        if (parsed) return { ok: true, value: parsed };
       } catch {
         // An unreadable layout uses the widget defaults.
       }
     }
-    return { ok: true, value: [] };
+    return { ok: true, value: defaultHomeLayout };
   }
 
   saveHomeLayout(token: unknown, input: unknown): CallResult<null> {
     const session = this.session(token);
     if (!session) return changed;
-    const parsed = homeLayout.safeParse(input);
+    const parsed = homeLayoutSchema.safeParse(input);
     if (!parsed.success) return invalid;
     session.core.prepare(
       'INSERT INTO core_home_layout VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET layout = excluded.layout',
@@ -513,6 +509,32 @@ export class Profiles {
     const parsed = preferences.safeParse(input);
     if (!parsed.success) return invalid;
     storePreferences(session.core, parsed.data);
+    return { ok: true, value: null };
+  }
+
+  readThemes(token: unknown): CallResult<ThemeCollection> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const stored = session.core.prepare('SELECT themes FROM core_themes WHERE id = 1').get()?.themes;
+    if (typeof stored === 'string') {
+      try {
+        const parsed = themeCollectionSchema.safeParse(JSON.parse(stored));
+        if (parsed.success) return { ok: true, value: parsed.data };
+      } catch {
+        // Unreadable themes use the default collection.
+      }
+    }
+    return { ok: true, value: { ...defaultThemes, themes: [] } };
+  }
+
+  saveThemes(token: unknown, input: unknown): CallResult<null> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const parsed = themeCollectionSchema.safeParse(input);
+    if (!parsed.success) return invalid;
+    session.core.prepare(
+      'INSERT INTO core_themes VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET themes = excluded.themes',
+    ).run(JSON.stringify(parsed.data));
     return { ok: true, value: null };
   }
 

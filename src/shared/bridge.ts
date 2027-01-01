@@ -1,6 +1,8 @@
 import type { ChatCode, ChatEvent, ChatReply, ChatSessionStatus } from './chat.ts';
+import type { CalendarRange, CalendarResults } from './calendar.ts';
 import type { DueResults } from './notifications.ts';
 import type { SearchResults } from './search.ts';
+import type { ThemeCollection } from './themes.ts';
 import type { ProfilePreferences } from './profile-preferences.ts';
 import type { HomeLayout } from './home-layout.ts';
 
@@ -15,6 +17,7 @@ export const chatChannels = {
 } as const;
 
 export const callChannel = 'dashboard:call';
+export const calendarChannel = 'dashboard:calendar';
 export const dueChannel = 'dashboard:due';
 export const searchChannel = 'dashboard:search';
 export const profileChannels = {
@@ -30,6 +33,8 @@ export const homeLayoutChannels = {
   read: 'dashboard:home-layout:read',
   save: 'dashboard:home-layout:save',
 } as const;
+export const themeChannels = { read: 'themes:read', save: 'themes:save' } as const;
+
 export const preferenceChannels = {
   read: 'dashboard:preferences:read',
   save: 'dashboard:preferences:save',
@@ -67,6 +72,7 @@ export interface Dashboard {
   chatCancel(token: string): Promise<CallResult<null>>;
   chatNewConversation(token: string): Promise<CallResult<string>>;
   onChatEvent(listener: (event: ChatEvent) => void): () => void;
+  calendar(token: string, range: CalendarRange): Promise<CallResult<CalendarResults>>;
   due(token: string): Promise<CallResult<DueResults>>;
   search(token: string, query: string): Promise<CallResult<SearchResults>>;
   call(token: string, operation: string, input: unknown): Promise<CallResult>;
@@ -79,6 +85,8 @@ export interface Dashboard {
   welcome(token: string): Promise<CallResult<boolean>>;
   readHomeLayout(token: string): Promise<CallResult<HomeLayout>>;
   saveHomeLayout(token: string, layout: HomeLayout): Promise<CallResult<null>>;
+  readThemes(token: string): Promise<CallResult<ThemeCollection>>;
+  saveThemes(token: string, themes: ThemeCollection): Promise<CallResult<null>>;
   readPreferences(token: string): Promise<CallResult<ProfilePreferences>>;
   savePreferences(token: string, preferences: ProfilePreferences): Promise<CallResult<null>>;
   setUnsaved(token: string, dirty: boolean): Promise<CallResult>;

@@ -46,6 +46,8 @@ Modules can export a core search contribution, which the generated registry disc
 
 Modules may contribute dated open items and name a write operation to complete them. The active profile's window reads up to 100 due items in time order, their full count, and the next due time, with an indication if a module's results are missing. Home and the Due dialog show the list, and reminders appear only while the app is open.
 
+Modules may export a calendar range read and a window label for opening their add form with a proposed local date and time. The generated registries discover both. The checked window bridge reads only the active profile, returning at most 1,000 items from a range of at most 62 days in time order, with the full count and any partial failure. Calendar uses local days and opens module pages through the shell's unsaved-changes check. Calendar reads are outside the AI gateway.
+
 ### Changes
 
 After a successful draft, write or external operation from the window or AI gateway, core sends a `data-changed` event with only the module ID. It groups changes within one event-loop turn by module and only sends for the active profile. Pages can refresh when their module changes or the window becomes visible. Returning to a page shows its last data at once. They keep showing the current data during refresh and report errors alongside it. Equal results leave the view unchanged, and late results from superseded requests or closed pages are discarded.
@@ -92,14 +94,14 @@ Every risk level needs a granted permission. `read` and `draft` then run without
 ## 6. Customize mode
 Creation happens on the dashboard, not in a separate Playground. The user clicks Customize or asks the AI, and a draft appears where it will live. The user publishes or discards it, and can undo.
 
-- Layouts, widgets and themes are checked data, never code. Editing by hand and by AI produces the same data.
+- Themes are versioned, checked data stored per profile. Settings previews that data across the window, and appearance independently chooses the light or dark palette. The assistant will create themes and assemble widgets from ready parts using the same checked data.
 - Extra AI tools here: list components, read draft, save draft, check draft, show preview.
 - Drafts use sample data unless the user allows real data.
-- Later, an AI may write code for a new widget. It would run in a locked frame with no network and only the data the user allows. That needs its own design review.
+- Widgets with code written by an AI are a later step and need their own design review.
 
 ## 7. Home
-- Customize previews widget order, size and visibility in place. Mouse dragging and keyboard controls can reorder widgets. Save keeps the layout per profile, and the latest save can be undone until Home is left.
-- Core checks the ordered layout on read and save through the window bridge. Home keeps entries for unavailable widgets in the layout and appends newly offered widgets with their default sizes.
+- Home uses a 12-column grid with 2rem rows. In Customize, pointer and keyboard controls move or resize widgets in cells, pushing collisions down and preserving gaps. Under 56rem, widgets stack in row and column order at natural height, with move and resize disabled.
+- Core checks the version 2 layout on read and save, and converts older ordered lists on read. Unavailable widgets stay in the layout without blocking placement, and new or displaced returning widgets use the first free place. Save keeps the layout per profile, and the latest save can be undone until Home is left.
 - Welcome: a spinning circle and "Hi <profile name>". It plays on the first open of the day for about two seconds, can be skipped, and respects the system's reduced-motion setting.
 - Words of wisdom with a source.
 - Optional, later: a hadith, saying or short story from the Imams. The translation is shown exactly, with its source and grading, and no added summary. Entries come from a collection chosen by a trusted person, with permission to reuse the translation. AI never writes, rewords or grades them.

@@ -1,0 +1,17 @@
+export default {
+  title: 'Calendar',
+  month: 'Month',
+  week: 'Week',
+  previous: 'Previous',
+  next: 'Next',
+  today: 'Today',
+  todayDate: (date: string) => `${date}, today`,
+  completed: 'Completed',
+  more: (count: string) => `${count} more`,
+  items: (count: number, formatted: string) => count === 1 ? `${formatted} item` : `${formatted} items`,
+  loading: 'Loading calendar...',
+  failed: 'The calendar could not be loaded.',
+  incomplete: 'Some calendar items are missing.',
+  showing: (shown: string, count: string) => `Showing ${shown} of ${count} calendar items.`,
+  empty: 'There are no calendar items for this day.',
+};

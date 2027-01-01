@@ -1,7 +1,7 @@
 import type { ChatEvent } from './shared/chat.ts';
 import { contextBridge, ipcRenderer } from 'electron';
 import {
-  accessChannels, approvalChanged, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, profileChannels, searchChannel,
+  accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, themeChannels, profileChannels, searchChannel,
   unsavedChannel, welcomeChannel,
   type CallResult, type Dashboard,
 } from './shared/bridge.ts';
@@ -26,6 +26,7 @@ const dashboard: Dashboard = {
     ipcRenderer.on(chatChannels.event, notify);
     return () => { ipcRenderer.removeListener(chatChannels.event, notify); };
   },
+  calendar: (token, range) => invoke(calendarChannel, token, range),
   due: token => invoke(dueChannel, token),
   search: (token, query) => invoke(searchChannel, token, query),
   call: (token, operation, input) => invoke(callChannel, token, operation, input),
@@ -47,6 +48,8 @@ const dashboard: Dashboard = {
   welcome: token => invoke(welcomeChannel, token),
   readHomeLayout: token => invoke(homeLayoutChannels.read, token),
   saveHomeLayout: (token, layout) => invoke(homeLayoutChannels.save, token, layout),
+  readThemes: token => invoke(themeChannels.read, token),
+  saveThemes: (token, themes) => invoke(themeChannels.save, token, themes),
   readPreferences: token => invoke(preferenceChannels.read, token),
   savePreferences: (token, preferences) => invoke(preferenceChannels.save, token, preferences),
   setUnsaved: (token, dirty) => invoke(unsavedChannel, token, dirty),

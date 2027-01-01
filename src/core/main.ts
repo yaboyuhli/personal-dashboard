@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron';
-import { migrations, notifications, operations, operationLabels, permissionLabels, searches } from '../generated/core.ts';
+import { calendars, migrations, notifications, operations, operationLabels, permissionLabels, searches } from '../generated/core.ts';
 import {
-  accessChannels, approvalChanged, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, profileChannels, searchChannel,
+  accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, themeChannels, profileChannels, searchChannel,
   unsavedChannel, welcomeChannel,
   type CallResult,
 } from '../shared/bridge.ts';
@@ -105,6 +105,7 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       register(chatChannels.cancel, token => profiles.chat(token, chat => chat.cancel()));
       register(chatChannels.reset, token => profiles.chat(token, chat => chat.reset()));
       register(callChannel, (token, name, input) => profiles.call(operations, token, name, input));
+      register(calendarChannel, (token, range) => profiles.calendar(calendars, token, range));
       register(dueChannel, token => profiles.due(notifications, token));
       register(searchChannel, (token, query) => profiles.search(searches, token, query));
       register(profileChannels.list, () => ({ ok: true, value: profiles.list() }));
@@ -117,6 +118,8 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       register(welcomeChannel, token => profiles.welcome(token));
       register(homeLayoutChannels.read, token => profiles.readHomeLayout(token));
       register(homeLayoutChannels.save, (token, layout) => profiles.saveHomeLayout(token, layout));
+      register(themeChannels.read, token => profiles.readThemes(token));
+      register(themeChannels.save, (token, themes) => profiles.saveThemes(token, themes));
       register(preferenceChannels.read, token => profiles.readPreferences(token));
       register(preferenceChannels.save, (token, preferences) => profiles.savePreferences(token, preferences));
       register(unsavedChannel, (token, dirty) => profiles.setUnsaved(token, dirty));

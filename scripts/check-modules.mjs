@@ -226,9 +226,12 @@ export async function checkModules(root = project) {
       }
     }
 
-    const { migrations, notifications } = await readEntry(module.core);
+    const { migrations, notifications, calendar } = await readEntry(module.core);
     validate(z.array(z.string()).optional(), migrations, module.core);
     const operations = validate(operationsSchema, (await readEntry(module.contracts)).default, module.contracts);
+    if (calendar !== undefined && typeof calendar !== 'function') {
+      fail(module.core, 'calendar must be a range read function');
+    }
     if (notifications !== undefined) {
       if (!operations.some(({ name, risk }) => name === notifications?.operation && risk === 'write')) {
         fail(module.core, `notifications operation must name a module write operation: ${notifications?.operation}`);

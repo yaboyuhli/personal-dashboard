@@ -7,20 +7,27 @@ import en from './en.ts';
 import manifest from './manifest.ts';
 import './reminders.css';
 
-export default function RemindersPage({ token, itemId }: { token: string; itemId?: string }) {
+export const calendarAdd = en.add;
+
+export default function RemindersPage({ token, itemId, initialDue }: { token: string; itemId?: string; initialDue?: string }) {
   const { data, error: loadError } = useLive<Reminder[]>(token, manifest.id, 'reminders.list');
   const [editing, setEditing] = useState<Reminder>();
   const [title, setTitle] = useState('');
-  const [due, setDue] = useState('');
+  const [due, setDue] = useState(initialDue ?? '');
+  const [draftDue, setDraftDue] = useState(initialDue ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const field = useRef<HTMLInputElement>(null);
   const target = useRef<HTMLButtonElement>(null);
   const opened = useRef(false);
   const restore = useRef<string>(undefined);
-  const initialDue = editing ? localMinute(new Date(editing.due_at)) : '';
-  const dirty = title !== (editing?.title ?? '') || due !== initialDue;
+  const editDue = editing ? localMinute(new Date(editing.due_at)) : '';
+  const dirty = title !== (editing?.title ?? '') || due !== (editing ? editDue : draftDue);
   useUnsaved(dirty);
+
+  useLayoutEffect(() => {
+    if (initialDue) field.current?.focus();
+  }, [initialDue]);
 
   useLayoutEffect(() => {
     if (opened.current || !target.current) return;
@@ -48,6 +55,7 @@ export default function RemindersPage({ token, itemId }: { token: string; itemId
     setEditing(undefined);
     setTitle('');
     setDue('');
+    setDraftDue('');
     setError('');
   }
 
@@ -63,7 +71,7 @@ export default function RemindersPage({ token, itemId }: { token: string; itemId
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const due_at = editing && due === initialDue ? editing.due_at : readDue(due, setError, en);
+    const due_at = editing && due === editDue ? editing.due_at : readDue(due, setError, en);
     if (!due_at) {
       if (due_at === null) setError(en.invalidDue);
       return;

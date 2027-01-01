@@ -9,7 +9,7 @@
     "typecheck": "pnpm run generate && tsc --noEmit",
     "build": "pnpm run typecheck && node scripts/build.mjs",
     "start": "electron .",
-    "test:modules": "node --test scripts/check-modules.test.mjs",
+    "test:modules": "node --test scripts/check-modules.test.mjs src/core/gateway.test.ts",
     "test": "pnpm run test:modules && playwright test",
     "check": "pnpm run build && pnpm test"
   },

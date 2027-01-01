@@ -2,10 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { createRoot } from 'react-dom/client';
 import { modules } from '../generated/window.ts';
 import type { ActiveProfile, CallResult, PendingApproval, Permission, ProfileList } from '../shared/bridge.ts';
+import type { UpdateStatus } from '../shared/updates.ts';
 import { appearances, defaultPreferences, motions, type ProfilePreferences } from '../shared/profile-preferences.ts';
 import type { IconName } from '../shared/icons.ts';
 import { leaveText } from '../shared/leave-text.ts';
 import en from './en.ts';
+import { About, type UpdateControls } from './about.tsx';
+import aboutText from './about-text.ts';
 import { Calendar } from './calendar.tsx';
 import calendarText from './calendar-text.ts';
 import { ChatPanel } from './chat.tsx';
@@ -315,10 +318,11 @@ function ProfilePicker({ list, busy, error, activate, guard, resolveAppearance, 
   );
 }
 
-function Workspace({ token, name, controls }: {
+function Workspace({ token, name, controls, updates }: {
   token: string;
   name: string;
   controls: ProfileControls;
+  updates: UpdateControls;
 }) {
   const [selected, select] = useState('home');
   const [preferences, setPreferences] = useState(defaultPreferences);
@@ -354,6 +358,8 @@ function Workspace({ token, name, controls }: {
   const pageDirty = useRef(false);
   const chatDirty = useRef(false);
   const main = useRef<HTMLElement>(null);
+  const aboutHeading = useRef<HTMLHeadingElement>(null);
+  const focusAbout = useRef(false);
   const Page = modules.find(({ manifest }) => 'module:' + manifest.id === selected)?.Page;
   const syncUnsaved = useCallback(() => {
     void window.dashboard.setUnsaved(token, pageDirty.current || chatDirty.current);
@@ -468,6 +474,13 @@ function Workspace({ token, name, controls }: {
   useLayoutEffect(() => {
     if (welcome === 'done') main.current?.focus();
   }, [welcome]);
+
+  useLayoutEffect(() => {
+    if (selected === 'settings' && focusAbout.current) {
+      focusAbout.current = false;
+      aboutHeading.current?.focus();
+    }
+  }, [selected]);
 
   const openSearch = useCallback((opener?: HTMLElement | null) => {
     if (searching) {
@@ -630,6 +643,23 @@ function Workspace({ token, name, controls }: {
                     </li>
                   ))}
                 </ul>
+                {updates.status?.available && (
+                  <button type="button" className="nav-update" disabled={controls.busy}
+                    onClick={() => {
+                      if (searching) closeSearch(false);
+                      if (selected === 'settings') {
+                        aboutHeading.current?.focus();
+                      } else {
+                        guard(() => {
+                          setTarget(undefined);
+                          focusAbout.current = true;
+                          select('settings');
+                        });
+                      }
+                    }}>
+                    {aboutText.navAvailable(updates.status.available)}
+                  </button>
+                )}
               </div>
             </nav>
           </div>
@@ -659,6 +689,7 @@ function Workspace({ token, name, controls }: {
                     {themeReadError && <p role="alert">{themeText.readError}</p>}
                     <ProfilePicker {...controls} guard={guardProfile} previewAppearance={setSetupMode} />
                     <Permissions token={token} onChange={() => setPermissionVersion(version => version + 1)} />
+                    <About {...updates} disabled={controls.busy} headingRef={aboutHeading} />
                   </>}
                 </div>
               </main>
@@ -757,6 +788,9 @@ function Shell() {
   const [list, setList] = useState<ProfileList | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateError, setUpdateError] = useState(false);
   const bridge = window.dashboard;
 
   useEffect(() => {
@@ -786,6 +820,9 @@ function Shell() {
   }
 
   useEffect(() => {
+    void bridge.updatesAtStart().then(result => {
+      if (result.ok) setUpdateStatus(result.value);
+    });
     async function start() {
       const result = await refresh();
       if (result.ok && !result.value.active && result.value.last) {
@@ -808,11 +845,36 @@ function Shell() {
     setBusy(false);
   }
 
+  const updates: UpdateControls = {
+    status: updateStatus,
+    busy: updateBusy,
+    error: updateError,
+    check: async () => {
+      setUpdateBusy(true);
+      setUpdateError(false);
+      const result = await bridge.checkForUpdates();
+      if (result.ok) setUpdateStatus(result.value);
+      else setUpdateError(true);
+      setUpdateBusy(false);
+    },
+    setAutomatic: async (automatic: boolean) => {
+      setUpdateBusy(true);
+      const result = await bridge.setAutomaticUpdateCheck(automatic);
+      if (result.ok) setUpdateStatus(result.value);
+      setUpdateBusy(false);
+    },
+    openPage: async () => {
+      setUpdateBusy(true);
+      await bridge.openUpdatePage();
+      setUpdateBusy(false);
+    },
+  };
+
   const active = list?.active;
   const controls = { list, busy, error, activate, resolveAppearance };
   if (starting) return null;
   if (active) return <Workspace key={active.token} token={active.token}
-    name={list.profiles.find(profile => profile.id === active.id)?.name ?? ''} controls={controls} />;
+    name={list.profiles.find(profile => profile.id === active.id)?.name ?? ''} controls={controls} updates={updates} />;
 
   return (
     <main className="profile-screen">

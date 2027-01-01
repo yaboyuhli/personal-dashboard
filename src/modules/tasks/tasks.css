@@ -1,0 +1,73 @@
+.tasks-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.tasks-fields label {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.tasks-fields label:has(input[type='datetime-local']) {
+  inline-size: 20rem;
+}
+
+.tasks-editor label {
+  flex: 0 0 100%;
+}
+
+.tasks-fields input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.tasks-fields input[type='datetime-local'] {
+  max-inline-size: 20rem;
+  padding-block: var(--space-2);
+  padding-inline: var(--space-2);
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--surface-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.tasks-list {
+  --task-checkbox-size: 1.125rem;
+  list-style: none;
+  padding-inline-start: 0;
+}
+
+.tasks-list li + li {
+  margin-block-start: var(--space-2);
+}
+
+.tasks-checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tasks-checkbox input {
+  flex: 0 0 var(--task-checkbox-size);
+}
+
+.tasks-details {
+  margin-inline-start: calc(var(--task-checkbox-size) + var(--space-2));
+  overflow-wrap: anywhere;
+}
+
+.tasks-date-button {
+  padding-block: var(--space-1);
+  padding-inline: var(--space-2);
+}
+
+.tasks-title {
+  overflow-wrap: anywhere;
+}

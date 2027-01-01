@@ -116,9 +116,11 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
 
     const taskTitle = page.getByLabel('Task title');
     await taskTitle.fill('Existing task');
+    await page.getByLabel('Due date and time (optional)', { exact: true }).fill('2035-06-15T14:30');
     await page.getByRole('button', { name: 'Add task', exact: true }).click();
     const existing = page.getByRole('listitem').filter({ hasText: 'Existing task' });
     await expect(existing).toBeVisible();
+    await expect(existing.locator('time')).toBeVisible();
     const existingElement = await existing.elementHandle();
     await taskTitle.fill('Still typing');
     await expect(taskTitle).toBeFocused();
@@ -209,6 +211,16 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     const permission = page.getByRole('checkbox', { name: 'Change tasks' });
     const task = page.getByRole('checkbox', { name: '<b>Buy apples</b> & oranges' });
     await expect(task).toBeChecked();
+    const existing = page.getByRole('listitem').filter({ hasText: 'Existing task' });
+    await expect(existing.locator('time')).toBeVisible();
+    await existing.getByRole('button', { name: 'Change date Existing task', exact: true }).press('Enter');
+    const due = existing.getByLabel('Due date and time', { exact: true });
+    await expect(due).toBeFocused();
+    await expect(due).toHaveValue('2035-06-15T14:30');
+    await existing.getByRole('button', { name: 'Remove date', exact: true }).press('Enter');
+    await expect(existing.locator('time')).toHaveCount(0);
+    await expect(due).toHaveCount(0);
+    await expect(existing.getByRole('button', { name: 'Add date Existing task', exact: true })).toBeFocused();
     const oldToken = await page.evaluate(async () => {
       const profiles = await window.dashboard.listProfiles();
       if (!profiles.ok || !profiles.value.active) throw new Error('Missing active profile');

@@ -226,9 +226,17 @@ export async function checkModules(root = project) {
       }
     }
 
-    const { migrations } = await readEntry(module.core);
+    const { migrations, notifications } = await readEntry(module.core);
     validate(z.array(z.string()).optional(), migrations, module.core);
     const operations = validate(operationsSchema, (await readEntry(module.contracts)).default, module.contracts);
+    if (notifications !== undefined) {
+      if (!operations.some(({ name, risk }) => name === notifications?.operation && risk === 'write')) {
+        fail(module.core, `notifications operation must name a module write operation: ${notifications?.operation}`);
+      }
+      if (typeof notifications.list !== 'function' || typeof notifications.input !== 'function') {
+        fail(module.core, 'notifications must provide list and input functions');
+      }
+    }
     for (const { name, permission } of operations) {
       if (names.has(name)) fail(module.contracts, `duplicate operation name: ${name}`);
       names.add(name);

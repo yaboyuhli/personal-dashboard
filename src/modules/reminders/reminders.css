@@ -1,0 +1,36 @@
+.reminder-fields {
+  margin-block-start: var(--space-2);
+}
+
+.reminder-fields label {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.reminder-fields input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.reminder-fields input[type='datetime-local'] {
+  max-inline-size: 20rem;
+  padding: var(--space-2);
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--surface-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.reminder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.reminder-list li {
+  padding-block: var(--space-2);
+  border-block-start: 1px solid var(--border-subtle);
+}

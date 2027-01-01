@@ -1,9 +1,7 @@
 import { z } from 'zod';
 import type { Operation } from '../../shared/modules.ts';
 
-const dueAt = z.iso.datetime({ precision: 3 });
-const dueInput = z.iso.datetime().regex(/:\d{2}:\d{2}(?:\.\d{1,3})?Z$/)
-  .transform(value => new Date(value).toISOString());
+import { dueAt, dueInput } from '../../shared/dates.ts';
 
 const task = z.object({
   id: z.uuid(),

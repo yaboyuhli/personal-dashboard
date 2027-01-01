@@ -11,4 +11,5 @@ export default {
   loading: 'Loading tasks…',
   invalid: 'Enter a task title between 1 and 200 characters.',
   failed: 'The task action could not be completed.',
+  loadFailed: 'The task list could not be loaded.',
 };

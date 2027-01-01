@@ -52,15 +52,30 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(refuse).toBeFocused();
     await refuse.click();
     expect(await refused).toBe('APPROVAL_DENIED');
+    await expect(dialog).toHaveCount(0); // the page takes no input until it has closed
     await expect(page.getByText('There are no tasks yet.')).toBeVisible();
+
+    const taskTitle = page.getByLabel('Task title');
+    await taskTitle.fill('Existing task');
+    await page.getByRole('button', { name: 'Add task', exact: true }).click();
+    const existing = page.getByRole('listitem').filter({ hasText: 'Existing task' });
+    await expect(existing).toBeVisible();
+    const existingElement = await existing.elementHandle();
+    await taskTitle.fill('Still typing');
+    await expect(taskTitle).toBeFocused();
 
     const approved = ask();
     await dialog.getByRole('button', { name: 'Approve', exact: true }).click();
     expect(await approved).toBe('OK');
+    await expect(dialog).toHaveCount(0);
     const task = page.getByRole('checkbox', { name: title });
     await expect(task).toHaveCount(1);
+    await expect(taskTitle).toHaveValue('Still typing');
+    await expect(taskTitle).toBeFocused();
+    expect(await existing.evaluate((item, before) => item === before, existingElement)).toBe(true);
     await task.click();
     await expect(task).toBeChecked();
+    await expect(task).toBeFocused();
   } finally {
     await first.close();
   }

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 import { z } from 'zod';
 import { moduleDatabase } from '../src/core/database.ts';
@@ -159,4 +160,48 @@ test('a slow operation cannot return data after switching profiles', async t => 
   assert.deepEqual(await pending, { ok: false, code: 'PROFILE_CHANGED' });
   assert.deepEqual(await profiles.call(operations, first.value.token, 'alpha.slow', null),
     { ok: false, code: 'PROFILE_CHANGED' });
+});
+
+test('successful window and AI changes are grouped for the active profile', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
+  const events = [];
+  const draft = {
+    name: 'alpha.save', moduleId: 'alpha', risk: 'draft', permission: 'alpha.write',
+    input: z.boolean(), output: z.null(),
+    run(fail, { database }) {
+      if (fail) throw new Error('Save failed');
+      database.prepare('INSERT INTO alpha_items DEFAULT VALUES').run();
+      return null;
+    },
+  };
+  const operations = { [draft.name]: draft };
+  const profiles = new Profiles(root, [{ id: 'alpha', migrations: ['CREATE TABLE alpha_items (id INTEGER PRIMARY KEY)'] }], {
+    operations, permissionLabels: new Map([[draft.permission, 'Write']]), operationLabels: new Map(),
+    onDataChange: (...args) => events.push(args),
+  });
+  t.after(async () => {
+    await profiles.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const first = await profiles.create(null, 'Personal');
+  assert.equal(first.ok, true);
+  const { token } = first.value;
+  assert.equal(profiles.setPermission(token, draft.permission, true).ok, true);
+  const save = fail => profiles.call(operations, token, draft.name, fail);
+  const [windowResult, aiResult] = await Promise.all([
+    save(false), profiles.callTool('alpha_save', false, new AbortController().signal),
+  ]);
+  assert.deepEqual(windowResult, { ok: true, value: null });
+  assert.equal(aiResult, null);
+  await setImmediate();
+  assert.deepEqual(events, [['alpha']]);
+
+  assert.deepEqual(await save(true), { ok: false, code: 'FAILED' });
+  await setImmediate();
+  assert.deepEqual(events, [['alpha']]);
+
+  assert.equal((await save(false)).ok, true);
+  assert.equal((await profiles.create(token, 'Work')).ok, true);
+  await setImmediate();
+  assert.deepEqual(events, [['alpha']]);
 });

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, ipcMain, session, type IpcMainInvokeEvent } from 'electron';
 import { migrations, operations, operationLabels, permissionLabels } from '../generated/core.ts';
-import { accessChannels, approvalChanged, callChannel, profileChannels, type CallResult } from '../shared/bridge.ts';
+import { accessChannels, approvalChanged, callChannel, dataChanged, profileChannels, type CallResult } from '../shared/bridge.ts';
 import { Profiles } from './profiles.ts';
 
 export function startDashboard(directory: URL, onReady?: (profiles: Profiles) => void) {
@@ -41,6 +41,10 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       const profiles = new Profiles(app.getPath('userData'), migrations, {
         operations, permissionLabels, operationLabels,
         onApprovalChange: () => window?.webContents.send(approvalChanged),
+        onDataChange(moduleId) {
+          const contents = window?.webContents;
+          if (contents && !contents.isDestroyed()) contents.send(dataChanged, moduleId);
+        },
       });
       onReady?.(profiles);
       function register(channel: string, action: (...args: unknown[]) => CallResult | Promise<CallResult>) {

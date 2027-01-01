@@ -42,6 +42,10 @@ A module may contribute any of these, all optional:
 - A module owns its tables, named `<id>_*`.
 - The build fails on duplicate ids, undeclared permissions or forbidden imports.
 
+### Changes
+
+After a successful draft, write or external operation from the window or AI gateway, core sends a `data-changed` event with only the module ID. It groups changes within one event-loop turn by module and only sends for the active profile. Pages can refresh when their module changes or the window becomes visible. They keep showing the current data during refresh and report errors alongside it. Equal results leave the view unchanged, and late results from superseded requests or closed pages are discarded.
+
 ## 4. Profiles and data
 - One folder per profile: database, secrets, assets, backups.
 - Switching profiles cancels work, ends AI sessions, drops pending approvals and closes the database. Late results from the old profile are thrown away.

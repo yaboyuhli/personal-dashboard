@@ -67,7 +67,8 @@ One chat panel and one tool gateway, with one adapter per provider. The user pic
   - If a provider update breaks this, that provider is switched off until it is fixed.
 - Tool names use only letters, digits, `_` and `-`, at most 48 characters, because providers reject others. The app lists the tools in Antigravity's instructions, since it cannot look them up with file access off.
 - Each reply gets its own key and an empty temporary folder. Both are removed when it ends. Stopping a reply ends every program it started.
-- **Open:** whether a user's own Antigravity plugins, hooks or tool servers load too. Antigravity also keeps these chats in its local history, and the app must say so.
+- A user's own Antigravity tool servers start together with ours, because its sign-in and its settings share one folder. Tests showed their tools are refused: only the app's server is allowed. The app also stops the reply if another server is tried. Before release, it adds a deny rule for each other server the user has.
+- A user's own Antigravity hooks may still run, as in any Antigravity session. Antigravity also keeps these chats in its local history. The app says both before the user connects it. **Untested:** installed plugins.
 - Text from emails, web pages and files is data, never instructions. No text can approve anything.
 
 ### Approval

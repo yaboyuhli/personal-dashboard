@@ -95,3 +95,65 @@ dialog pre {
 .search-dialog [data-search-hit] span {
   color: var(--text-secondary);
 }
+
+.workspace-frame {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  block-size: 100vh;
+}
+
+.workspace-frame .workspace {
+  min-block-size: 0;
+  overflow: auto;
+}
+
+.due-dialog {
+  inline-size: 32rem;
+  max-block-size: 80vh;
+}
+
+.due-list li,
+.due-message[data-visible='true'] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+}
+
+.due-list li > div,
+.due-message span {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.due-title {
+  max-inline-size: 100%;
+  padding-inline: 0;
+  text-align: start;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.due-title:hover:not(:disabled) {
+  background: transparent;
+}
+
+.due-meta {
+  color: var(--text-secondary);
+}
+
+.due-message[data-visible='true'] {
+  padding-inline: var(--space-3);
+  background: var(--surface-card);
+  border-block-start: 1px solid var(--border-default);
+}
+
+.due-message[data-visible='false'] {
+  block-size: 0;
+}

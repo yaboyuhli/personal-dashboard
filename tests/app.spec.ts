@@ -188,6 +188,49 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(page.getByRole('button', { name: 'Add back' })).toBeFocused();
     await page.getByRole('button', { name: 'Save layout' }).press('Enter');
     await expect(page.getByRole('button', { name: 'Undo last change' })).toBeVisible();
+
+    // Use a moment a few seconds away so the window stays open across the deadline.
+    await nav.getByRole('button', { name: 'Tasks', exact: true }).click();
+    const typing = page.getByLabel('Task title');
+    await typing.focus();
+    const added = await page.evaluate(async () => {
+      const profiles = await window.dashboard.listProfiles();
+      if (!profiles.ok || !profiles.value.active) throw new Error('Missing active profile');
+      return window.dashboard.call(profiles.value.active.token, 'reminders.add', {
+        title: 'Call mum',
+        due_at: new Date(Date.now() + 3_000).toISOString(),
+      });
+    });
+    expect(added.ok).toBe(true);
+    const message = page.getByRole('status').filter({ hasText: 'Now due: Call mum' });
+    await expect(message).toHaveCount(0);
+    await expect(message).toBeVisible({ timeout: 15_000 });
+    await expect(typing).toBeFocused();
+    const moved = await page.evaluate(async () => {
+      const profiles = await window.dashboard.listProfiles();
+      if (!profiles.ok || !profiles.value.active) throw new Error('Missing active profile');
+      const { token } = profiles.value.active;
+      const due = await window.dashboard.due(token);
+      const item = due.ok && due.value.items.find(item => item.title === 'Call mum');
+      if (!item) throw new Error('Missing due reminder');
+      return window.dashboard.call(token, 'reminders.edit', {
+        id: item.id, title: item.title, due_at: new Date(Date.now() + 3_000).toISOString(),
+      });
+    });
+    expect(moved.ok).toBe(true);
+    await expect(message).toHaveCount(0);
+    await expect(message).toBeVisible({ timeout: 15_000 });
+    await expect(message).toHaveCount(1);
+    await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    const due = nav.getByRole('button', { name: 'Due (1)', exact: true });
+    await due.press('Enter');
+    const dueDialog = page.getByRole('dialog', { name: 'Due', exact: true });
+    await expect(dueDialog.getByRole('button', { name: 'Call mum', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(due).toBeFocused();
+    await nav.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Due now' }).getByText('Call mum')).toBeVisible();
+    await expect(message).toHaveCount(0);
   } finally {
     await first.close();
   }
@@ -202,6 +245,12 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(welcome).toHaveCount(0);
     await nav.getByRole('button', { name: 'Home', exact: true }).click();
     const widgets = page.getByRole('group', { name: 'Widgets', exact: true });
+    const dueSection = page.getByRole('region', { name: 'Due now' });
+    await expect(dueSection.getByRole('button', { name: 'Call mum', exact: true })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Now due: Call mum' })).toHaveCount(0);
+    await dueSection.getByRole('button', { name: 'Complete Call mum' }).click();
+    await expect(dueSection).toHaveCount(0);
+    await expect(nav.getByRole('button', { name: 'Due (0)', exact: true })).toBeVisible();
     await expect(widgets.getByRole('heading')).toHaveText(['Latest notes']);
     await page.getByRole('button', { name: 'Customize', exact: true }).press('Enter');
     await page.getByRole('button', { name: 'Add back' }).press('Enter');

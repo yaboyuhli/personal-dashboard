@@ -1,32 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { dueFormat, localMinute, readDue } from '../../shared/dates.ts';
 import { useLive } from '../../shared/useLive.ts';
 import type { WidgetContribution } from '../../window/widget.ts';
 import type { Task } from './contracts.ts';
 import en from './en.ts';
 import manifest from './manifest.ts';
 import './tasks.css';
-
-const dueFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-
-function localMinute(date: Date) {
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${String(date.getFullYear()).padStart(4, '0')}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-    `T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function readDue(value: string, setError: (message: string) => void) {
-  if (!value) return null;
-  const date = new Date(value);
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) || !Number.isFinite(date.getTime())) {
-    setError(en.invalidDue);
-    return undefined;
-  }
-  if (localMinute(date) !== value) {
-    setError(en.skippedTime);
-    return undefined;
-  }
-  return date.toISOString();
-}
 
 export default function TasksPage({ token, itemId }: { token: string; itemId?: string }) {
   return <><h1>{en.navigation}</h1><TaskList token={token} itemId={itemId} /></>;
@@ -92,7 +71,7 @@ function TaskList({ token, itemId, openOnly = false }: { token: string; itemId?:
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const due_at = readDue(due, setError);
+    const due_at = readDue(due, setError, en);
     if (due_at === undefined) return;
     setBusy(true);
     if (await change('tasks.add', { title, ...(due_at ? { due_at } : {}) })) {
@@ -187,7 +166,7 @@ function DueEditor({ task, save, setError, close }: {
     event.preventDefault();
     if (!input.current) return;
     const value = input.current.value;
-    const due = value === initial ? original : readDue(value, setError);
+    const due = value === initial ? original : readDue(value, setError, en);
     if (due !== undefined) void update(due);
   }
 

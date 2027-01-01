@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Handlers } from '../../shared/modules.ts';
 import { literalSearch, type SearchContribution } from '../../shared/search.ts';
+import type { NotificationContribution } from '../../shared/notifications.ts';
 import type operations from './contracts.ts';
 
 export const migrations = [
@@ -40,6 +41,14 @@ export const search: SearchContribution = (query, limit, database) => {
     if (hits.length >= limit) break;
   }
   return hits;
+};
+
+export const notifications: NotificationContribution = {
+  list: database => database.prepare(
+    'SELECT id, title, due_at FROM tasks_items WHERE done = 0 AND due_at IS NOT NULL',
+  ).all().map(row => ({ id: String(row.id), title: String(row.title), due_at: String(row.due_at) })),
+  operation: 'tasks.setDone',
+  input: id => ({ id, done: true }),
 };
 
 export default {

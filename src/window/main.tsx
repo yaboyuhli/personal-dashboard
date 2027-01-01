@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { modules } from '../generated/window.ts';
 import type { ActiveProfile, CallResult, PendingApproval, Permission, ProfileList } from '../shared/bridge.ts';
 import { appearances, defaultPreferences, type ProfilePreferences } from '../shared/profile-preferences.ts';
 import { leaveText } from '../shared/leave-text.ts';
 import en from './en.ts';
+import { DueDialog, DueList, DueMessage, useDue } from './due.tsx';
 import { Home } from './home.tsx';
 import { Search } from './search.tsx';
 import { UnsavedContext } from './unsaved.ts';
@@ -184,7 +185,7 @@ function LeaveDialog({ decide }: { decide: (leave: boolean) => void }) {
   );
 }
 
-function DashboardHome({ token, name }: { token: string; name: string }) {
+function DashboardHome({ token, name, due }: { token: string; name: string; due: ReactNode }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     let timer: number;
@@ -202,7 +203,7 @@ function DashboardHome({ token, name }: { token: string; name: string }) {
     };
   }, []);
 
-  return <Home token={token} name={name} now={now} widgets={modules.flatMap(({ manifest, widgets }) =>
+  return <Home token={token} name={name} now={now} due={due} widgets={modules.flatMap(({ manifest, widgets }) =>
     widgets.map(({ id, titleKey, size, Widget }) => ({
       id, title: manifest.translations.en[titleKey], size, content: <Widget token={token} />,
     })),
@@ -278,6 +279,9 @@ function Workspace({ token, name, controls, loadingAppearance }: {
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [preferenceError, setPreferenceError] = useState('');
   const [target, setTarget] = useState<{ itemId: string; visit: number }>();
+  const [dueOpen, setDueOpen] = useState(false);
+  const due = useDue(token);
+  const dueButton = useRef<HTMLButtonElement>(null);
   const [searching, setSearching] = useState(false);
   const [welcome, setWelcome] = useState<'loading' | 'show' | 'done'>('loading');
   const [pending, setPending] = useState<(() => void) | null>(null);
@@ -337,63 +341,84 @@ function Workspace({ token, name, controls, loadingAppearance }: {
     setSavingPreferences(false);
   }
 
+  function choose(item: { moduleId: string; id: string }) {
+    guard(() => {
+      select('module:' + item.moduleId);
+      setTarget(previous => ({ itemId: item.id, visit: (previous?.visit ?? 0) + 1 }));
+    });
+  }
+
+  const dueList = { token, results: due.results, failed: due.failed, choose };
   const links = [...startPages, { id: 'settings', label: en.settings }];
 
   return (
     <UnsavedContext.Provider value={report}>
-      <div className="workspace" data-appearance={welcome === 'loading' ? loadingAppearance : controls.resolveAppearance(preferences.appearance)} inert={welcome !== 'done'} data-starting={welcome === 'loading' || undefined}>
-        <nav aria-label={en.navigation}>
-          <button type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"
-            disabled={controls.busy} onClick={event => {
-              event.currentTarget.focus();
-              setSearching(true);
-            }}>{en.search.title}</button>
-          <ul>
-            {links.map(({ id, label }) => (
-              <li key={id}>
-                <button type="button" disabled={controls.busy}
-                  aria-current={selected === id ? 'page' : undefined}
-                  onClick={() => {
-                    if (selected !== id) guard(() => {
-                      setTarget(undefined);
-                      select(id);
-                    });
-                  }}>
-                  {label}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <main ref={main} tabIndex={-1}>
-          {welcome === 'done' && selected === 'home' && <DashboardHome token={token} name={name} />}
-          {welcome === 'done' && Page && <Page key={target?.visit ?? 0} token={token} itemId={target?.itemId} />}
-          {selected === 'settings' && <>
-            <h1>{en.settings}</h1>
-            <section className="preference-fields" aria-labelledby="profile-preferences-heading">
-              <h2 id="profile-preferences-heading">{en.profilePreferences}</h2>
-              <PreferenceFields value={preferences} change={next => void savePreferences(next)}
-                disabled={savingPreferences || controls.busy} />
-              {preferenceError && <p role="alert">{preferenceError}</p>}
-            </section>
-            <ProfilePicker {...controls} guard={guard} />
-            <Permissions token={token} />
-          </>}
-        </main>
+      <div className="workspace-frame">
+        <div className="workspace" data-appearance={welcome === 'loading' ? loadingAppearance : controls.resolveAppearance(preferences.appearance)} inert={welcome !== 'done'} data-starting={welcome === 'loading' || undefined}>
+          <nav aria-label={en.navigation}>
+            <button type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"
+              disabled={controls.busy} onClick={event => {
+                event.currentTarget.focus();
+                setSearching(true);
+              }}>{en.search.title}</button>
+            <button ref={dueButton} type="button" aria-haspopup="dialog" disabled={controls.busy}
+              onClick={() => setDueOpen(true)}>{en.due.count(due.results?.count ?? 0)}</button>
+            {(selected !== 'home' || !due.results?.count) && (due.failed || due.results?.incomplete) &&
+              <span className="due-meta" role="status">{due.failed ? en.due.failed : en.due.incomplete}</span>}
+            <ul>
+              {links.map(({ id, label }) => (
+                <li key={id}>
+                  <button type="button" disabled={controls.busy}
+                    aria-current={selected === id ? 'page' : undefined}
+                    onClick={() => {
+                      if (selected !== id) guard(() => {
+                        setTarget(undefined);
+                        select(id);
+                      });
+                    }}>
+                    {label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <main ref={main} tabIndex={-1}>
+            {welcome === 'done' && selected === 'home' && <DashboardHome token={token} name={name}
+              due={due.results?.count ? <section aria-labelledby="home-due-heading">
+                <h2 id="home-due-heading">{en.due.now}</h2>
+                <DueList {...dueList} />
+              </section> : null} />}
+            {welcome === 'done' && Page && <Page key={target?.visit ?? 0} token={token} itemId={target?.itemId} />}
+            {selected === 'settings' && <>
+              <h1>{en.settings}</h1>
+              <section className="preference-fields" aria-labelledby="profile-preferences-heading">
+                <h2 id="profile-preferences-heading">{en.profilePreferences}</h2>
+                <PreferenceFields value={preferences} change={next => void savePreferences(next)}
+                  disabled={savingPreferences || controls.busy} />
+                {preferenceError && <p role="alert">{preferenceError}</p>}
+              </section>
+              <ProfilePicker {...controls} guard={guard} />
+              <Permissions token={token} />
+            </>}
+          </main>
+        </div>
+        <DueMessage results={due.results} openedAt={due.openedAt} paused={welcome !== 'done' || controls.busy || !!pending || searching || dueOpen}
+          choose={choose} />
       </div>
+      {dueOpen && <DueDialog {...dueList} close={() => {
+        setDueOpen(false);
+        dueButton.current?.focus();
+      }} />}
       {searching && <Search token={token} close={() => setSearching(false)} choose={hit => {
         setSearching(false);
-        guard(() => {
-          select('module:' + hit.moduleId);
-          setTarget(previous => ({ itemId: hit.id, visit: (previous?.visit ?? 0) + 1 }));
-        });
+        choose(hit);
       }} />}
       {welcome === 'show' && <Welcome name={name} onDone={() => setWelcome('done')} />}
       {pending && <LeaveDialog decide={leave => {
         setPending(null);
         if (leave) pending();
       }} />}
-      <Approvals token={token} paused={welcome !== 'done' || !!pending || controls.busy || searching} />
+      <Approvals token={token} paused={welcome !== 'done' || !!pending || controls.busy || searching || dueOpen} />
     </UnsavedContext.Provider>
   );
 }

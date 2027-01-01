@@ -35,6 +35,7 @@ modules.sort((a, b) => a.manifest.navigation - b.manifest.navigation);
 import { register } from '../shared/modules.ts';
 import type { Migrations } from '../core/profiles.ts';
 import type { SearchContribution } from '../shared/search.ts';
+import type { NotificationContribution } from '../shared/notifications.ts';
 
 export const permissionLabels: ReadonlyMap<string, string> = new Map(${JSON.stringify(
   modules.flatMap(({ data }) => Object.entries(data.permissions)
@@ -45,12 +46,16 @@ export const operationLabels: ReadonlyMap<string, string> = new Map(${JSON.strin
     .filter(([name]) => name.startsWith(data.id + '.'))),
 )});
 
-const coreEntries: { default: unknown; migrations?: readonly string[]; search?: SearchContribution }[] =
+const coreEntries: { default: unknown; migrations?: readonly string[]; search?: SearchContribution; notifications?: NotificationContribution }[] =
   [${modules.map((_, index) => `core${index}`).join(', ')}];
 const ids = [${modules.map(module => JSON.stringify(module.data.id)).join(', ')}];
 export const searches = ids.flatMap((id, index) => {
   const search = coreEntries[index].search;
   return search ? [{ id, search }] : [];
+});
+export const notifications = ids.flatMap((id, index) => {
+  const contribution = coreEntries[index].notifications;
+  return contribution ? [{ id, contribution }] : [];
 });
 export const migrations: Migrations[] = ids
   .map((id, index) => ({ id, migrations: coreEntries[index].migrations ?? [] }));

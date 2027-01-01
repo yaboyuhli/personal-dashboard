@@ -7,6 +7,8 @@ import type { ActiveProfile, CallResult, ErrorCode, PendingApproval, Permission,
 import type { Database } from '../shared/database.ts';
 import type { RegisteredOperation } from '../shared/modules.ts';
 import { searchQueryLimit, type SearchContribution, type SearchResults } from '../shared/search.ts';
+import { dueAt } from '../shared/dates.ts';
+import type { DueResults, NotificationContribution } from '../shared/notifications.ts';
 import { moduleDatabase, openDatabase } from './database.ts';
 import { gateway } from './gateway.ts';
 import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
@@ -27,6 +29,12 @@ const searchItems = z.array(z.strictObject({
   title: z.string().regex(/\S/),
   excerpt: z.string(),
 }));
+const dueItems = z.array(z.strictObject({
+  id: z.string().regex(/\S/),
+  title: z.string().regex(/\S/),
+  due_at: dueAt,
+})).refine(items => new Set(items.map(({ id }) => id)).size === items.length);
+const completionInput = z.json();
 const homeLayout = z.array(z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9]*\.[\s\S]*\S[\s\S]*$/),
   size: z.enum(widgetSizes),
@@ -379,6 +387,33 @@ export class Profiles {
     if (this.session(token) !== session) return changed;
     return { ok: true, value: {
       hits: groups.flatMap(group => group ?? []),
+      incomplete: groups.some(group => group === null),
+    } };
+  }
+
+  async due(contributions: readonly { id: string; contribution: NotificationContribution }[],
+    token: unknown, now = new Date()): Promise<CallResult<DueResults>> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const moment = now.toISOString();
+    const groups = await Promise.all(contributions.map(async ({ id, contribution }) => {
+      try {
+        const database = session.databases.get(id);
+        if (!database) throw new Error('Missing module database');
+        return dueItems.parse(await contribution.list(database)).map(item => ({
+          ...item, moduleId: id, operation: contribution.operation,
+          input: completionInput.parse(contribution.input(item.id)),
+        }));
+      } catch {
+        return null;
+      }
+    }));
+    if (this.session(token) !== session) return changed;
+    const items = groups.flatMap(group => group ?? []).sort((a, b) => a.due_at.localeCompare(b.due_at));
+    const next = items.find(item => item.due_at > moment);
+    const due = next ? items.indexOf(next) : items.length;
+    return { ok: true, value: {
+      items: items.slice(0, Math.min(due, 100)), count: due, next: next?.due_at ?? null,
       incomplete: groups.some(group => group === null),
     } };
   }

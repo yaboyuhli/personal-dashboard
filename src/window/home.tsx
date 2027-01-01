@@ -19,6 +19,7 @@ export interface HomeProps {
   name: string;
   now: Date;
   widgets: readonly HomeWidget[];
+  due?: ReactNode;
 }
 
 export interface WisdomCardProps {
@@ -64,7 +65,7 @@ function WidgetCard({ widget, controls, drag }: {
   );
 }
 
-export function Home({ token, name, now, widgets }: HomeProps) {
+export function Home({ token, name, now, widgets, due }: HomeProps) {
   const greeting = greetingForHour(now.getHours());
   const formattedDate = formatDate(now);
   const [saved, setSaved] = useState<HomeLayout>();
@@ -195,6 +196,7 @@ export function Home({ token, name, now, widgets }: HomeProps) {
       </header>
       {!!error && <p role="alert">{error}</p>}
       <div role="status" className="home-announcement">{draft && announcement}</div>
+      {due}
       {saved && (visible.length === 0 ? (
         <section className="home-empty" aria-label={homeText.widgetsLabel}>
           <h2 className="home-empty-title">{homeText.emptyTitle}</h2>

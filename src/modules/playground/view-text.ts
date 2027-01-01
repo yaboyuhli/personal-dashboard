@@ -14,6 +14,7 @@ export const viewText = {
   shareNames: { blank: 'Not set', rest: 'All others' },
   shareTotal: (name: string, total: string) => `${name}: ${total}`,
   daysSummary: (name: string, filled: number, all: number) => `${name}: ${filled} of ${all} days`,
+  daysLeft: (days: number) => new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(days, 'day'),
   start: 'Start',
   pause: 'Pause',
   reset: 'Reset',

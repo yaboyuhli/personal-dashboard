@@ -66,7 +66,7 @@ const action = z.discriminatedUnion('do', [
   z.strictObject({ do: z.literal('add_entry'), to: id, values: z.record(id, value) }),
 ]);
 export type Action = z.infer<typeof action>;
-const actions = z.array(action).min(1).max(5);
+const actions = z.array(action).min(1).max(20);
 
 const coordinate = z.number().min(-2_000).max(2_000);
 // Only drawing commands with numbers, starting with a move to a point.
@@ -105,8 +105,8 @@ const leaf = [
   z.strictObject({ part: z.literal('input'), name: label, state: id }),
   z.strictObject({ part: z.literal('form'), to: id, fields: z.array(id).min(1).max(12), also: z.record(id, value).optional(), button: label }),
   z.strictObject({
-    part: z.literal('list'), of: id, title: id, details: z.array(id).max(4).optional(), check: id.optional(),
-    where, newest_first: z.boolean().optional(), limit: z.number().int().min(1).max(50).optional(), empty: words.optional(), can_remove: z.boolean().optional(),
+    part: z.literal('list'), of: id, title: id, details: z.array(id).max(4).optional(), check: id.optional(), days_left: id.optional(),
+    where, newest_first: z.boolean().optional(), sort: z.strictObject({ by: id, order: z.enum(['up', 'down']) }).optional(), limit: z.number().int().min(1).max(50).optional(), empty: words.optional(), can_remove: z.boolean().optional(),
   }),
   z.strictObject({
     part: z.literal('chart'), name: label, of: id, along: id, field: id, style: z.enum(['line', 'bars']),
@@ -295,6 +295,8 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
         needField(item.of, item.title);
         item.details?.forEach(name => needField(item.of, name));
         if (item.check) needField(item.of, item.check, 'yesno');
+        if (item.days_left) needField(item.of, item.days_left, 'date');
+        if (item.sort) needField(item.of, item.sort.by);
         checkWhere(item.of, item.where);
         break;
       case 'chart':

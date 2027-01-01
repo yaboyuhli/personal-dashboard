@@ -22,6 +22,10 @@ Values
 - "today", "this_week" and "this_month" in a condition compare a date field with the current day, week or month. In values of add_entry, the word "today" in a date field becomes the current day.
 - A form can save more than the user types: "also" gives the other fields a value, such as {"muscle": {"state": "picked"}, "day": "today"}. Ask only for what the user alone knows.
 
+Lists
+- A list shows entries in the order they were saved, or the latest first with "newest_first". "sort" orders them by a field instead: "up" is soonest, lowest or A first.
+- "days_left" names a date field and shows how far away it is, such as "in 15 days", for countdowns and deadlines.
+
 Charts
 - "chart" shows a number over time as a line or bars. "shares" shows how a whole is divided by a field, as a ring with a legend, such as money by category; without "field" it counts entries.
 - "days" shows one square for each day of the last weeks, stronger when there was more that day: for habits, training or moods over time. "day" names the date field.

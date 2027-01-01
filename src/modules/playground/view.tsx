@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type F
 import { Icon } from '../../window/icons.tsx';
 import { motionOff } from '../../window/useGlide.ts';
 import type { Action, Collection, Field, Part, Recipe, Scalar, Shape } from './recipe.ts';
-import { colorOf, compare, localDay, runActions, select, daysOf, sharesOf, textOf, valueOf, type Context, type Entries } from './values.ts';
+import { colorOf, compare, localDay, runActions, select, daysLeft, daysOf, sharesOf, sorted, textOf, valueOf, type Context, type Entries } from './values.ts';
 import { viewText } from './view-text.ts';
 import './view.css';
 
@@ -565,8 +565,10 @@ function EntryList({
   const [shown, setShown] = useState(50);
   const col = context.recipe.data.find(c => c.id === part.of);
   const fieldsById = new Map(col?.fields.map(f => [f.id, f]) ?? []);
-  const allRows = [...select(context, part.of, part.where)];
-  if (part.newest_first) {
+  let allRows = [...select(context, part.of, part.where)];
+  if (part.sort) {
+    allRows = sorted(context, part.of, allRows, part.sort);
+  } else if (part.newest_first) {
     allRows.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
   }
   const cap = part.limit ?? shown;
@@ -589,6 +591,7 @@ function EntryList({
       <ul className="rv-list">
         {rows.map(entry => {
           const title = formatCell(part.title, entry.values[part.title]);
+          const left = part.days_left ? daysLeft(context, entry.values[part.days_left]) : null;
           const checked = part.check ? Boolean(entry.values[part.check]) : false;
           return (
             <li key={entry.id} className="rv-list-item" data-checked={checked ? 'true' : undefined}>
@@ -620,6 +623,7 @@ function EntryList({
                   </div>
                 )}
               </div>
+              {left !== null && <span className="rv-list-left" data-past={left < 0 || undefined}>{viewText.daysLeft(left)}</span>}
               {part.can_remove && (
                 <button
                   type="button"
@@ -657,7 +661,9 @@ function EntryChart({
   part: Extract<Part, { part: 'chart' }>;
   context: Context;
 }) {
-  const rows = select(context, part.of, part.where);
+  const selected = select(context, part.of, part.where);
+  const overTime = context.recipe.data.find(({ id }) => id === part.of)?.fields.find(({ id }) => id === part.along)?.type === 'date';
+  const rows = overTime ? sorted(context, part.of, selected, { by: part.along, order: 'up' }) : selected;
   const cap = Math.min(part.limit ?? 100, 100);
   const sliced = rows.slice(-cap);
   const points: { label: string; value: number }[] = [];

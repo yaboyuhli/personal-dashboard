@@ -266,6 +266,28 @@ function formatNumber(context: Context, n: number): string {
   return cache.numberFormat.format(n);
 }
 
+// Sorted by one field; what has no value there comes last, either way.
+export function sorted(context: Context, of: string, rows: readonly Entries[number][], { by, order }: { by: string; order: 'up' | 'down' }) {
+  const { today, fields } = getCache(context);
+  const field = fields.get(of)?.get(by);
+  const key = ({ values }: Entries[number]) => {
+    const value = fieldValue(field, values[by]);
+    return field?.type === 'date' ? toLocalDay(value, today) : value;
+  };
+  const sign = order === 'up' ? 1 : -1;
+  return rows.map(row => ({ row, value: key(row) })).sort(({ value: a }, { value: b }) => {
+    if (a === null || b === null) return Number(a === null) - Number(b === null);
+    return sign * (typeof a === 'string' && typeof b === 'string' ? a.localeCompare(b) : Number(a) - Number(b));
+  }).map(({ row }) => row);
+}
+
+// Whole days from today, below zero in the past.
+export function daysLeft(context: Context, value: Scalar | undefined) {
+  const { today } = getCache(context);
+  const day = toLocalDay(value ?? null, today);
+  return day === null ? null : Math.round((Date.parse(day) - Date.parse(today)) / 86_400_000);
+}
+
 export type Share = { key: string; label: string; value: number; share: number };
 
 // The whole divided by one field: sums of a number field, or how many entries. Biggest first; what comes

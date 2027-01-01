@@ -463,10 +463,14 @@
   min-block-size: min(13rem, 100cqi * var(--rv-ratio));
 }
 
-/* Beside other parts, a drawing is as wide as it says, for example a small mark next to a text. */
-.rv-row > .rv-drawing {
-  inline-size: min(100%, var(--rv-width));
+/* Beside other parts, a drawing is as wide as it says, for example a small mark next to a text.
+   One that can be pressed keeps filling the row, so that it stays big enough. */
+.rv-row .rv-drawing {
   min-block-size: 0;
+}
+
+.rv-row > .rv-drawing:not([data-press]) {
+  inline-size: min(100%, var(--rv-width));
 }
 
 .rv-shape {

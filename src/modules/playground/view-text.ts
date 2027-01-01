@@ -11,7 +11,8 @@ export const viewText = {
     `${name}: ${count} points, from ${min} to ${max}`,
   chartSingle: (name: string, label: string, value: string) =>
     `${name}: ${label} ${value}`,
-  otherShare: 'Other',
+  shareNames: { blank: 'Not set', rest: 'All others' },
+  shareTotal: (name: string, total: string) => `${name}: ${total}`,
   start: 'Start',
   pause: 'Pause',
   reset: 'Reset',

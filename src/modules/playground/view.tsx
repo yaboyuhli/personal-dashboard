@@ -763,7 +763,7 @@ function EntryChart({
 const shareColors = ['#e07a5f', '#3d85c6', '#57a773', '#8d7cc3', '#dfa93b', '#3fa7a7', '#d46a9f', '#8a8f98'] as const;
 
 function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; context: Context }) {
-  const { total, shares } = sharesOf(context, part, viewText.otherShare);
+  const { total, shares } = sharesOf(context, part, viewText.shareNames);
   if (!shares.length) {
     return (
       <div className="rv-chart">
@@ -782,18 +782,19 @@ function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; co
     <div className="rv-chart">
       <span className="rv-number-label" dir="auto">{part.name}</span>
       <div className="rv-shares">
-        <svg className="rv-shares-ring" viewBox="0 0 100 100" aria-hidden="true">
-          {shares.map(({ label, share }, index) => {
+        <svg className="rv-shares-ring" viewBox="0 0 100 100" role="img"
+          aria-label={viewText.shareTotal(part.name, amount(total))}>
+          {shares.map(({ key, share }, index) => {
             const offset = start;
             start += share;
-            return <circle key={label} className="rv-share" cx="50" cy="50" r="38" stroke={colorAt(index)}
+            return <circle key={key} className="rv-share" cx="50" cy="50" r="38" stroke={colorAt(index)}
               strokeDasharray={`${Math.max(0.5, share * around - gap)} ${around}`} strokeDashoffset={-offset * around} />;
           })}
           <text className="rv-shares-total" x="50" y="50">{textOf(context, [total])}</text>
         </svg>
         <ul className="rv-shares-list">
-          {shares.map(({ label, value, share }, index) => (
-            <li key={label}>
+          {shares.map(({ key, label, value, share }, index) => (
+            <li key={key}>
               <svg className="rv-share-dot" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="5" fill={colorAt(index)} /></svg>
               <span className="rv-share-name" dir="auto">{label}</span>
               <span className="rv-share-value">{amount(value)} · {Math.round(share * 100)}%</span>

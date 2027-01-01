@@ -28,6 +28,7 @@ Lists
 
 Charts
 - "chart" shows a number over time as a line or bars. "shares" shows how a whole is divided by a field, as a ring with a legend, such as money by category; without "field" it counts entries.
+- "groups" compares one result for each value of a field as bars, such as the average grade by subject. Use it instead of many numbers.
 - "days" shows one square for each day of the last weeks, stronger when there was more that day: for habits, training or moods over time. "day" names the date field.
 - Never draw a chart by hand from fixed shapes: it would not follow the numbers.
 

@@ -327,6 +327,37 @@ export function sharesOf(
   };
 }
 
+// One result for each value of a field, such as the average grade by subject. Highest first.
+export function groupsOf(
+  context: Context,
+  { of, by, calculate, field, where }: Pick<Extract<Part, { part: 'groups' }>, 'of' | 'by' | 'calculate' | 'field' | 'where'>,
+  blank: string,
+) {
+  const byField = getCache(context).fields.get(of)?.get(by);
+  const groups = new Map<Scalar, { sum: number; count: number }>();
+  for (const { values } of select(context, of, where)) {
+    const amount = field === undefined ? 1 : values[field];
+    if (typeof amount !== 'number' || !Number.isFinite(amount)) continue;
+    const saved = fieldValue(byField, values[by]);
+    const key = saved === '' ? null : saved;
+    const group = groups.get(key) ?? { sum: 0, count: 0 };
+    groups.set(key, { sum: group.sum + amount, count: group.count + 1 });
+  }
+  return [...groups].map(([key, { sum, count }]) => ({
+    key: typeof key + String(key),
+    label: key === null ? blank : fieldText(context, of, by, key),
+    value: calculate === 'average' ? sum / count : sum,
+  })).sort((a, b) => b.value - a.value);
+}
+
+// A saved value as people write it: a date in words, the rest as it is.
+export function fieldText(context: Context, of: string, name: string, value: Scalar) {
+  const { today, fields } = getCache(context);
+  if (fields.get(of)?.get(name)?.type !== 'date') return textOf(context, [value]);
+  const day = toLocalDay(value, today);
+  return day === null ? '' : new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(day));
+}
+
 // One square for each day of the last weeks, this week included. Level 0 is nothing, 4 the fullest day.
 export function daysOf(
   context: Context,

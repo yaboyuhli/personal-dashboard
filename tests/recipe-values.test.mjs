@@ -9,7 +9,7 @@ import {
   localDay,
   runActions,
   sampleEntries,
-  daysLeft, daysOf, select, sharesOf, sorted,
+  daysLeft, daysOf, fieldText, groupsOf, select, sharesOf, sorted,
   startState,
   textOf,
   valueOf,
@@ -193,4 +193,17 @@ test('entries are sorted by a field, without a value last, and days are counted 
   const times = [17, 9].map((hour, index) => ({ ...entries[0], id: String(index), values: { glasses: 1, day: new Date(2026, 2, 7, hour).toISOString() } }));
   assert.deepEqual(sorted(context, 'drinks', times, { by: 'day', order: 'up' }).map(({ id }) => id), ['1', '0']);
   assert.deepEqual(['2026-03-08', '2026-03-07', '2026-03-01', '2026-11-02', null].map(day => daysLeft(context, day)), [1, 0, -6, 240, null]);
+});
+
+test('groups have their own average, and dates are written in words', () => {
+  const now = new Date(2026, 0, 4, 12);
+  const entries = [[4, '2026-01-01'], [-1, '2026-01-02'], [8, '2026-01-01'], [null, '2026-01-01'], [3, null]]
+    .map(([glasses, day], index) => ({ id: String(index), collection: 'drinks', values: { glasses, day }, created_at: now.toISOString() }));
+  const context = makeContext(example, entries, undefined, now);
+  const groups = rest => groupsOf(context, { of: 'drinks', by: 'day', ...rest }, 'Blank').map(({ label, value }) => [label, value]);
+  assert.deepEqual(groups({ calculate: 'average', field: 'glasses' }), [['Jan 1, 2026', 6], ['Blank', 3], ['Jan 2, 2026', -1]]);
+  assert.deepEqual(groups({ calculate: 'count' })[0], ['Jan 1, 2026', 3]);
+  assert.equal(fieldText(context, 'drinks', 'glasses', 1234.5), '1,234.5');
+  const part = rest => checkRecipe({ ...example, view: { part: 'groups', name: 'A', of: 'drinks', by: 'day', ...rest } }).ok;
+  assert.deepEqual([part({ calculate: 'count' }), part({ calculate: 'average' }), part({ calculate: 'count', field: 'glasses' })], [true, false, false]);
 });

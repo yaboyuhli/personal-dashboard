@@ -186,10 +186,14 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
   }, [recipe]);
 
   const handleSampleEdit = useCallback(async (entryId: string, values: Record<string, Scalar>) => {
+    const edited = localEntries.find(item => item.id === entryId);
+    const target = recipe?.data.find(({ id }) => id === edited?.collection);
+    if (edited && target && localEntries.some(item => item !== edited && item.collection === edited.collection
+      && sameEntryKey(target, item.values, { ...edited.values, ...values }))) return false; // The saved widget refuses this too.
     setLocalEntries(current => current.map(item =>
       item.id === entryId ? { ...item, values: { ...item.values, ...values } } : item));
     return true;
-  }, []);
+  }, [localEntries, recipe]);
 
   const handleSampleRemove = useCallback(async (entryId: string) => {
     setLocalEntries(current => current.filter(item => item.id !== entryId));

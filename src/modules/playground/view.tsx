@@ -1239,10 +1239,10 @@ function DrawingPart({
                 className={className}
                 tabIndex={interactive ? 0 : undefined}
                 role={interactive ? 'button' : undefined}
-                aria-label={name}
+                aria-label={name || undefined}
                 aria-disabled={interactive ? (locked || undefined) : undefined}
                 aria-pressed={interactive ? shapePressed(shape, context.state) : undefined}
-                aria-hidden={!interactive && !shape.name ? true : undefined}
+                aria-hidden={!interactive && !name ? true : undefined}
                 onClick={interactive ? () => void onRun(shape.press!) : undefined}
                 onKeyDown={onKeyDown}
                 onKeyUp={onKeyUp}

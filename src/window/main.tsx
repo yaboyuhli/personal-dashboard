@@ -195,7 +195,7 @@ function ProfilePicker({ list, busy, error, activate, guard }: ProfileControls &
     <section aria-labelledby="profiles-heading">
       <h2 id="profiles-heading">{active ? en.profiles : list?.profiles.length ? en.choose : en.first}</h2>
       {!!list?.profiles.length && (
-        <ul className="profile-list">
+        <ul className="plain-list">
           {list.profiles.map(profile => (
             <li key={profile.id}>
               <button type="button" disabled={busy || profile.name === null || active?.id === profile.id}

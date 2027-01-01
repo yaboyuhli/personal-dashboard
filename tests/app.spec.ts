@@ -112,6 +112,18 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('Note saved.')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Notes list' }).getByText(/Buy apples and pears/)).toBeVisible();
+
+    // Going back shows the last data in the very first frame, without a loading text.
+    await page.evaluate(() => {
+      const seen = window as unknown as { sawLoading: boolean };
+      seen.sawLoading = false;
+      new MutationObserver(() => {
+        if (document.body.textContent?.includes('Loading')) seen.sawLoading = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await nav.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Latest notes' }).getByText('Groceries')).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { sawLoading: boolean }).sawLoading)).toBe(false);
   } finally {
     await first.close();
   }

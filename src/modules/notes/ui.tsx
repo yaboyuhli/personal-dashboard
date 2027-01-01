@@ -16,7 +16,7 @@ function NotesWidget({ token }: { token: string }) {
       {!notes && !failed && <p role="status">{en.loading}</p>}
       {notes?.length === 0 && <p>{en.empty}</p>}
       {!!notes?.length && (
-        <ul>
+        <ul className="plain-list">
           {notes.slice(0, 3).map(note => (
             <li key={note.id}>
               <strong dir="auto">{note.title}</strong>
@@ -212,7 +212,7 @@ export default function NotesPage({ token }: { token: string }) {
         {!notes && !listFailed && <p role="status">{en.loading}</p>}
         {notes?.length === 0 && <p>{en.empty}</p>}
         {Boolean(notes?.length) && (
-          <ul>
+          <ul className="plain-list">
             {notes?.map(note => (
               <li key={note.id}>
                 <button

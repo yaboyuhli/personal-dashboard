@@ -320,7 +320,7 @@ li + li {
 }
 
 .checkbox-list,
-.profile-list {
+.plain-list {
   list-style: none;
   padding-inline-start: 0;
 }

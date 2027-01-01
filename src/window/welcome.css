@@ -21,6 +21,7 @@
 }
 
 .welcome-content {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -28,6 +29,23 @@
   max-inline-size: min(44rem, 90vi);
   text-align: center;
   animation: welcome-enter 450ms ease-out both;
+}
+
+.welcome-words {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.welcome-word {
+  position: absolute;
+  font-size: 0.9375rem;
+  color: var(--welcome-ring-a);
+  text-shadow: 0 0 14px var(--welcome-glow);
+  opacity: 0;
+  animation: welcome-word-drift 1150ms cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--i, 0) * 45ms) both;
 }
 
 .welcome-ring {
@@ -83,6 +101,7 @@
   max-inline-size: 100%;
   overflow-wrap: anywhere;
   text-wrap: balance;
+  animation: welcome-greeting-in 550ms cubic-bezier(0.2, 0.8, 0.2, 1) 850ms both;
 }
 
 .welcome-name {
@@ -138,11 +157,42 @@
   }
 }
 
+@keyframes welcome-word-drift {
+  0% {
+    opacity: 0;
+    transform: translate(calc(var(--x, 0) * 1px), calc(var(--y, 0) * 1px)) scale(0.92);
+  }
+  35% {
+    opacity: 0.85;
+    transform: translate(calc(var(--x, 0) * 0.72px), calc(var(--y, 0) * 0.72px)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.86);
+  }
+}
+
+@keyframes welcome-greeting-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .welcome-content,
+  .welcome-greeting,
   .welcome-ring::before,
   .welcome-ring::after {
     animation: none;
+  }
+
+  .welcome-words {
+    display: none;
   }
 
   .welcome-overlay {
@@ -151,9 +201,14 @@
 }
 
 :root[data-motion='off'] .welcome-content,
+:root[data-motion='off'] .welcome-greeting,
 :root[data-motion='off'] .welcome-ring::before,
 :root[data-motion='off'] .welcome-ring::after {
   animation: none;
+}
+
+:root[data-motion='off'] .welcome-words {
+  display: none;
 }
 
 :root[data-motion='off'] .welcome-overlay {

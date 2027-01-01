@@ -28,7 +28,7 @@
 
 .chat-header h2 {
   margin: 0;
-  font-size: var(--text-base);
+  font-size: calc(var(--text-lg) * var(--heading-scale, 1));
 }
 
 .chat-header-actions {
@@ -77,6 +77,12 @@
   gap: var(--space-3);
 }
 
+.chat-empty-state {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
 .chat-empty {
   margin: 0;
   font-size: var(--text-sm);
@@ -100,9 +106,114 @@
 }
 
 .chat-role {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--text-secondary);
+}
+
+.chat-light {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.chat-light[data-size='small'] {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+.chat-light[data-size='large'] {
+  inline-size: 4rem;
+  block-size: 4rem;
+}
+
+.chat-light-layer {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.chat-light-a {
+  background: radial-gradient(circle closest-side at 44% 44%, var(--accent) 0%, transparent 100%);
+  opacity: 0.42;
+}
+
+.chat-light-b {
+  background: radial-gradient(circle closest-side at 56% 56%, var(--accent-violet) 0%, var(--accent-soft) 45%, transparent 100%);
+  opacity: 0.62;
+}
+
+.chat-light-c {
+  background: radial-gradient(circle closest-side at 50% 50%, var(--accent-glow) 0%, transparent 100%);
+  opacity: 0.28;
+}
+
+.chat-light-core {
+  inset: 16%;
+  background: radial-gradient(circle closest-side at 50% 50%, var(--accent) 0%, var(--accent-soft) 48%, transparent 100%);
+  opacity: 0.6;
+}
+
+.chat-light[data-state='thinking'] .chat-light-a {
+  animation: chat-light-turn-a 5.2s linear infinite;
+}
+
+.chat-light[data-state='thinking'] .chat-light-b {
+  animation: chat-light-turn-b 6.8s linear infinite reverse;
+}
+
+.chat-light[data-state='replying'] .chat-light-core {
+  animation: chat-light-pulse 1.5s ease-in-out infinite;
+}
+
+.chat-light[data-state='replying'] .chat-light-c {
+  animation: chat-light-halo 1.5s ease-in-out infinite;
+}
+
+@keyframes chat-light-turn-a {
+  from { transform: rotate(0deg) scale(1.04); opacity: 0.55; }
+  to { transform: rotate(360deg) scale(1.04); opacity: 0.55; }
+}
+
+@keyframes chat-light-turn-b {
+  from { transform: rotate(0deg) scale(1.08); opacity: 0.65; }
+  to { transform: rotate(360deg) scale(1.08); opacity: 0.65; }
+}
+
+@keyframes chat-light-pulse {
+  0%, 100% { transform: scale(0.95); opacity: 0.62; }
+  50% { transform: scale(1.1); opacity: 0.92; }
+}
+
+@keyframes chat-light-halo {
+  0%, 100% { transform: scale(0.9); opacity: 0.2; }
+  50% { transform: scale(1.14); opacity: 0.48; }
+}
+
+.chat-text[data-streaming='true'] .chat-word {
+  animation: chat-word-in var(--motion-normal) var(--motion-ease) both;
+}
+
+@keyframes chat-word-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+:root[data-motion='off'] .chat-light-layer,
+:root[data-motion='off'] .chat-word {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-light-layer,
+  .chat-word {
+    animation: none;
+  }
 }
 
 .chat-text {

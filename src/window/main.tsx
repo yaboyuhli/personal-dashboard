@@ -14,6 +14,7 @@ import { DueDialog, DueList, DueMessage, useDue } from './due.tsx';
 import { Home } from './home.tsx';
 import { Icon } from './icons.tsx';
 import { Search } from './search.tsx';
+import { openDialogFromTrigger } from './useGlide.ts';
 import { UnsavedContext } from './unsaved.ts';
 import { Welcome } from './welcome.tsx';
 import { activeTheme, defaultThemes, themeCollectionSchema, type Mode, type Theme } from '../shared/themes.ts';
@@ -86,7 +87,7 @@ function ApprovalDialog({ approval, decide }: {
   }, []);
 
   return (
-    <dialog ref={dialog} aria-labelledby="approval-heading" onCancel={event => {
+    <dialog ref={dialog} data-immediate="true" aria-labelledby="approval-heading" onCancel={event => {
       event.preventDefault();
       decide(false);
     }}>
@@ -187,7 +188,7 @@ function LeaveDialog({ decide }: { decide: (leave: boolean) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const stay = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    dialog.current?.showModal();
+    openDialogFromTrigger(dialog.current);
     stay.current?.focus();
   }, []);
 

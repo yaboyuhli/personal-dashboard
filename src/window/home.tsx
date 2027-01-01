@@ -4,6 +4,7 @@ import {
   homeRowRem, mergeHomeLayout, setHomeWidgetHidden, type HomeLayout, type HomeLayoutEntry,
 } from '../shared/home-layout.ts';
 import homeText from './home-text.ts';
+import { useGlide } from './useGlide.ts';
 import { useUnsaved } from './unsaved.ts';
 import './home.css';
 
@@ -78,7 +79,7 @@ function WidgetCard({ widget, actions, resize, onMove, position, wide, stagger }
     ? { ...(wide ? widgetPosition(position) : {}), ...(stagger !== undefined ? { '--stagger': stagger } as CSSProperties : {}) }
     : undefined;
   return (
-    <section className="home-widget" style={style} data-enter={stagger !== undefined || undefined}
+    <section className="home-widget" data-glide-id={widget.id} style={style} data-enter={stagger !== undefined || undefined}
       data-short={wide && position.h === 1} data-narrow={wide && position.w === 1} aria-labelledby={headingId}>
       <header className="home-widget-header" onPointerDown={onMove} data-movable={!!onMove}>
         <h2 id={headingId} className="home-widget-title">{widget.title}</h2>
@@ -106,7 +107,7 @@ export function Home({ token, name, now, widgets, due }: HomeProps) {
   const grid = useRef<HTMLDivElement>(null);
   const drag = useRef<(() => void) | null>(null);
   const [wide, setWide] = useState(false);
-  const [preview, setPreview] = useState<{ entry: HomeLayoutEntry; rows: number }>();
+  const [preview, setPreview] = useState<{ id: string; entry: HomeLayoutEntry; layout: HomeLayout; rows: number }>();
   const toolbar = useRef<HTMLDivElement>(null);
   const controls = useRef(new Map<string, HTMLButtonElement>());
   const focus = useRef<string | null>(null);
@@ -116,9 +117,20 @@ export function Home({ token, name, now, widgets, due }: HomeProps) {
   const layout = draft ?? baseline;
   const visible = layout.widgets.filter(({ id, hidden }) => ids.has(id) && !hidden).sort(compareHomePosition);
   const hidden = layout.widgets.filter(entry => ids.has(entry.id) && entry.hidden);
+  const previewById = preview ? new Map(preview.layout.widgets.map(entry => [entry.id, entry])) : null;
+  const positionFor = (entry: HomeLayoutEntry) =>
+    previewById && entry.id !== preview?.id ? (previewById.get(entry.id) ?? entry) : entry;
   const rows = Math.max(0, ...visible.map(({ y, h }) => y + h), preview?.rows ?? 0);
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(baseline);
   useUnsaved(dirty);
+  useGlide(
+    grid,
+    [wide, visible.map(entry => {
+      const pos = positionFor(entry);
+      return `${entry.id}:${pos.x},${pos.y},${pos.w},${pos.h}`;
+    }).join('|')],
+    { skipId: preview?.id, enabled: !entering },
+  );
 
   useEffect(() => {
     let live = true;
@@ -176,7 +188,7 @@ export function Home({ token, name, now, widgets, due }: HomeProps) {
     const start = draft;
     const handle = event.currentTarget;
     const pointer = event.pointerId;
-    const scroller = surface.closest('.workspace');
+    const scroller = surface.closest('main');
     const initial = surface.getBoundingClientRect();
     const direction = getComputedStyle(surface).direction === 'rtl' ? -1 : 1;
     const gap = parseFloat(getComputedStyle(surface).columnGap);
@@ -198,7 +210,9 @@ export function Home({ token, name, now, widgets, due }: HomeProps) {
       dy = rows;
       next = changeHomeWidget(start, ids, id, mode, dx, dy);
       setPreview({
+        id,
         entry: next.widgets.find(widget => widget.id === id)!,
+        layout: next,
         rows: Math.max(...next.widgets.filter(widget => ids.has(widget.id) && !widget.hidden)
           .map(({ y, h }) => y + h)),
       });
@@ -355,7 +369,7 @@ export function Home({ token, name, now, widgets, due }: HomeProps) {
                 onKeyDown={event => handleKey(event, id, mode)}
                 onPointerDown={mode === 'resize' ? event => startDrag(event, id, mode) : undefined}>{icon}</button>;
             }
-            return <WidgetCard key={id} widget={widget} position={entry} wide={wide}
+            return <WidgetCard key={id} widget={widget} position={positionFor(entry)} wide={wide}
               stagger={entering ? Math.min(index, 5) : undefined}
               onMove={draft && wide && !saving ? event => startDrag(event, id, 'move') : undefined}
               resize={draft && wide && handle('resize', '⤡')}

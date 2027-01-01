@@ -20,12 +20,17 @@ test('opens a note from search after checking for unsaved edits', async ({}, tes
     await page.getByRole('button', { name: 'New note' }).click();
     await body.fill('Unfinished draft');
 
-    const search = page.getByRole('dialog', { name: 'Search', exact: true });
+    const main = page.getByRole('main');
+    const mainWidth = (await main.boundingBox())!.width;
+    const search = nav.getByRole('search');
     const query = search.getByRole('searchbox', { name: 'Search query' });
     const result = search.getByRole('region', { name: 'Notes' }).getByRole('button', { name: /Packing/ });
     const leave = page.getByRole('dialog', { name: 'Leave without saving?' });
+    const notesLink = nav.getByRole('button', { name: 'Notes', exact: true });
     await page.keyboard.press('ControlOrMeta+k');
     await expect(query).toBeFocused();
+    expect((await main.boundingBox())!.width).toBeCloseTo(mainWidth, 1);
+    await expect(notesLink).toBeVisible();
     await query.fill('umbrella');
     await expect(result).toContainText('Bring the blue umbrella.');
     await query.press('ArrowDown');
@@ -33,10 +38,22 @@ test('opens a note from search after checking for unsaved edits', async ({}, tes
     await result.press('Enter');
     await leave.getByRole('button', { name: 'Stay' }).click();
     await expect(leave).toHaveCount(0);
+    await expect(search).toHaveCount(0);
     await expect(body).toHaveValue('Unfinished draft');
     await expect(body).toBeFocused();
 
-    await nav.getByRole('button', { name: 'Search', exact: true }).click();
+    const searchButton = nav.getByRole('button', { name: 'Search', exact: true });
+    await searchButton.click();
+    await query.fill('umbrella');
+    await expect(result).toBeVisible();
+    await query.press('Escape');
+    await expect(query).toHaveValue('');
+    await expect(notesLink).toBeVisible();
+    await query.press('Escape');
+    await expect(search).toHaveCount(0);
+    await expect(searchButton).toBeFocused();
+
+    await page.keyboard.press('ControlOrMeta+k');
     await query.fill('umbrella');
     await result.click();
     await leave.getByRole('button', { name: 'Leave', exact: true }).click();

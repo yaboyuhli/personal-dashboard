@@ -67,7 +67,6 @@ export default {
     title: 'Search',
     query: 'Search query',
     close: 'Close search',
-    start: 'Enter a search term.',
     long: 'Enter no more than 100 characters.',
     loading: 'Searching…',
     empty: 'No results found.',

@@ -317,6 +317,12 @@ function Workspace({ token, name, controls }: {
   const [permissionVersion, setPermissionVersion] = useState(0);
   const chatButton = useRef<HTMLButtonElement>(null);
   const [searching, setSearching] = useState(false);
+  const [searchHasQuery, setSearchHasQuery] = useState(false);
+  const navRef = useRef<HTMLElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const beforeSearchFocus = useRef<HTMLElement | null>(null);
+  const restoreSearchFocus = useRef(false);
   const [welcome, setWelcome] = useState<'loading' | 'show' | 'done'>('loading');
   const [pending, setPending] = useState<(() => void) | null>(null);
   const pageDirty = useRef(false);
@@ -375,15 +381,39 @@ function Workspace({ token, name, controls }: {
     if (welcome === 'done') main.current?.focus();
   }, [welcome]);
 
+  const openSearch = useCallback((opener?: HTMLElement | null) => {
+    if (searching) {
+      searchInput.current?.focus();
+      searchInput.current?.select();
+      return;
+    }
+    beforeSearchFocus.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setSearchHasQuery(false);
+    setSearching(true);
+  }, [searching]);
+
+  const closeSearch = useCallback((restoreFocus: boolean) => {
+    restoreSearchFocus.current = restoreFocus;
+    setSearching(false);
+    setSearchHasQuery(false);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!searching && restoreSearchFocus.current) {
+      restoreSearchFocus.current = false;
+      searchButton.current?.focus();
+    }
+  }, [searching]);
+
   useEffect(() => {
-    if (welcome !== 'done' || controls.busy || pending || searching) return;
+    if (welcome !== 'done' || controls.busy || pending) return;
     function shortcuts(event: KeyboardEvent) {
       if (event.defaultPrevented || event.altKey || event.shiftKey ||
           !(event.ctrlKey || event.metaKey) || document.querySelector('dialog[open]')) return;
       const key = event.key.toLowerCase();
       if (key === 'k') {
         event.preventDefault();
-        setSearching(true);
+        openSearch();
       } else if (key === 'j') {
         event.preventDefault();
         setChatOpen(open => !open);
@@ -391,7 +421,7 @@ function Workspace({ token, name, controls }: {
     }
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
-  }, [welcome, controls.busy, pending, searching]);
+  }, [welcome, controls.busy, pending, openSearch]);
 
   function guard(action: () => void) {
     if (pageDirty.current) setPending(() => action);
@@ -440,38 +470,61 @@ function Workspace({ token, name, controls }: {
     <UnsavedContext.Provider value={report}>
       <div className="workspace-frame">
         <div className="workspace" inert={welcome !== 'done'} data-starting={welcome === 'loading' || undefined}>
-          <nav aria-label={en.navigation}>
-            <button type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"
-              disabled={controls.busy} onClick={event => {
-                event.currentTarget.focus();
-                setSearching(true);
-              }}><Icon name="search" /><span>{en.search.title}</span></button>
-            <button ref={chatButton} type="button" aria-expanded={chatOpen} aria-controls="chat-panel"
-              aria-keyshortcuts="Control+J Meta+J" disabled={controls.busy}
-              onClick={() => setChatOpen(open => !open)}><Icon name="sparkles" /><span>{chatText.title}</span></button>
-            <button ref={dueButton} type="button" aria-haspopup="dialog" disabled={controls.busy}
-              onClick={() => setDueOpen(true)}><Icon name="clock" /><span>{en.due.count(due.results?.count ?? 0)}</span></button>
-            {(selected !== 'home' || !due.results?.count) && (due.failed || due.results?.incomplete) &&
-              <span className="due-meta" role="status">{due.failed ? en.due.failed : en.due.incomplete}</span>}
-            <div className="nav-highlight" aria-hidden="true" />
-            <ul>
-              {links.map(({ id, label, icon }) => (
-                <li key={id}>
-                  <button type="button" disabled={controls.busy}
-                    aria-current={selected === id ? 'page' : undefined}
-                    onClick={() => {
-                      if (selected !== id) guard(() => {
-                        setTarget(undefined);
-                        select(id);
-                      });
-                    }}>
-                    <Icon name={icon} />
-                    <span>{label}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </nav>
+          <div className="nav-slot">
+            <nav ref={navRef} aria-label={en.navigation}
+              data-searching={searching || undefined}
+              data-has-query={(searching && searchHasQuery) || undefined}>
+              <button ref={searchButton} type="button" className="nav-search-trigger"
+                aria-keyshortcuts="Control+K Meta+K"
+                inert={searching} aria-hidden={searching || undefined}
+                disabled={controls.busy} onClick={event => openSearch(event.currentTarget)}>
+                <Icon name="search" /><span>{en.search.title}</span>
+              </button>
+              {searching && (
+                <Search token={token} navRef={navRef} inputRef={searchInput}
+                  onQueryChange={setSearchHasQuery}
+                  close={closeSearch} choose={hit => {
+                    closeSearch(false);
+                    choose(hit);
+                  }} />
+              )}
+              <div className="nav-menu" inert={searching && searchHasQuery}
+                aria-hidden={searching && searchHasQuery ? true : undefined}>
+                <button ref={chatButton} type="button" aria-expanded={chatOpen} aria-controls="chat-panel"
+                  aria-keyshortcuts="Control+J Meta+J" disabled={controls.busy}
+                  onClick={() => {
+                    if (searching) closeSearch(false);
+                    setChatOpen(open => !open);
+                  }}><Icon name="sparkles" /><span>{chatText.title}</span></button>
+                <button ref={dueButton} type="button" aria-haspopup="dialog" disabled={controls.busy}
+                  onClick={() => {
+                    if (searching) closeSearch(false);
+                    setDueOpen(true);
+                  }}><Icon name="clock" /><span>{en.due.count(due.results?.count ?? 0)}</span></button>
+                {(selected !== 'home' || !due.results?.count) && (due.failed || due.results?.incomplete) &&
+                  <span className="due-meta" role="status">{due.failed ? en.due.failed : en.due.incomplete}</span>}
+                <div className="nav-highlight" aria-hidden="true" />
+                <ul>
+                  {links.map(({ id, label, icon }) => (
+                    <li key={id}>
+                      <button type="button" disabled={controls.busy}
+                        aria-current={selected === id ? 'page' : undefined}
+                        onClick={() => {
+                          if (searching) closeSearch(false);
+                          if (selected !== id) guard(() => {
+                            setTarget(undefined);
+                            select(id);
+                          });
+                        }}>
+                        <Icon name={icon} />
+                        <span>{label}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </nav>
+          </div>
           <div className="workspace-content" data-chat-open={chatOpen || undefined}>
             <main ref={main} tabIndex={-1}>
               <div key={welcome === 'done' ? selected : 'welcome'} className="page-view">
@@ -524,28 +577,28 @@ function Workspace({ token, name, controls }: {
             />
           </div>
         </div>
-        <DueMessage results={due.results} openedAt={due.openedAt} paused={welcome !== 'done' || controls.busy || !!pending || searching || dueOpen}
+        <DueMessage results={due.results} openedAt={due.openedAt} paused={welcome !== 'done' || controls.busy || !!pending || dueOpen}
           choose={choose} />
       </div>
       {dueOpen && <DueDialog {...dueList} close={() => {
         setDueOpen(false);
         dueButton.current?.focus();
       }} />}
-      {searching && <Search token={token} close={() => setSearching(false)} choose={hit => {
-        setSearching(false);
-        choose(hit);
-      }} />}
       {welcome === 'show' && <Welcome name={name} onDone={() => setWelcome('done')} />}
       {pending && <LeaveDialog decide={leave => {
         setPending(null);
+        const returnFocus = beforeSearchFocus.current;
+        beforeSearchFocus.current = null;
         if (leave) {
           setDraft(undefined);
           setEditorVisit(visit => visit + 1);
           setSetupMode(undefined);
           pending();
+        } else if (returnFocus?.isConnected) {
+          returnFocus.focus();
         }
       }} />}
-      <Approvals token={token} paused={welcome !== 'done' || !!pending || controls.busy || searching || dueOpen} />
+      <Approvals token={token} paused={welcome !== 'done' || !!pending || controls.busy || dueOpen} />
     </UnsavedContext.Provider>
   );
 }

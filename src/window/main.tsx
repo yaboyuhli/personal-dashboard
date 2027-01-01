@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { modules } from '../generated/window.ts';
 import type { ActiveProfile, CallResult, PendingApproval, Permission, ProfileList } from '../shared/bridge.ts';
@@ -14,9 +14,11 @@ function ApprovalDialog({ approval, decide }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const refuse = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    dialog.current?.showModal();
+  useLayoutEffect(() => {
+    const current = dialog.current;
+    current?.showModal();
     refuse.current?.focus();
+    return () => current?.close();
   }, []);
 
   return (
@@ -34,7 +36,7 @@ function ApprovalDialog({ approval, decide }: {
   );
 }
 
-function Access({ token, onApprove }: { token: string; onApprove: () => void }) {
+function Access({ token }: { token: string }) {
   const bridge = window.dashboard;
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [approval, setApproval] = useState<PendingApproval | null>(null);
@@ -83,7 +85,6 @@ function Access({ token, onApprove }: { token: string; onApprove: () => void }) 
     const result = await bridge.decideApproval(token, id, approve);
     deciding.current = false;
     if (!result.ok) setError(en.approvalError);
-    else if (result.value && approve) onApprove();
   }
 
   return (
@@ -106,7 +107,6 @@ function Access({ token, onApprove }: { token: string; onApprove: () => void }) 
 
 function Workspace({ token }: { token: string }) {
   const [selected, select] = useState<string | undefined>(modules[0]?.manifest.id);
-  const [revision, setRevision] = useState(0);
   const Page = modules.find(({ manifest }) => manifest.id === selected)?.Page;
 
   return (
@@ -127,8 +127,8 @@ function Workspace({ token }: { token: string }) {
         </ul>
       </nav>
       <main>
-        {Page && <Page key={revision} token={token} />}
-        <Access token={token} onApprove={() => setRevision(previous => previous + 1)} />
+        {Page && <Page key={selected} token={token} />}
+        <Access token={token} />
       </main>
     </>
   );

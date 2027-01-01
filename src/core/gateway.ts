@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Operation } from '../shared/modules.ts';
 
-type Executable = Operation & { run(input: unknown, signal: AbortSignal): unknown };
+type Executable = Operation & {
+  run(input: unknown, signal: AbortSignal): unknown;
+  onSaved?(): void; // runs as soon as the work is done, even if its result is then refused
+};
 type Permissions = {
   isGranted(name: string): boolean;
   set(name: string, granted: boolean): void;
@@ -129,6 +132,7 @@ export function gateway({ operations, permissions, profile, onChange, approvalMs
     let result: unknown;
     try {
       result = await operation.run(parsed, signal);
+      operation.onSaved?.();
     } catch {
       throw new GatewayError(signal.aborted ? 'CANCELLED' : 'FAILED');
     }

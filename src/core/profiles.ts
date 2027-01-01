@@ -29,6 +29,7 @@ type Tools = {
   permissionLabels: ReadonlyMap<string, string>;
   operationLabels: ReadonlyMap<string, string>;
   onApprovalChange?: () => void;
+  onDataChange?: (moduleId: string) => void;
 };
 
 type Session = ActiveProfile & {
@@ -36,6 +37,7 @@ type Session = ActiveProfile & {
   core: DatabaseSync;
   databases: Map<string, Database>;
   gateway: ReturnType<typeof gateway>;
+  operationSucceeded(operation: RegisteredOperation): void;
 };
 
 function writeJson(file: string, value: unknown) {
@@ -249,9 +251,23 @@ export class Profiles {
       const databases = new Map(this.modules.filter(module => module.id !== 'core')
         .map(module => [module.id, moduleDatabase(connection, module.id)]));
       const controller = new AbortController();
+      const changedModules = new Set<string>();
+      const operationSucceeded = ({ moduleId, risk }: RegisteredOperation) => {
+        if (risk === 'read' || !this.tools.onDataChange) return;
+        if (changedModules.size === 0) {
+          setImmediate(() => {
+            if (this.active?.controller === controller && !this.closing) {
+              for (const id of changedModules) this.tools.onDataChange?.(id);
+            }
+            changedModules.clear();
+          });
+        }
+        changedModules.add(moduleId);
+      };
       const toolGateway = gateway({
         operations: Object.values(this.tools.operations).map(operation => ({
           ...operation,
+          onSaved: () => operationSucceeded(operation),
           run(input, signal) {
             const database = databases.get(operation.moduleId);
             if (!database) throw new Error('Module database unavailable');
@@ -272,7 +288,7 @@ export class Profiles {
         onChange: this.tools.onApprovalChange,
       });
       const identity = { id, token: randomUUID() };
-      this.active = { ...identity, controller, core, databases, gateway: toolGateway };
+      this.active = { ...identity, controller, core, databases, gateway: toolGateway, operationSucceeded };
       this.remember(id, false);
       return { ok: true, value: identity };
     } catch (error) {
@@ -341,9 +357,11 @@ export class Profiles {
       if (!database) return { ok: false, code: 'FAILED' };
       const output = await operation.run(parsed.data, { database, signal: session.controller.signal });
       if (this.active !== session) return changed;
+      session.operationSucceeded(operation);
       const result = await operation.output.safeParseAsync(output);
       if (this.active !== session) return changed;
-      return result.success ? { ok: true, value: result.data } : { ok: false, code: 'FAILED' };
+      if (!result.success) return { ok: false, code: 'FAILED' };
+      return { ok: true, value: result.data };
     } catch {
       return this.active !== session ? changed : { ok: false, code: 'FAILED' };
     }

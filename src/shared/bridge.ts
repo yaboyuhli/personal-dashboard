@@ -6,6 +6,7 @@ export const profileChannels = {
 } as const;
 
 export const approvalChanged = 'dashboard:approval-changed';
+export const dataChanged = 'dashboard:data-changed';
 export const accessChannels = {
   list: 'dashboard:permissions:list',
   set: 'dashboard:permissions:set',
@@ -37,6 +38,7 @@ export interface Dashboard {
   pendingApproval(token: string): Promise<CallResult<PendingApproval | null>>;
   decideApproval(token: string, id: string, approve: boolean): Promise<CallResult<boolean>>;
   onApprovalChanged(listener: () => void): () => void;
+  onDataChanged(listener: (moduleId: string) => void): () => void;
   listProfiles(): Promise<CallResult<ProfileList>>;
   createProfile(token: string | null, name: string): Promise<CallResult<ActiveProfile>>;
   switchProfile(token: string | null, id: string): Promise<CallResult<ActiveProfile>>;

@@ -20,6 +20,7 @@ function failure(status: number, body: unknown) {
     return new ChatError('CHAT_PLAN_REQUIRED');
   }
   if (status === 401) return new ChatError('CHAT_SIGN_IN_REQUIRED');
+  if (status === 400) return new ChatError('CHAT_REQUEST_REFUSED');
   return new ChatError('CHAT_FAILED');
 }
 
@@ -117,6 +118,18 @@ function checkHistory(input: unknown[]) {
   if (JSON.stringify(input).length > historyLimit) throw new ChatError('CHAT_HISTORY_LIMIT');
 }
 
+// Drop schema-only keywords that some chat services reject; the gateway validates every input itself.
+export function toolParameters(value: unknown, insideProperties = false): unknown {
+  if (Array.isArray(value)) return value.map(item => toolParameters(item));
+  if (!value || typeof value !== 'object') return value;
+  const result: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (!insideProperties && (key === '$schema' || key === 'propertyNames')) continue;
+    result[key] = toolParameters(entry, !insideProperties && key === 'properties');
+  }
+  return result;
+}
+
 export function chatgptProvider(options: ChatGPTOptions) {
   const temporary: TemporaryCredentials = new Map();
   return (folder: string, lifetime: AbortSignal, gate: ChatTools) => chatgpt(folder, options, lifetime, gate, temporary);
@@ -202,7 +215,7 @@ function chatgpt(folder: string, options: ChatGPTOptions, lifetime: AbortSignal,
         const tools = gate.tools().map(({ name, description, inputSchema }, index) => ({
           gatewayName: name,
           definition: { type: 'function', name: 'tool_' + index, description: name + ': ' + description,
-            parameters: inputSchema, strict: false },
+            parameters: toolParameters(inputSchema), strict: false },
         }));
         const token = await untilAborted(budget.signal, auth.accessToken);
         budget.signal.throwIfAborted();

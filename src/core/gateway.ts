@@ -44,6 +44,13 @@ function freezeInput(value: unknown, ancestors = new WeakSet<object>()): void {
   Object.freeze(value);
 }
 
+function isEmptyPlainObject(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  return Object.keys(value).length === 0;
+}
+
 export function gateway({ operations, permissions, profile, onChange, approvalMs = 30_000 }: {
   operations: readonly Executable[];
   permissions: Permissions;
@@ -51,14 +58,21 @@ export function gateway({ operations, permissions, profile, onChange, approvalMs
   onChange?: () => void;
   approvalMs?: number;
 }) {
-  const entries = new Map<string, Executable>();
+  const entries = new Map<string, Executable & { nullInput: boolean; inputSchema: Record<string, unknown> }>();
   for (const operation of operations) {
     if (operation.windowOnly) continue;
     const name = operation.name.replaceAll('.', '_');
     if (!/^[A-Za-z0-9_-]{1,48}$/.test(name) || entries.has(name)) {
       throw new Error('Invalid or duplicate tool name');
     }
-    entries.set(name, { ...operation });
+    const nullInput = operation.input instanceof z.ZodNull;
+    const inputSchema = nullInput
+      ? { type: 'object', properties: {}, additionalProperties: false }
+      : z.toJSONSchema(operation.input, { io: 'input' });
+    if (inputSchema.type !== 'object') {
+      throw new Error('Tool input schema must be an object');
+    }
+    entries.set(name, { ...operation, nullInput, inputSchema });
   }
 
   const lifecycle = new AbortController();
@@ -113,7 +127,8 @@ export function gateway({ operations, permissions, profile, onChange, approvalMs
     if (needsApproval && current()) throw new GatewayError('APPROVAL_BUSY');
     let parsed: unknown;
     try {
-      parsed = await operation.input.parseAsync(input);
+      const candidate = operation.nullInput && isEmptyPlainObject(input) ? null : input;
+      parsed = await operation.input.parseAsync(candidate);
       if (needsApproval) {
         parsed = structuredClone(parsed);
         freezeInput(parsed);
@@ -150,7 +165,7 @@ export function gateway({ operations, permissions, profile, onChange, approvalMs
   return {
     tools: () => active.aborted ? [] : [...entries]
       .filter(([, operation]) => permissions.isGranted(operation.permission))
-      .map(([name, { input, risk }]) => ({ name, risk, inputSchema: z.toJSONSchema(input, { io: 'input' }) })),
+      .map(([name, { inputSchema, risk }]) => ({ name, risk, inputSchema })),
     call,
     pending: () => current()?.approval,
     decide(id: string, approve: boolean) {

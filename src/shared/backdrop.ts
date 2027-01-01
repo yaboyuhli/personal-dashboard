@@ -1,11 +1,13 @@
 import { z } from 'zod';
 
 export const backdropShapes = [
-  'flame', 'aurora', 'wave', 'glow', 'dot', 'streak', 'flake', 'petal', 'bubble', 'star', 'ember', 'code',
+  'flame', 'aurora', 'wave', 'grid', 'glow', 'dot', 'streak', 'flake', 'petal', 'bubble', 'star', 'ember', 'code', 'link',
 ] as const;
 export type BackdropShape = typeof backdropShapes[number];
 // These fill the window's width as one moving field instead of single pieces.
-export const backdropFields = ['flame', 'aurora', 'wave'] as const;
+export const backdropFields = ['flame', 'aurora', 'wave', 'grid'] as const;
+export const backdropReacts = ['none', 'push', 'pull', 'light'] as const;
+export type BackdropReact = typeof backdropReacts[number];
 
 export const backdropOrigins = ['bottom', 'top', 'everywhere'] as const;
 export const backdropFades = ['in_out', 'out', 'twinkle'] as const;
@@ -38,24 +40,28 @@ export const backdropLayerSchema = z.strictObject({
   blend: z.enum(backdropBlends),
 }).refine(
   ({ shape, size }) => !backdropFields.some(field => field === shape) || (size[0] >= 5 && size[1] <= 100),
-  'The size of flame, aurora and wave is a height in percent, from 5 to 100',
+  'The size of flame, aurora, wave and grid is a height in percent, from 5 to 100',
+).refine(
+  ({ shape, amount }) => shape !== 'link' || amount <= 120,
+  'Link layers may have at most 120 points',
 );
 
 export const backdropSchema = z.strictObject({
   strength: z.number().min(0).max(100),
   layers: z.array(backdropLayerSchema).min(1).max(3),
+  react: z.enum(backdropReacts).optional(),
 }).refine(
   ({ layers }) => layers.reduce((sum, layer) => sum + layer.amount, 0) <= backdropPieceLimit,
   'Total backdrop pieces may not exceed 250',
 ).refine(
   ({ layers }) => layers.filter(({ shape }) => backdropFields.some(field => field === shape)).length <= 1,
-  'At most one flame, aurora or wave layer is allowed',
+  'At most one flame, aurora, wave or grid layer is allowed',
 );
 
 export type BackdropLayer = z.infer<typeof backdropLayerSchema>;
 export type Backdrop = z.infer<typeof backdropSchema>;
 
-export const backdropPresetNames = ['fire', 'aurora', 'waves', 'snow', 'rain', 'stars', 'bubbles', 'petals', 'code'] as const;
+export const backdropPresetNames = ['fire', 'aurora', 'waves', 'grid', 'network', 'snow', 'rain', 'stars', 'bubbles', 'petals', 'code'] as const;
 export type BackdropPresetName = typeof backdropPresetNames[number];
 
 export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
@@ -132,6 +138,28 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
       {
         shape: 'bubble', colors: ['#d8f1fb', '#a5dcf2'], amount: 16, size: [5, 14], speed: 30, direction: 0, sway: 40, spin: 0,
         from: 'bottom', life: [6, 12], fade: 'in_out', grow: 10, blend: 'normal',
+      },
+    ],
+  }),
+  grid: backdropSchema.parse({
+    strength: 80,
+    layers: [
+      {
+        shape: 'star', colors: ['#f5d0fe', '#a5f3fc'], amount: 24, size: [2, 5], speed: 0, direction: 0, sway: 0, spin: 0,
+        from: 'everywhere', life: [6, 14], fade: 'twinkle', grow: 0, blend: 'light',
+      },
+      {
+        shape: 'grid', colors: ['#ec4899', '#a855f7', '#22d3ee'], amount: 70, size: [30, 44], speed: 60, direction: 0,
+        sway: 25, spin: 0, from: 'bottom', life: [5, 10], fade: 'in_out', grow: 0, blend: 'light',
+      },
+    ],
+  }),
+  network: backdropSchema.parse({
+    strength: 75,
+    layers: [
+      {
+        shape: 'link', colors: ['#38bdf8', '#818cf8'], amount: 55, size: [3, 6], speed: 18, direction: 45, sway: 35, spin: 0,
+        from: 'everywhere', life: [12, 24], fade: 'in_out', grow: 0, blend: 'light',
       },
     ],
   }),
@@ -384,7 +412,7 @@ export function matchBackdropPreset(backdrop: Backdrop | undefined): BackdropPre
 
 export function scaleBackdrop(base: Backdrop, speedScale: number, amountScale: number, strength = base.strength): Backdrop {
   const scaledAmounts = base.layers.map(layer => {
-    const [least, most] = layer.shape === 'wave' ? [2, 8] : [1, 150]; // waves are counted in rows
+    const [least, most] = layer.shape === 'wave' ? [2, 8] : layer.shape === 'link' ? [1, 120] : [1, 150];
     return Math.max(least, Math.min(most, Math.round(layer.amount * amountScale)));
   });
   let total = scaledAmounts.reduce((sum, n) => sum + n, 0);
@@ -402,6 +430,7 @@ export function scaleBackdrop(base: Backdrop, speedScale: number, amountScale: n
   }
   return {
     strength: Math.max(0, Math.min(100, Math.round(strength))),
+    ...(base.react ? { react: base.react } : {}),
     layers: base.layers.map((layer, index) => ({
       ...layer,
       amount: scaledAmounts[index],

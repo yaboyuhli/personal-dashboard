@@ -1,6 +1,9 @@
 export const themeText = {
   title: 'Themes',
-  presets: { calm: 'Calm', plum: 'Plum', forest: 'Forest', sand: 'Sand', ember: 'Ember', night: 'Night' },
+  presets: {
+    calm: 'Calm', plum: 'Plum', forest: 'Forest', sand: 'Sand', ember: 'Ember', night: 'Night',
+    neon: 'Neon', orbit: 'Orbit', hologram: 'Hologram', terminal: 'Terminal',
+  },
   name: 'Theme name',
   copy: 'Create a copy',
   copyName: (name: string) => (name + ' copy').slice(0, 40),
@@ -17,9 +20,13 @@ export const themeText = {
   backdropStrength: 'Background strength',
   backdropSpeed: 'Background speed',
   backdropAmount: 'Background amount',
+  backdropReact: 'Answers the pointer',
+  reacts: { none: 'No', push: 'Push away', pull: 'Pull closer', light: 'Light' },
+  frame: 'Card frame',
+  frames: { soft: 'Soft', tech: 'Tech', holo: 'Hologram' },
   backdrops: {
     none: 'None',
-    fire: 'Fire', aurora: 'Northern lights', waves: 'Waves',
+    fire: 'Fire', aurora: 'Northern lights', waves: 'Waves', grid: 'Grid', network: 'Network',
     snow: 'Snow',
     rain: 'Rain',
     stars: 'Stars',

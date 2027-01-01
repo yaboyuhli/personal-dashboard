@@ -62,6 +62,32 @@
   }
 }
 
+/* Tech frame entrance scan line */
+:root[data-frame='tech']:not([data-motion='off']) .home-widget[data-enter='true']:not([data-pointer='true'])::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  block-size: 2px;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  opacity: 0;
+  animation: tech-scan 520ms var(--motion-ease) 1 forwards;
+  animation-delay: calc(var(--stagger, 0) * var(--motion-stagger));
+}
+
+@keyframes tech-scan {
+  0% {
+    opacity: 0.85;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(8rem);
+  }
+}
+
 /* Gliding navigation highlight via CSS anchor positioning */
 nav {
   position: relative;
@@ -296,6 +322,7 @@ input[type='checkbox']:checked::after {
 /* Off setting and system reduced motion show the end state at once */
 :root[data-motion='off'] .page-view,
 :root[data-motion='off'] .home-widget[data-enter='true'],
+:root[data-motion='off'] .home-widget[data-enter='true']::after,
 :root[data-motion='off'] .chat-message:nth-last-child(-n + 2),
 :root[data-motion='off'] nav[data-searching],
 :root[data-motion='off'] .search-results {
@@ -330,6 +357,11 @@ input[type='checkbox']:checked::after {
   .chat-message:nth-last-child(-n + 2),
   nav[data-searching],
   .search-results {
+    animation: none;
+  }
+
+  :root[data-frame='tech']:not([data-motion='off']) .home-widget[data-enter='true']:not([data-pointer='true'])::after {
+    display: none;
     animation: none;
   }
 }

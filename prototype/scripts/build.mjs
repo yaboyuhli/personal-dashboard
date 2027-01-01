@@ -1,4 +1,4 @@
-import { isAbsolute } from 'node:path';
+import { isBuiltin } from 'node:module';
 import { build } from 'vite';
 
 const entries = [
@@ -8,12 +8,13 @@ const entries = [
 for (const { format, input, extension } of entries) {
   await build({
     configFile: false,
+    ssr: { noExternal: true }, // bundle packages, so the packaged app needs no node_modules
     build: {
       ssr: true, // Node code: keep process.env as it is
       outDir: 'dist', emptyOutDir: false, target: 'node22', minify: false,
       rollupOptions: {
         input,
-        external: id => !id.startsWith('.') && !isAbsolute(id) && !Object.values(input).includes(id),
+        external: id => id === 'electron' || isBuiltin(id),
         output: { format, entryFileNames: '[name].' + extension, chunkFileNames: '[name]-[hash].mjs' },
       },
     },

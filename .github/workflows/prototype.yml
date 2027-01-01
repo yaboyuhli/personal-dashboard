@@ -1,0 +1,31 @@
+name: prototype
+on:
+  push:
+    branches: [prototype/step-0]
+permissions:
+  contents: read
+jobs:
+  packaged:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: prototype
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: npm install --global pnpm@12.5.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm run build
+      - run: pnpm run package
+      - name: Packaged start, memory and tool helper
+        run: pnpm run packaged-check
+      - name: Journey test
+        if: success() || failure()
+        run: pnpm exec playwright test

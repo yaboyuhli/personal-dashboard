@@ -337,4 +337,20 @@ export function checkRecipe(input: unknown): Checked {
   };
 }
 
+// Advice for new drafts only. A stored widget is never refused for its looks.
+export function lookProblems({ view }: Recipe) {
+  const found = new Set<string>();
+  const plain = (item?: Color) => item && typeof item === 'object' ? item.otherwise : item;
+  (function visit(item: Part) {
+    if (item.part === 'row' || item.part === 'column') item.parts.forEach(visit);
+    if (item.part !== 'drawing') return;
+    for (const { press, name, fill, stroke } of item.shapes) {
+      if (press && ['subtle', 'card'].includes(plain(fill) ?? '') && ['subtle', 'card', 'none'].includes(plain(stroke) ?? 'none')) {
+        found.add(`"${name}" can be pressed but is hardly visible on a card: use "shade" or a stronger colour instead`);
+      }
+    }
+  })(view);
+  return [...found].slice(0, 20);
+}
+
 export const recipeFormat = () => z.toJSONSchema(recipeSchema, { io: 'input', reused: 'ref' });

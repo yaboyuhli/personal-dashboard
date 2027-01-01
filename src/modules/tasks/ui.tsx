@@ -64,7 +64,7 @@ function TaskList({ token, itemId, initialDue, openOnly = false }: { token: stri
   const [title, setTitle] = useState('');
   const [due, setDue] = useState(initialDue ?? '');
   const [draftDue, setDraftDue] = useState(initialDue ?? '');
-  useUnsaved(initialDue !== undefined && (title !== '' || due !== draftDue));
+  useUnsaved(title !== '' || due !== draftDue);
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

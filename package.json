@@ -1,0 +1,32 @@
+{
+  "name": "personal-dashboard",
+  "productName": "Personal Dashboard",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.mjs",
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "typecheck": "pnpm run generate && tsc --noEmit",
+    "build": "pnpm run typecheck && node scripts/build.mjs",
+    "start": "electron .",
+    "test:modules": "node --test scripts/check-modules.test.mjs",
+    "test": "pnpm run test:modules && playwright test",
+    "check": "pnpm run build && pnpm test"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "electron": "^45.8.3",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6"
+  },
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@12.5.1"
+}

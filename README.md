@@ -2,7 +2,17 @@
 
 A free desktop dashboard for Windows and macOS that keeps your data on your own computer.
 
-**Status:** design stage. There is nothing to install yet.
+The first source build opens a dashboard with a Tasks page. The task list is empty.
+
+## Run it from source
+
+Use Node.js 24 and pnpm 12.5.1 on Windows or macOS.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm start
+```
 
 ## Goals
 - A personal home screen with tasks, notes and widgets you can arrange.

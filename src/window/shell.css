@@ -1,0 +1,27 @@
+body {
+  font-family: system-ui, sans-serif;
+  margin: 0;
+}
+
+#root {
+  display: flex;
+  min-block-size: 100vh;
+}
+
+nav, main {
+  padding-block: 1rem;
+  padding-inline: 1rem;
+}
+
+nav {
+  border-inline-end: 1px solid;
+}
+
+nav ul {
+  list-style: none;
+  padding-inline-start: 0;
+}
+
+button[aria-current="page"] {
+  font-weight: bold;
+}

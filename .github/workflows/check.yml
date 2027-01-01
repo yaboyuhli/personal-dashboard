@@ -6,7 +6,26 @@ on:
 permissions:
   contents: read
 jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm install --global pnpm@12.5.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
   check:
+    needs: app
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -21,3 +40,8 @@ jobs:
           if git grep -nIE '[A-Za-z]:[\\/]+Users[\\/]' -- . ':!.github/workflows/check.yml'; then
             echo "Remove local computer paths."; exit 1
           fi
+      - name: Require successful app checks
+        if: ${{ always() }}
+        env:
+          APP_RESULT: ${{ needs.app.result }}
+        run: test "$APP_RESULT" = success

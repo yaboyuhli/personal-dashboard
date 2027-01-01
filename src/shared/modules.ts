@@ -1,0 +1,40 @@
+import { z } from 'zod';
+
+export const manifestSchema = z.strictObject({
+  id: z.string().regex(/^[a-z][a-z0-9]*$/),
+  navigation: z.number().int(),
+  permissions: z.array(z.string()),
+  translations: z.object({
+    en: z.record(z.string(), z.string().trim().min(1)),
+  }).catchall(z.record(z.string(), z.string().trim().min(1))),
+});
+
+export const operationsSchema = z.array(z.strictObject({
+  name: z.string(),
+  input: z.instanceof(z.ZodType),
+  output: z.instanceof(z.ZodType),
+  permission: z.string(),
+  risk: z.enum(['read', 'draft', 'write', 'external']),
+}));
+
+export type Operation = z.infer<typeof operationsSchema>[number];
+
+export type Handlers<Operations extends readonly Operation[]> = {
+  [Entry in Operations[number] as Entry['name']]:
+    (input: z.output<Entry['input']>) =>
+      z.input<Entry['output']> | Promise<z.input<Entry['output']>>;
+};
+
+export function register<
+  const Operations extends readonly Operation[],
+  Implementations extends Handlers<NoInfer<Operations>>,
+>(
+  operations: Operations,
+  handlers: Implementations & Record<Exclude<keyof Implementations, Operations[number]['name']>, never>,
+) {
+  const implementations: Record<string, (input: never) => unknown> = handlers;
+  return operations.map(operation => ({
+    ...operation,
+    run: (input: unknown) => implementations[operation.name](input as never),
+  }));
+}

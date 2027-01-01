@@ -167,7 +167,7 @@ function DashboardHome({ token, name }: { token: string; name: string }) {
     };
   }, []);
 
-  return <Home name={name} now={now} widgets={modules.flatMap(({ manifest, widgets }) =>
+  return <Home token={token} name={name} now={now} widgets={modules.flatMap(({ manifest, widgets }) =>
     widgets.map(({ id, titleKey, size, Widget }) => ({
       id, title: manifest.translations.en[titleKey], size, content: <Widget token={token} />,
     })),

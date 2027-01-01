@@ -8,6 +8,34 @@
   visibility: hidden;
 }
 
+@media (width < 40rem) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .workspace nav,
+  .workspace nav ul {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .workspace nav {
+    padding-block: var(--space-2);
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--border-subtle);
+    overflow-wrap: anywhere;
+  }
+
+  .workspace nav > button {
+    inline-size: auto;
+  }
+
+  .workspace main {
+    padding-inline: var(--space-2);
+  }
+}
+
 main {
   padding: var(--space-4);
   overflow-wrap: anywhere;

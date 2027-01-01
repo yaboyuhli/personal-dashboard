@@ -89,7 +89,7 @@ One chat panel and one tool gateway, with one adapter per provider. The user pic
 - ChatGPT credentials are stored atomically in the profile's encrypted `secrets.bin`. With secure storage unavailable, credentials stay in memory until the app closes and the status reports it. Unreadable credentials are set aside on reconnect.
 - ChatGPT asks the profile gateway for tools at the start of each reply. It processes at most twelve tool rounds, so that it can correct a widget draft, with five minutes per round excluding time waiting for approval. A message can contain up to 20,000 characters. Overlong history requires a new conversation.
 - Test origins are accepted only in unpackaged builds and only on HTTP loopback at `127.0.0.1`.
-- The non-modal Assistant panel sits at the end side of the workspace (covering the page area under 60rem) and stays mounted while the profile is open. Replies render as plain text, and an unsent message counts as unsaved only when closing the app or switching profiles.
+- The Assistant panel stays mounted while the profile is open, remembers its side or bottom position and each size per profile, and can expand to cover the page area, as it does automatically under 60rem. Replies render as plain text, and an unsent message counts as unsaved only when closing the app or switching profiles.
 - Each profile stores checked assistant settings (name, style and wishes) in Settings; these settings along with the local date and time are sent with each message, and the connect notice states this. The panel heading and message labels use the chosen name, while the navigation button stays "Assistant". An empty conversation offers four starting points: a daily briefing that sends at once when `tasks.read` or `reminders.read` is granted (otherwise linking to Settings), and three prompt starters that fill and focus the message field only when it is empty.
 
 ### Approval
@@ -108,6 +108,8 @@ Arranging happens on the dashboard: the user clicks Customize, moves or hides wi
 The Playground lets users start from built-in examples or work with the assistant on checked JSON widget recipes. Drafts preview at their real Home size using a local copy of sample data (or read-only saved data once on Home), and nothing reaches Home until the user presses "Add to dashboard" or "Update on dashboard" for the exact draft on screen. Each widget on Home renders inside an error boundary, keeps its own entries and debounced kept state, stays stored when hidden, and can be deleted for good only after confirmation.
 
 Recipe values can use local weekdays and measure days since a saved date, and a week part groups editable entries from Monday to Sunday.
+
+Sliders save kept state after interaction, and boards move cards through the existing entry edit operation while displaying saved values. Clocks pause while hidden, and interactive effects follow the app's motion setting.
 
 Data with `keep_samples` saves its samples in order when it first reaches Home, in the same transaction as the recipe. This is for agreed content such as plans. Saved samples need real dates, and data that has already been on Home stays empty if the user clears it. A body part uses the drawing renderer to show front and back and colour muscles from matching entries, with optional muscle selection.
 

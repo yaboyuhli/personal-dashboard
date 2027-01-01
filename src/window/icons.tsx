@@ -54,6 +54,10 @@ const paths: Record<IconName, ReactNode> = {
     <path d="M18 6l-12 12" />
     <path d="M6 6l12 12" />
   </>,
+  'dock-side': <path d="M4 5h16v14H4z M15 5v14" />,
+  'dock-bottom': <path d="M4 5h16v14H4z M4 14h16" />,
+  maximize: <path d="M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5" />,
+  minimize: <path d="M4 9h5V4 M15 4v5h5 M20 15h-5v5 M9 20v-5H4" />,
   barbell: <>
     <path d="M2 12h1" />
     <path d="M6 8h-2a1 1 0 0 0 -1 1v6a1 1 0 0 0 1 1h2" />

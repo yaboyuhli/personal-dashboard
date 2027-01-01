@@ -152,16 +152,18 @@ test('shares add up to the whole, whatever is stored', () => {
   assert.deepEqual(grouped.at(-1), { key: 'rest', label: 'Rest', value: 5, share: 5 / 12 });
 
   // Close numbers stay apart, an own "Blank" is not the missing one, and huge numbers keep their shares.
-  const numbers = makeContext(example, [entry(1.001, 'Blank', 1), entry(1.002, null, 2)], undefined, now);
+  const named = structuredClone(example);
+  Object.assign(named.data[0].fields.find(({ id }) => id === 'day'), { type: 'text' });
+  const numbers = makeContext(named, [entry(1.001, 'Blank', 1), entry(1.002, null, 2)], undefined, now);
   assert.equal(sharesOf(numbers, { of: 'drinks', by: 'glasses' }, names).shares.length, 2);
   assert.equal(sharesOf(numbers, { of: 'drinks', by: 'day' }, names).shares.length, 2);
-  const huge = makeContext(example, [entry(1e308, 'a', 1), entry(1e308, 'b', 2)], undefined, now);
+  const huge = makeContext(named, [entry(1e308, 'a', 1), entry(1e308, 'b', 2)], undefined, now);
   assert.deepEqual(sharesOf(huge, whole, names).shares.map(({ share }) => share), [0.5, 0.5]);
 });
 
 test('day squares cover whole weeks up to today, also over a year and clock change', () => {
   const entry = (glasses, day, index) => ({ id: String(index), collection: 'drinks', values: { glasses, day }, created_at: '2026-01-01T12:00:00.000Z' });
-  const entries = [[8, '2025-12-31'], [1, '2026-01-02'], [2, '2026-01-02'], [5, '2025-12-21'], [-3, '2026-01-01'], [4, null]].map(([g, d], i) => entry(g, d, i));
+  const entries = [[8, '2025-12-31'], [1, '2026-01-02'], [2, '2026-01-02'], [5, '2025-12-21'], [-3, '2026-01-01'], [4, null], [100, '2026-01-03'], [9, 'Dec 30, 2025']].map(([g, d], i) => entry(g, d, i));
   const friday = new Date(2026, 0, 2, 23, 59);
   const days = daysOf(makeContext(example, entries, undefined, friday), { of: 'drinks', day: 'day', field: 'glasses', weeks: 2 });
   assert.equal(days.length, 14);

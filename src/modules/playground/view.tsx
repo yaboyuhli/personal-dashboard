@@ -812,7 +812,9 @@ function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; co
 function Days({ part, context }: { part: Extract<Part, { part: 'days' }>; context: Context }) {
   const days = daysOf(context, part);
   const long = part.weeks > 6; // many weeks run from left to right, a few are read like a calendar
-  const color = colorOf(context, part.color ?? 'accent');
+  const faint = ['card', 'subtle', 'none'].includes(part.color ?? 'none'); // would hide how full a day was
+  const color = colorOf(context, faint ? 'accent' : part.color!);
+  const amount = (value: number) => textOf(context, [value]) + (part.unit ? ' ' + part.unit : '');
   const past = days.filter(({ future }) => !future);
   const summary = viewText.daysSummary(part.name, past.filter(({ value }) => value).length, past.length);
   return (
@@ -826,11 +828,14 @@ function Days({ part, context }: { part: Extract<Part, { part: 'days' }>; contex
           return !future && (
             <rect key={day} className="rv-day" x={long ? week : weekday} y={long ? weekday : week} width="10" height="10" rx="2.5"
               style={{ fill: level ? `color-mix(in srgb, ${color} ${10 + level * 22.5}%, var(--surface-card))` : undefined }}>
-              <title>{`${day}: ${textOf(context, [value])}${part.unit ? ' ' + part.unit : ''}`}</title>
+              <title>{`${day}: ${amount(value)}`}</title>
             </rect>
           );
         })}
       </svg>
+      <ul className="rv-only-read">
+        {past.filter(({ value }) => value).map(({ day, value }) => <li key={day}>{`${day}: ${amount(value)}`}</li>)}
+      </ul>
     </div>
   );
 }

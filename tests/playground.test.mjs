@@ -61,15 +61,24 @@ test('a recipe with mistakes is refused in words and never stored', t => {
   assert.deepEqual(run('list'), []);
 });
 
-test('a shape that can be pressed must be visible', () => {
-  const draw = look => checkRecipe({ ...example, view: { part: 'drawing', name: 'Board', width: 100, height: 100, shapes: [
+test('a new draft with a hardly visible button is refused, a stored widget never is', t => {
+  const { run, connection } = setup(t);
+  const draw = (look, title = 'Board') => ({ ...example, title, view: { part: 'drawing', name: 'Board', width: 100, height: 100, shapes: [
     { shape: 'circle', x: 50, y: 50, r: 10, name: 'Dot', press: [{ do: 'set', state: example.state[0].id, to: null }], ...look },
   ] } });
-  const faint = result => !result.ok && result.problems.some(problem => problem.includes('hardly visible'));
-  assert.ok(faint(draw({ fill: 'subtle' })));
-  assert.ok(faint(draw({ fill: { rules: [{ if: 1, is: 'equal', than: 2, color: 'accent' }], otherwise: 'card' } })));
-  assert.ok(!faint(draw({ fill: 'shade' })));
-  assert.ok(!faint(draw({ fill: 'card', stroke: 'text' })));
+  const faint = { fill: 'subtle' };
+  for (const look of [faint, { fill: { rules: [{ if: 1, is: 'equal', than: 2, color: 'accent' }], otherwise: 'card' } }]) {
+    const answer = run('draft', { id: null, recipe: draw(look) });
+    assert.equal(answer.saved, false);
+    assert.match(answer.problems[0], /hardly visible/);
+  }
+  const stored = run('draft', { id: null, recipe: draw({ fill: 'shade' }) });
+  assert.equal(run('draft', { id: null, recipe: draw({ fill: 'card', stroke: 'text' }) }).saved, true);
+
+  // A widget from before this rule stays readable and can still be changed.
+  connection.prepare('UPDATE playground_widgets SET draft = ? WHERE id = ?').run(JSON.stringify(draw(faint)), stored.id);
+  assert.ok(run('list').some(({ title }) => title === 'Board'));
+  assert.equal(run('draft', { id: stored.id, recipe: draw(faint, 'New title') }).saved, true);
 });
 
 test('a draft reaches Home only as the user saw it, and can be undone', t => {

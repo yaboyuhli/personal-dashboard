@@ -189,7 +189,8 @@ type FlameField = {
   ctx: CanvasRenderingContext2D;
   image: ImageData;
   lut: Uint8ClampedArray;
-  light?: Float32Array; // kept between pictures
+  light?: Float32Array; // kept between pictures, like the colours
+  colors?: [number, number, number][];
   perm: Uint8Array;
   vals: Float32Array;
   cols: number;
@@ -363,7 +364,7 @@ function renderAuroraField(field: FlameField) {
   const data = image.data;
   if (field.light?.length !== data.length) field.light = new Float32Array(data.length);
   const light = field.light.fill(0);
-  const colors = Array.from({ length: 64 }, (_, step) => sampleRgb(layer.colors, step / 63));
+  const colors = field.colors ??= Array.from({ length: 64 }, (_, step) => sampleRgb(layer.colors, step / 63));
   const time = field.time * layer.speed / 100;
   const sway = 0.4 + layer.sway / 100;
   const reach = rows * layer.size[1] / 100;

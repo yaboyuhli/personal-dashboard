@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from '../../shared/database.ts';
 import type { Handlers } from '../../shared/modules.ts';
 import type operations from './contracts.ts';
-import { checkRecipe, entryLimit, entryProblem, missingField, recipeFormat, recipeSchema, valuesProblem, type Recipe, type Scalar } from './recipe.ts';
+import { checkRecipe, lookProblems, entryLimit, entryProblem, missingField, recipeFormat, recipeSchema, valuesProblem, type Recipe, type Scalar } from './recipe.ts';
 import { example, guide } from './guide.ts';
 
 const widgetLimit = 100;
@@ -110,6 +110,10 @@ export default {
     const draft = JSON.stringify(checked.recipe);
     const now = new Date().toISOString();
     return database.transaction(() => {
+      const old = id === null ? undefined : readRecipe(readWidget(database, id).draft);
+      const accepted = old ? lookProblems(old) : []; // only what this draft makes worse
+      const looks = lookProblems(checked.recipe).filter(problem => !accepted.includes(problem));
+      if (looks.length) return { saved: false as const, problems: looks };
       if (id === null) {
         const count = Number(database.prepare('SELECT count(id) AS count FROM playground_widgets').get()!.count);
         if (count >= widgetLimit) return { saved: false as const, problems: [`There can be at most ${widgetLimit} widgets`] };

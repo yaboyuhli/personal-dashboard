@@ -1,5 +1,5 @@
 // Shapes: react-body-highlighter by GV79, MIT licence, see public/licenses/react-body-highlighter.txt.
-// Front and back next to each other in a drawing of 220 by 215.
+// Front and back next to each other in a drawing of 220 by 235.
 export const body = [
   { side: 'front', muscle: 'Chest', d: 'M56.8 53.6 L56 67.1 L63 70 L72.8 67.5 L75.6 59.3 L67 53.6 Z M34.8 58.5 L36.4 67.5 L45.8 70 L53.2 67.1 L52.8 54 L42.6 54 Z' },
   { side: 'front', muscle: 'Obliques', d: 'M73.6 75.3 L72.3 69.1 L63.8 71.6 L65 76.1 L65.4 95.3 L70.7 90.8 L71.5 81.8 Z M38.9 90.4 L38.1 83.8 L36 75.3 L37.2 69.1 L45.8 71.2 L44.2 75.3 L44.2 95.7 Z' },
@@ -29,3 +29,21 @@ export const body = [
   { side: 'back', muscle: 'Calves', d: 'M143.5 207.7 L145.2 207.7 L148.6 213.7 L145.6 232 L143.5 225.6 L141.8 210.3 Z' },
   { side: 'back', muscle: 'Calves', d: 'M184.8 207.7 L186.9 207.7 L188.6 210.3 L186.9 225.2 L185.2 231.6 L182.2 214.1 Z' },
 ] as const;
+const passiveParts = new Set(['Head', 'Neck', 'Knees']);
+export const muscleNames: string[] = [...new Set(body.map(({ muscle }) => muscle))].filter(name => !passiveParts.has(name));
+
+const muscleGroups = {
+  Back: ['Traps', 'Upper back', 'Lower back'],
+  Arms: ['Biceps', 'Triceps', 'Forearms'],
+  Legs: ['Quads', 'Hamstrings', 'Calves', 'Inner thighs', 'Glutes'],
+  Core: ['Abs', 'Obliques'],
+};
+export const muscleChoices = [...muscleNames, ...Object.keys(muscleGroups)];
+const musclesByName = new Map<string, readonly string[]>([
+  ...muscleNames.map(name => [name.toLowerCase(), [name]] as const),
+  ...Object.entries(muscleGroups).map(([name, muscles]) => [name.toLowerCase(), muscles] as const),
+]);
+
+export function musclesNamed(value: unknown): readonly string[] {
+  return typeof value === 'string' ? musclesByName.get(value.toLowerCase()) ?? [] : [];
+}

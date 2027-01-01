@@ -1,10 +1,7 @@
-import { body } from './body.ts';
+import { body, muscleChoices, muscleNames } from './body.ts';
 import { weekdays } from './recipe.ts';
 import type { Color, Condition, Recipe, Shape, Value } from './recipe.ts';
 import { localDay } from './values.ts';
-
-const passiveParts = new Set(['Head', 'Neck', 'Knees']);
-const muscleChoices = [...new Set(body.map(part => part.muscle).filter(name => !passiveParts.has(name)))];
 
 function muscleFill(muscle: string): Color {
   return {
@@ -36,7 +33,7 @@ const workoutMuscles: Recipe = {
     id: 'sets',
     name: 'Workout sets',
     fields: [
-      { id: 'muscle', name: 'Muscle', type: 'choice', choices: muscleChoices, required: true },
+      { id: 'muscle', name: 'Muscle', type: 'choice', choices: muscleNames, required: true },
       { id: 'exercise', name: 'Exercise', type: 'text', required: true },
       { id: 'sets', name: 'Sets', type: 'number', unit: 'sets', required: true },
       { id: 'weight', name: 'Weight', type: 'number', unit: 'kg' },
@@ -61,7 +58,7 @@ const workoutMuscles: Recipe = {
         shapes: [
           { shape: 'words', x: 55, y: 8, text: 'Front', size: 9, anchor: 'middle', fill: 'muted' },
           { shape: 'words', x: 165, y: 8, text: 'Back', size: 9, anchor: 'middle', fill: 'muted' },
-          ...body.map<Shape>(part => passiveParts.has(part.muscle)
+          ...body.map<Shape>(part => !muscleNames.includes(part.muscle)
             ? { shape: 'path', d: part.d, fill: 'shade', stroke: 'card', width: 0.6 }
             : {
                 shape: 'path',
@@ -449,21 +446,20 @@ const trainingWeek: Recipe = {
   version: 1,
   title: 'Training week',
   icon: 'barbell',
-  size: { w: 5, h: 24 },
+  size: { w: 5, h: 25 },
   data: [
     { id: 'plan', name: 'Training plan', fields: [
       { id: 'weekday', name: 'Weekday', type: 'choice', choices: [...weekdays], required: true },
       { id: 'focus', name: 'Focus', type: 'text', required: true },
       { id: 'muscle', name: 'Muscle', type: 'choice', choices: muscleChoices },
-    ], samples: trainingPlan },
+    ], samples: trainingPlan, keep_samples: true },
     { id: 'training', name: 'Completed training', fields: [
-      { id: 'muscle', name: 'Muscle', type: 'choice', choices: muscleChoices, required: true },
+      { id: 'muscle', name: 'Muscle', type: 'choice', choices: muscleNames, required: true },
       { id: 'day', name: 'Day', type: 'date', required: true },
     ] },
   ],
   state: [
     { id: 'muscle', name: 'Selected muscle', type: 'text', start: '' },
-    { id: 'loaded', name: 'Starter plan loaded', type: 'yesno', start: false, keep: true },
     { id: 'editing', name: 'Editing plan', type: 'yesno', start: false },
   ],
   view: { part: 'column', gap: 'small', parts: [
@@ -471,19 +467,8 @@ const trainingWeek: Recipe = {
     { part: 'text', text: ['Tomorrow: ', { calculate: 'latest', of: 'plan', field: 'focus', where: [
       { field: 'weekday', is: 'equal', value: { today: 'weekday', plus: 1 } },
     ] }] },
-    { part: 'drawing', name: 'Select a muscle', width: 220, height: 235, shapes: body.map<Shape>(({ muscle, d }) => ({
-      shape: 'path', d, stroke: 'card', width: 0.6,
-      ...(passiveParts.has(muscle) ? { fill: 'shade' } : {
-        name: muscle,
-        width: 1.2,
-        stroke: { rules: [{ if: { state: 'muscle' }, is: 'equal', than: muscle, color: 'text' }], otherwise: 'card' },
-        press: [{ do: 'set', state: 'muscle', to: muscle }],
-        fill: { rules: [{
-          if: { count: 'plan', where: [trainingToday, { field: 'muscle', is: 'equal', value: muscle }] },
-          is: 'more', than: 0, color: 'danger',
-        }], otherwise: 'shade' },
-      }),
-    })) },
+    { part: 'body', name: 'Select a muscle', pick: 'muscle',
+      marks: [{ of: 'plan', muscle: 'muscle', where: [trainingToday], color: 'danger' }] },
     { part: 'column', show_if: { state: 'muscle', is: 'equal', than: '' }, parts: [
       { part: 'text', text: 'Pick a muscle', style: 'small' },
     ] },
@@ -498,12 +483,6 @@ const trainingWeek: Recipe = {
       ] },
     ] },
     { part: 'week', name: 'Training plan', of: 'plan', weekday: 'weekday', title: 'focus', details: ['muscle'], can_remove: true },
-    { part: 'column', show_if: { state: 'loaded', is: 'equal', than: false }, parts: [
-      { part: 'button', name: 'Load starter plan', press: [
-        ...trainingPlan.map(values => ({ do: 'add_entry' as const, to: 'plan', values })),
-        { do: 'set', state: 'loaded', to: true },
-      ] },
-    ] },
     { part: 'button', name: 'Edit plan', press: [{ do: 'toggle', state: 'editing' }] },
     { part: 'column', show_if: { state: 'editing', is: 'equal', than: true }, parts: [
       { part: 'form', to: 'plan', fields: ['weekday', 'focus', 'muscle'], button: 'Add to plan' },

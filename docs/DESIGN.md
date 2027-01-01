@@ -109,6 +109,8 @@ The Playground lets users start from built-in examples or work with the assistan
 
 Recipe values can use local weekdays and measure days since a saved date, and a week part groups editable entries from Monday to Sunday.
 
+Data with `keep_samples` saves its samples in order when it first reaches Home, in the same transaction as the recipe. This is for agreed content such as plans. Saved samples need real dates, and data that has already been on Home stays empty if the user clears it. A body part uses the drawing renderer to show front and back and colour muscles from matching entries, with optional muscle selection.
+
 ## 7. Home
 - Home uses a 12-column grid with 2rem rows. In Customize, pointer and keyboard controls move or resize widgets in cells, pushing collisions down and preserving gaps. Under 56rem, widgets stack in row and column order at natural height, with move and resize disabled.
 - Core checks the version 2 layout on read and save, and converts older ordered lists on read. Unavailable widgets stay in the layout without blocking placement, and new or displaced returning widgets use the first free place. Save keeps the layout per profile, and the latest save can be undone until Home is left.

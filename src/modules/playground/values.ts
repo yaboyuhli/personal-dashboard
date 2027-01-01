@@ -1,4 +1,5 @@
 import { matchesType, weekdays, type Action, type Collection, type Color, type Condition, type Field, type Part, type PlainColor, type Recipe, type Scalar, type Text, type Value } from './recipe.ts';
+import { musclesNamed } from './body.ts';
 
 export type Entries = readonly {
   id: string;
@@ -194,6 +195,18 @@ export function select(context: Context, collectionId: string, where?: readonly 
 
   cache.selected.set(key, result);
   return result;
+}
+
+export function bodyMarks(context: Context, marks: Extract<Part, { part: 'body' }>['marks']) {
+  const colors = new Map<string, PlainColor>();
+  for (const mark of marks) {
+    for (const entry of select(context, mark.of, mark.where)) {
+      for (const name of musclesNamed(entry.values[mark.muscle])) {
+        if (!colors.has(name)) colors.set(name, mark.color);
+      }
+    }
+  }
+  return colors;
 }
 
 export function valueOf(context: Context, value: Value): Scalar {

@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks';
 import { example } from '../src/modules/playground/guide.ts';
 import { checkRecipe } from '../src/modules/playground/recipe.ts';
 import {
+  bodyMarks,
   colorOf,
   compare,
   localDay,
@@ -18,6 +19,41 @@ import {
 function makeContext(recipe, entries, state, now) {
   return { recipe, entries, state: state ?? startState(recipe), now };
 }
+
+test('body marks use groups and case, ignore unknown names and keep the first matching colour', () => {
+  const recipe = structuredClone(example);
+  recipe.data[0].fields.push({ id: 'muscle', name: 'Muscle', type: 'text' });
+  const rows = ['UPPER BACK', 'back', 'arms', 'Legs', 'Core', 'Rest', 'Neck', 'Chest'].map((muscle, index) => ({
+    id: String(index), collection: 'drinks', values: { muscle, glasses: index, day: '2026-12-31' }, created_at: '',
+  }));
+  const context = makeContext(recipe, rows, undefined, new Date());
+  const colors = bodyMarks(context, [
+    { of: 'drinks', muscle: 'muscle', color: 'accent', where: [{ field: 'glasses', is: 'equal', value: 0 }] },
+    { of: 'drinks', muscle: 'muscle', color: 'danger', where: [{ field: 'glasses', is: 'less', value: 7 }] },
+  ]);
+  assert.deepEqual(Object.fromEntries(colors), {
+    'Upper back': 'accent', Traps: 'danger', 'Lower back': 'danger',
+    Biceps: 'danger', Triceps: 'danger', Forearms: 'danger',
+    Quads: 'danger', Hamstrings: 'danger', Calves: 'danger', 'Inner thighs': 'danger', Glutes: 'danger',
+    Abs: 'danger', Obliques: 'danger',
+  });
+});
+
+test('body parts check the muscle field, filter and pick state', () => {
+  const recipe = structuredClone(example);
+  const mark = { of: 'drinks', muscle: 'glasses', color: 'accent' };
+  recipe.view = { part: 'body', name: 'Muscles', marks: [mark], pick: 'goal' };
+  assert.match(checkRecipe(recipe).problems.join(' '), /goal.*must be a text.*glasses.*text or choice/);
+  delete recipe.view.pick;
+  recipe.data[0].fields.push({ id: 'muscle', name: 'Muscle', type: 'choice', choices: ['Rest'] });
+  mark.muscle = 'muscle';
+  assert.match(checkRecipe(recipe).problems.join(' '), /muscle.*needs at least one.*Chest.*Back.*Arms.*Legs.*Core/);
+  recipe.data[0].fields.at(-1).choices.push('aRmS');
+  mark.where = [{ field: 'missing', is: 'today' }];
+  assert.match(checkRecipe(recipe).problems.join(' '), /missing/);
+  delete mark.where;
+  assert.equal(checkRecipe(recipe).ok, true);
+});
 
 test('days and weeks around midnight, Sunday and a year change', () => {
   // Sunday 2026-01-04 23:59:30 local time: Monday-first week is 2025-12-29 .. 2026-01-04

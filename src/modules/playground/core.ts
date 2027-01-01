@@ -92,6 +92,21 @@ function entryText(values: Record<string, Scalar>) {
   return text;
 }
 
+function insertEntries(database: Database, id: string, entries: { collection: string; values: Record<string, Scalar> }[]) {
+  if (!entries.length) return;
+  const texts = entries.map(({ values }) => entryText(values));
+  const saved = database.prepare('SELECT count(id) AS count, sum(length(entry)) AS size FROM playground_entries WHERE widget_id = ?').get(id)!;
+  if (Number(saved.count) + entries.length > entryLimit ||
+      texts.reduce((size, text) => size + [...text].length, Number(saved.size)) > savedSizeLimit) {
+    throw new Error('This widget is full');
+  }
+  const insert = database.prepare('INSERT INTO playground_entries (id, widget_id, collection, entry, created_at) VALUES (?, ?, ?, ?, ?)');
+  const now = Date.now();
+  entries.forEach(({ collection }, index) => {
+    insert.run(randomUUID(), id, collection, texts[index], new Date(now + index).toISOString());
+  });
+}
+
 export default {
   'playground.format': () => ({ guide, format: recipeFormat() as Record<string, unknown>, example }),
   'playground.list': (_, { database }) => database
@@ -151,6 +166,14 @@ export default {
     if (!draft || JSON.stringify(draft) !== JSON.stringify(recipe)) throw new Error('The draft has changed');
     const next = fieldTypes(widget.types, draft); // an undone draft may be older than the one on Home
     if ('problem' in next) throw new Error(next.problem);
+    const knownFields = Object.keys(widget.types);
+    const hasEntries = database.prepare('SELECT 1 FROM playground_entries WHERE widget_id = ? AND collection = ? LIMIT 1');
+    const samples = draft.data.flatMap(({ id: collection, keep_samples, samples }) => {
+      // Field types remember data even after it is removed from Home and its entries are emptied.
+      if (!keep_samples || knownFields.some(key => key.startsWith(`${collection}.`)) || hasEntries.get(id, collection)) return [];
+      return (samples ?? []).map(values => ({ collection, values }));
+    });
+    insertEntries(database, id, samples);
     const text = JSON.stringify(draft);
     database.prepare('UPDATE playground_widgets SET draft = ?, recipe = ?, field_types = ? WHERE id = ?')
       .run(text, text, JSON.stringify(next.types), id);
@@ -181,10 +204,7 @@ export default {
     const problem = entryProblem(target, values);
     if (problem) throw new Error(problem);
     savedDates(target, values);
-    const saved = database.prepare('SELECT count(id) AS count, sum(length(entry)) AS size FROM playground_entries WHERE widget_id = ?').get(id)!;
-    if (Number(saved.count) >= entryLimit || Number(saved.size) >= savedSizeLimit) throw new Error('This widget is full');
-    database.prepare('INSERT INTO playground_entries (id, widget_id, collection, entry, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(randomUUID(), id, collection, entryText(values), new Date().toISOString());
+    insertEntries(database, id, [{ collection, values }]);
     return null;
   }),
   'playground.edit_entry': ({ id, entry, values }, { database }) => database.transaction(() => {

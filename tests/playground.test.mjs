@@ -125,6 +125,51 @@ test('saved values survive a removed field and go only when deleted for good', t
   }
 });
 
+test('only new Home data gets kept samples, in sample order', t => {
+  const { run } = setup(t);
+  const plan = change(recipe => {
+    recipe.data[0].keep_samples = true;
+    recipe.data[0].samples = [3, 1, 2].map(glasses => ({ ...drink, glasses }));
+  });
+  const id = draftOf(run, plan);
+  const add = (recipe = plan) => run('add_to_home', { id, recipe });
+  const entries = () => run('entries', { id });
+  assert.deepEqual(entries(), []);
+  add();
+  const first = entries();
+  assert.deepEqual(first.map(entry => entry.values.glasses), [3, 1, 2]);
+  add();
+  assert.deepEqual(entries(), first);
+
+  const withoutData = { ...plan, data: [], view: { part: 'text', text: '' } };
+  draftOf(run, withoutData, id);
+  add(withoutData);
+  assert.equal(run('undo', { id }), true);
+  add();
+  assert.deepEqual(entries(), first);
+  for (const entry of first) run('remove_entry', { id, entry: entry.id });
+  add();
+  assert.deepEqual(entries(), []);
+  draftOf(run, withoutData, id);
+  add(withoutData);
+  assert.equal(run('undo', { id }), true);
+  add();
+  assert.deepEqual(entries(), []);
+
+  const existing = draftOf(run, example);
+  run('add_to_home', { id: existing, recipe: example });
+  draftOf(run, plan, existing);
+  run('add_to_home', { id: existing, recipe: plan });
+  assert.deepEqual(run('entries', { id: existing }), []);
+});
+
+test('kept samples need content and real dates', () => {
+  const kept = change(recipe => { recipe.data[0].keep_samples = true; });
+  assert.match(checkRecipe(kept).problems.join(' '), /real date.*today.*keep_samples/);
+  kept.data[0].samples = [];
+  assert.match(checkRecipe(kept).problems.join(' '), /needs samples.*keep_samples/);
+});
+
 test('an undone draft cannot give saved values another type', t => {
   const { run } = setup(t);
   const typed = type => change(recipe => { recipe.data[0].fields.push({ id: 'note', name: 'Note', type }); });

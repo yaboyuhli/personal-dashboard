@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { iconNames } from '../../shared/icons.ts';
+import { muscleChoices, musclesNamed } from './body.ts';
 
 // A widget is data, never code: everything it can show or do is named here and checked.
 export const recipeSizeLimit = 64 * 1024;
@@ -139,6 +140,11 @@ const leaf = [
     part: z.literal('drawing'), name: label, width: z.number().min(1).max(2_000), height: z.number().min(1).max(2_000),
     shapes: z.array(shape).min(1).max(150),
   }),
+  z.strictObject({
+    part: z.literal('body'), name: label,
+    marks: z.array(z.strictObject({ of: id, muscle: id, where, color: plainColor })).min(1).max(4),
+    pick: id.optional(),
+  }),
 ] as const;
 type Leaf = z.infer<typeof leaf[number]>;
 export type Part = Leaf | {
@@ -152,7 +158,9 @@ const part: z.ZodType<Part> = z.lazy(() => z.discriminatedUnion('part', [
 ]));
 
 const fields = z.array(field).min(1).max(12);
-const collection = z.strictObject({ id, name: label, fields, samples: z.array(z.record(id, scalar)).max(20).optional() });
+const collection = z.strictObject({
+  id, name: label, fields, samples: z.array(z.record(id, scalar)).max(20).optional(), keep_samples: z.boolean().optional(),
+});
 export type Collection = z.infer<typeof collection>;
 const state = z.strictObject({ id, name: label, type: z.enum(['text', 'number', 'yesno']), start: scalar, keep: z.boolean().optional() });
 export type State = z.infer<typeof state>;
@@ -211,9 +219,13 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
   if (states.size < recipe.state.length) found.push('Two states have the same id');
   for (const item of recipe.data) {
     if (new Set(item.fields.map(({ id }) => id)).size < item.fields.length) found.push(`Two fields of "${item.id}" have the same id`);
+    if (item.keep_samples && !item.samples?.length) found.push(`"${item.id}" needs samples to use keep_samples`);
     for (const sample of item.samples ?? []) {
       const problem = entryProblem(item, sample);
       if (problem) found.push(`Sample: ${problem}`);
+      if (item.keep_samples && item.fields.some(({ id, type }) => type === 'date' && sample[id] === 'today')) {
+        found.push(`Samples in "${item.id}" need a real date instead of "today" with keep_samples`);
+      }
     }
   }
   for (const item of recipe.state) {
@@ -356,6 +368,19 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
         checkWhere(item.of, item.where);
         break;
       case 'timer': checkActions(item.done); break;
+      case 'body':
+        if (item.pick) needState(item.pick, 'text');
+        for (const mark of item.marks) {
+          const muscle = needField(mark.of, mark.muscle);
+          if (muscle && muscle.type !== 'text' && muscle.type !== 'choice') {
+            found.push(`"${mark.muscle}" in "${mark.of}" must be a text or choice field for a body part`);
+          }
+          if (muscle?.type === 'choice' && !muscle.choices?.some(choice => musclesNamed(choice).length)) {
+            found.push(`"${mark.muscle}" in "${mark.of}" needs at least one of these choices: ${muscleChoices.join(', ')}`);
+          }
+          checkWhere(mark.of, mark.where);
+        }
+        break;
       case 'drawing':
         for (const entry of item.shapes) {
           checkColor(entry.fill);

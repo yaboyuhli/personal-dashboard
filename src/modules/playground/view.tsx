@@ -1,9 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
 import { Icon } from '../../window/icons.tsx';
 import { motionOff } from '../../window/useGlide.ts';
+import { body, muscleNames } from './body.ts';
 import type { Action, Collection, Field, Part, PlainColor, Recipe, Scalar, Shape } from './recipe.ts';
 import { weekdays } from './recipe.ts';
-import { colorOf, compare, localDay, runActions, select, daysLeft, daysOf, fieldText, groupsOf, sharesOf, sorted, textOf, valueOf, type Context, type Entries } from './values.ts';
+import { bodyMarks, colorOf, compare, localDay, runActions, select, daysLeft, daysOf, fieldText, groupsOf, sharesOf, sorted, textOf, valueOf, type Context, type Entries } from './values.ts';
 import { viewText } from './view-text.ts';
 import './view.css';
 
@@ -294,6 +295,29 @@ function PartView(props: PartProps) {
 
     case 'drawing':
       return <DrawingPart part={part} context={context} locked={locked} onRun={onRun} />;
+    case 'body': {
+      const colors = bodyMarks(context, part.marks);
+      const pick = part.pick;
+      const drawing: Extract<Part, { part: 'drawing' }> = {
+        part: 'drawing', width: 220, height: 235,
+        name: pick ? part.name : viewText.bodySummary(part.name, [...colors.keys()]),
+        shapes: body.map(({ muscle, d }) => {
+          const canPick = pick !== undefined && muscleNames.includes(muscle);
+          const pressed = canPick && context.state[pick] === muscle;
+          return {
+            shape: 'path', d, fill: colors.get(muscle) ?? 'shade',
+            stroke: pressed ? 'text' : 'card', width: pressed ? 1.5 : 0.8,
+            ...(canPick ? { name: muscle, press: [{ do: 'set', state: pick, to: muscle }] } : {}),
+          };
+        }),
+      };
+      const onPick: ActionsRunner = actions => {
+        const [action] = actions;
+        return onRun(action?.do === 'set' && context.state[action.state] === action.to
+          ? [{ ...action, to: '' }] : actions);
+      };
+      return <DrawingPart part={drawing} context={context} locked={locked} onRun={onPick} image={!pick} />;
+    }
   }
 }
 
@@ -1070,11 +1094,13 @@ function DrawingPart({
   context,
   locked,
   onRun,
+  image,
 }: {
   part: Extract<Part, { part: 'drawing' }>;
   context: Context;
   locked: boolean;
   onRun: ActionsRunner;
+  image?: boolean;
 }) {
   const noMotion = typeof document !== 'undefined' && motionOff();
 
@@ -1084,7 +1110,7 @@ function DrawingPart({
       style={{ '--rv-ratio': part.height / part.width, '--rv-width': `${part.width}px` } as CSSProperties}
       data-press={part.shapes.some(({ press }) => press) || undefined}
       viewBox={`0 0 ${part.width} ${part.height}`}
-      role="group"
+      role={image ? 'img' : 'group'}
       aria-label={part.name}
     >
       {part.shapes.map((shape, index) => {

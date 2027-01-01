@@ -53,6 +53,7 @@ export function gateway({ operations, permissions, profile, onChange, approvalMs
 }) {
   const entries = new Map<string, Executable>();
   for (const operation of operations) {
+    if (operation.windowOnly) continue;
     const name = operation.name.replaceAll('.', '_');
     if (!/^[A-Za-z0-9_-]{1,48}$/.test(name) || entries.has(name)) {
       throw new Error('Invalid or duplicate tool name');

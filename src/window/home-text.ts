@@ -27,4 +27,6 @@ export default {
   loadError: 'Could not load the Home layout.',
   saveError: 'Could not save the Home layout.',
   limitError: 'The Home layout can store up to 200 widgets.',
+  widgetsLoadError: 'Some widgets could not be loaded, so Customize is unavailable.',
+  retry: 'Try again',
 } as const;

@@ -9,7 +9,8 @@ export const homeRowRem = 2;
 type Cells = { x: number; y: number; w: number; h: number };
 export type HomeLayoutEntry = Cells & { id: string; hidden: boolean };
 export type HomeLayout = { version: 2; widgets: HomeLayoutEntry[] };
-type OfferedWidget = { id: string; size: WidgetSize };
+export type WidgetFootprint = WidgetSize | { w: number; h: number };
+type OfferedWidget = { id: string; size: WidgetFootprint };
 
 export const defaultHomeLayout: HomeLayout = { version: 2, widgets: [] };
 const widths = { small: 4, medium: 6, large: 12 };
@@ -90,12 +91,20 @@ export function readHomeLayout(input: unknown): HomeLayout | undefined {
   }) };
 }
 
+function footprint(size: WidgetFootprint): Pick<Cells, 'w' | 'h'> {
+  if (typeof size === 'string') return { w: widths[size], h: heights[size] };
+  return {
+    w: Math.max(1, Math.min(homeColumns, Math.trunc(size.w) || 1)),
+    h: Math.max(1, Math.trunc(size.h) || 1),
+  };
+}
+
 export function mergeHomeLayout(saved: HomeLayout, widgets: readonly OfferedWidget[]): HomeLayout {
   const known = new Set(saved.widgets.map(({ id }) => id));
   const offered = new Set(widgets.map(({ id }) => id));
   const placed = saved.widgets.filter(widget => offered.has(widget.id) && !widget.hidden);
   const added = widgets.filter(({ id }) => !known.has(id)).map(({ id, size }) => {
-    const widget = { id, hidden: false, ...firstFree({ w: widths[size], h: heights[size] }, placed) };
+    const widget = { id, hidden: false, ...firstFree(footprint(size), placed) };
     placed.push(widget);
     return widget;
   });

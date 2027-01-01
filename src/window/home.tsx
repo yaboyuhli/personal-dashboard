@@ -8,13 +8,13 @@ import { useGlide } from './useGlide.ts';
 import { useUnsaved } from './unsaved.ts';
 import './home.css';
 
-import type { WidgetSize } from './widget.ts';
-export type { WidgetSize } from './widget.ts';
+import type { WidgetFootprint } from './widget.ts';
+export type { WidgetFootprint, WidgetSize } from './widget.ts';
 
 export interface HomeWidget {
   id: string;
   title: string;
-  size: WidgetSize;
+  size: WidgetFootprint;
   content: ReactNode;
 }
 
@@ -23,6 +23,10 @@ export interface HomeProps {
   name: string;
   now: Date;
   widgets: readonly HomeWidget[];
+  widgetsReady?: boolean;
+  widgetsFailed?: boolean;
+  onRetryWidgets?: () => void;
+  readyLiveModules?: readonly string[];
   due?: ReactNode;
 }
 
@@ -93,7 +97,9 @@ function WidgetCard({ widget, actions, resize, onMove, position, wide, stagger }
   );
 }
 
-export function Home({ token, name, now, widgets, due }: HomeProps) {
+export function Home({
+  token, name, now, widgets, widgetsReady = true, widgetsFailed = false, onRetryWidgets, readyLiveModules = [], due,
+}: HomeProps) {
   const greeting = greetingForHour(now.getHours());
   const formattedDate = formatDate(now);
   const [saved, setSaved] = useState<HomeLayout>();
@@ -288,21 +294,30 @@ export function Home({ token, name, now, widgets, due }: HomeProps) {
   }
 
   async function save(next: HomeLayout, undoing = false) {
-    if (!saved || saving || drag.current) return;
-    if (next.widgets.length > homeLayoutLimit) {
+    if (!saved || !widgetsReady || saving || drag.current) return;
+    const readyModules = new Set(readyLiveModules);
+    const cleaned: HomeLayout = {
+      version: 2,
+      widgets: next.widgets.filter(entry => {
+        if (ids.has(entry.id)) return true;
+        const moduleId = entry.id.split('.')[0];
+        return !readyModules.has(moduleId);
+      }),
+    };
+    if (cleaned.widgets.length > homeLayoutLimit) {
       setError(homeText.limitError);
       return;
     }
     setSaving(true);
     setError('');
-    const result = await window.dashboard.saveHomeLayout(token, next);
+    const result = await window.dashboard.saveHomeLayout(token, cleaned);
     setSaving(false);
     if (!result.ok) {
       setError(homeText.saveError);
       return;
     }
     setUndo(undoing ? undefined : saved);
-    setSaved(next);
+    setSaved(cleaned);
     setDraft(undefined);
     focus.current = '';
   }
@@ -338,7 +353,7 @@ export function Home({ token, name, now, widgets, due }: HomeProps) {
               setDraft(mergeHomeLayout({ version: 2, widgets: draft.widgets.filter(({ id }) => !ids.has(id)) }, widgets));
             }}>{homeText.reset}</button>
           </> : <>
-            <button disabled={!saved || saving} onClick={() => {
+            <button disabled={!saved || !widgetsReady || saving} onClick={() => {
               focus.current = '';
               announce('');
               setEntering(false);
@@ -349,6 +364,12 @@ export function Home({ token, name, now, widgets, due }: HomeProps) {
         </div>
       </header>
       {!!error && <p role="alert">{error}</p>}
+      {widgetsFailed && (
+        <p role="alert" className="home-widget-controls">
+          <span>{homeText.widgetsLoadError}</span>
+          {onRetryWidgets && <button type="button" onClick={onRetryWidgets}>{homeText.retry}</button>}
+        </p>
+      )}
       <div role="status" className="home-announcement">{draft && announcement}</div>
       {draft && !wide && <p className="home-grid-note">{homeText.narrow}</p>}
       {due}

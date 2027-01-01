@@ -209,8 +209,21 @@ function LeaveDialog({ decide }: { decide: (leave: boolean) => void }) {
   );
 }
 
+const liveWidgetHooks = modules.flatMap(({ manifest, useWidgets }) =>
+  useWidgets ? [{ moduleId: manifest.id, useWidgets }] : []);
+
 function DashboardHome({ token, name, due }: { token: string; name: string; due: ReactNode }) {
   const [now, setNow] = useState(() => new Date());
+  const liveResults = liveWidgetHooks.map(({ moduleId, useWidgets }) => ({ moduleId, ...useWidgets(token) }));
+  const widgetsReady = liveResults.every(result => result.status === 'ready');
+  const widgetsFailed = liveResults.some(result => result.status === 'error');
+  const readyLiveModules = liveResults.filter(result => result.status === 'ready').map(result => result.moduleId);
+  const liveWidgets = liveResults.flatMap(result => result.widgets);
+  const retryWidgets = () => {
+    for (const result of liveResults) {
+      if (result.status === 'error') result.retry?.();
+    }
+  };
   useEffect(() => {
     let timer: number;
     function update() {
@@ -227,11 +240,17 @@ function DashboardHome({ token, name, due }: { token: string; name: string; due:
     };
   }, []);
 
-  return <Home token={token} name={name} now={now} due={due} widgets={modules.flatMap(({ manifest, widgets }) =>
-    widgets.map(({ id, titleKey, size, Widget }) => ({
-      id, title: manifest.translations.en[titleKey], size, content: <Widget token={token} />,
+  return <Home token={token} name={name} now={now} due={due} widgetsReady={widgetsReady}
+    widgetsFailed={widgetsFailed} onRetryWidgets={retryWidgets} readyLiveModules={readyLiveModules} widgets={[
+    ...modules.flatMap(({ manifest, widgets }) =>
+      widgets.map(({ id, titleKey, size, Widget }) => ({
+        id, title: manifest.translations.en[titleKey], size, content: <Widget key={id} token={token} />,
+      })),
+    ),
+    ...liveWidgets.map(({ id, title, size, Widget }) => ({
+      id, title, size, content: <Widget key={id} token={token} />,
     })),
-  )} />;
+  ]} />;
 }
 
 type ProfileControls = {
@@ -422,6 +441,25 @@ function Workspace({ token, name, controls }: {
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
   }, [welcome, controls.busy, pending, openSearch]);
+
+  useEffect(() => {
+    function onAskAssistant() {
+      setChatOpen(true);
+    }
+    function onOpenSettings() {
+      if (selected === 'settings') return;
+      guard(() => {
+        setTarget(undefined);
+        select('settings');
+      });
+    }
+    window.addEventListener('dashboard:ask-assistant', onAskAssistant);
+    window.addEventListener('dashboard:open-settings', onOpenSettings);
+    return () => {
+      window.removeEventListener('dashboard:ask-assistant', onAskAssistant);
+      window.removeEventListener('dashboard:open-settings', onOpenSettings);
+    };
+  }, [selected]);
 
   function guard(action: () => void) {
     if (pageDirty.current) setPending(() => action);

@@ -1,0 +1,984 @@
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Icon } from '../../window/icons.tsx';
+import { motionOff } from '../../window/useGlide.ts';
+import type { Action, Collection, Field, Part, Recipe, Scalar, Shape } from './recipe.ts';
+import { colorOf, compare, localDay, runActions, select, textOf, valueOf, type Context, type Entries } from './values.ts';
+import { viewText } from './view-text.ts';
+import './view.css';
+
+export type RecipeViewProps = {
+  recipe: Recipe;
+  entries: Entries;
+  state: Record<string, Scalar>;
+  now: Date;
+  busy?: boolean;
+  onState: (next: Record<string, Scalar>) => void;
+  onAdd: (collection: string, values: Record<string, Scalar>) => Promise<boolean>;
+  onEdit: (entryId: string, values: Record<string, Scalar>) => Promise<boolean>;
+  onRemove: (entryId: string) => Promise<boolean>;
+};
+
+type ActionsRunner = (actions: readonly Action[]) => Promise<void>;
+
+export function RecipeView({
+  recipe,
+  entries,
+  state,
+  now,
+  busy = false,
+  onState,
+  onAdd,
+  onEdit,
+  onRemove,
+}: RecipeViewProps) {
+  const [saving, setSaving] = useState(false);
+  const [hidden, setHidden] = useState(
+    () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+  );
+  const locked = busy || saving;
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVisibility = () => setHidden(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  const context: Context = useMemo(
+    () => ({ recipe, entries, state, now }),
+    [recipe, entries, state, now],
+  );
+
+  const run: ActionsRunner = async actions => {
+    if (locked) return;
+    const result = runActions({ ...context, now: new Date() }, actions);
+    if (result.state !== context.state) {
+      onState(result.state);
+    }
+    if (result.add.length > 0) {
+      setSaving(true);
+      try {
+        for (const item of result.add) {
+          await onAdd(item.collection, item.values);
+        }
+      } finally {
+        setSaving(false);
+      }
+    }
+  };
+
+  // Timer completions bypass the locked guard and go straight to the widget's save queue.
+  const runDone: ActionsRunner = async actions => {
+    const result = runActions({ ...context, now: new Date() }, actions);
+    if (result.state !== context.state) {
+      onState(result.state);
+    }
+    for (const item of result.add) {
+      void onAdd(item.collection, item.values);
+    }
+  };
+
+  return (
+    <div className="rv-root" data-hidden={hidden ? 'true' : undefined}>
+      <PartView
+        part={recipe.view}
+        context={context}
+        locked={locked}
+        onRun={run}
+        onDone={runDone}
+        onState={onState}
+        onAdd={onAdd}
+        onEdit={onEdit}
+        onRemove={onRemove}
+        setSaving={setSaving}
+      />
+    </div>
+  );
+}
+
+type PartProps = {
+  part: Part;
+  context: Context;
+  locked: boolean;
+  onRun: ActionsRunner;
+  onDone: ActionsRunner;
+  onState: (next: Record<string, Scalar>) => void;
+  onAdd: (collection: string, values: Record<string, Scalar>) => Promise<boolean>;
+  onEdit: (entryId: string, values: Record<string, Scalar>) => Promise<boolean>;
+  onRemove: (entryId: string) => Promise<boolean>;
+  setSaving: (saving: boolean) => void;
+};
+
+function PartView(props: PartProps) {
+  const { part, context, locked, onRun, onDone, onState, onAdd, onEdit, onRemove, setSaving } = props;
+
+  switch (part.part) {
+    case 'row':
+    case 'column': {
+      if (part.show_if) {
+        const cur = context.state[part.show_if.state] ?? null;
+        if (!compare(cur, part.show_if.is, part.show_if.than)) return null;
+      }
+      const cls = `rv-${part.part} rv-gap-${part.gap ?? 'normal'} rv-align-${part.align ?? 'start'}`;
+      return (
+        <div className={cls}>
+          {part.parts.map((child, idx) => (
+            <PartView key={idx} {...props} part={child} />
+          ))}
+        </div>
+      );
+    }
+
+    case 'text': {
+      const style = part.color ? { color: colorOf(context, part.color) } : undefined;
+      return (
+        <p className={`rv-text rv-text-${part.style ?? 'body'}`} style={style} dir="auto">
+          {textOf(context, part.text)}
+        </p>
+      );
+    }
+
+    case 'icon': {
+      const style = part.color ? { color: colorOf(context, part.color) } : undefined;
+      return (
+        <span className="rv-icon" style={style}>
+          <Icon name={part.icon} />
+        </span>
+      );
+    }
+
+    case 'number': {
+      const val = valueOf(context, part.value);
+      const formatted = val === null ? '—' : textOf(context, [val]);
+      const style = part.color ? { color: colorOf(context, part.color) } : undefined;
+      return (
+        <div className="rv-number">
+          <span className="rv-number-label" dir="auto">{part.name}</span>
+          <span className="rv-number-value" style={style}>
+            {formatted}
+            {part.unit && <span className="rv-unit" dir="auto">{part.unit}</span>}
+          </span>
+        </div>
+      );
+    }
+
+    case 'progress': {
+      const rawVal = valueOf(context, part.value);
+      const rawGoal = valueOf(context, part.goal);
+      const numVal = typeof rawVal === 'number' && Number.isFinite(rawVal) ? rawVal : 0;
+      const numGoal = typeof rawGoal === 'number' && Number.isFinite(rawGoal) && rawGoal > 0 ? rawGoal : 0;
+      const ratio = numGoal > 0 ? Math.max(0, Math.min(1, numVal / numGoal)) : 0;
+      const valText = textOf(context, [numVal]);
+      const goalText = textOf(context, [numGoal]);
+      const readable = viewText.progressOf(valText, goalText, part.unit);
+      const accent = part.color ? colorOf(context, part.color) : 'var(--accent)';
+
+      if (part.style === 'ring') {
+        const radius = 34;
+        const circumference = 2 * Math.PI * radius;
+        const offset = circumference * (1 - ratio);
+        return (
+          <div className="rv-progress-ring-wrap">
+            <svg
+              className="rv-progress-ring"
+              viewBox="0 0 80 80"
+              role="progressbar"
+              aria-label={part.name}
+              aria-valuemin={0}
+              aria-valuemax={numGoal}
+              aria-valuenow={numVal}
+              aria-valuetext={readable}
+            >
+              <circle className="rv-progress-ring-track" cx="40" cy="40" r={radius} />
+              <circle
+                className="rv-progress-ring-fill"
+                cx="40"
+                cy="40"
+                r={radius}
+                strokeDasharray={circumference}
+                strokeDashoffset={offset}
+                style={{ stroke: accent }}
+              />
+              <text className="rv-progress-ring-text" x="40" y="40">
+                {`${Math.round(ratio * 100)}%`}
+              </text>
+            </svg>
+            <span className="rv-progress-label" dir="auto">{part.name}</span>
+          </div>
+        );
+      }
+
+      return (
+        <div className="rv-progress">
+          <div className="rv-progress-head">
+            <span className="rv-progress-label" dir="auto">{part.name}</span>
+            <span className="rv-progress-value" dir="auto">{readable}</span>
+          </div>
+          <div
+            className="rv-progress-track"
+            role="progressbar"
+            aria-label={part.name}
+            aria-valuemin={0}
+            aria-valuemax={numGoal}
+            aria-valuenow={numVal}
+            aria-valuetext={readable}
+          >
+            <div
+              className="rv-progress-fill"
+              style={{ inlineSize: `${ratio * 100}%`, backgroundColor: accent }}
+            />
+          </div>
+        </div>
+      );
+    }
+
+    case 'button':
+      return (
+        <button
+          type="button"
+          data-variant={part.strong ? 'primary' : undefined}
+          disabled={locked}
+          onClick={() => void onRun(part.press)}
+        >
+          {part.icon && <Icon name={part.icon} />}
+          <span dir="auto">{part.name}</span>
+        </button>
+      );
+
+    case 'input':
+      return <StateInput part={part} context={context} onState={onState} />;
+
+    case 'form': {
+      const col = context.recipe.data.find(c => c.id === part.to);
+      if (!col) return null;
+      return (
+        <EntryForm
+          part={part}
+          collection={col}
+          context={context}
+          locked={locked}
+          onAdd={onAdd}
+          setSaving={setSaving}
+        />
+      );
+    }
+
+    case 'list':
+      return (
+        <EntryList
+          part={part}
+          context={context}
+          locked={locked}
+          onEdit={onEdit}
+          onRemove={onRemove}
+          setSaving={setSaving}
+        />
+      );
+
+    case 'chart':
+      return <EntryChart part={part} context={context} />;
+
+    case 'timer':
+      return <TimerPart part={part} onDone={onDone} />;
+
+    case 'drawing':
+      return <DrawingPart part={part} context={context} locked={locked} onRun={onRun} />;
+  }
+}
+
+function StateInput({
+  part,
+  context,
+  onState,
+}: {
+  part: Extract<Part, { part: 'input' }>;
+  context: Context;
+  onState: (next: Record<string, Scalar>) => void;
+}) {
+  const id = useId();
+  const def = context.recipe.state.find(s => s.id === part.state);
+  const current = context.state[part.state];
+  const [draft, setDraft] = useState(() => (typeof current === 'number' ? String(current) : ''));
+
+  useEffect(() => {
+    if (def?.type !== 'number') return;
+    const parsed = Number(draft.trim());
+    if (typeof current === 'number' && (draft.trim() === '' || !Number.isFinite(parsed) || parsed !== current)) {
+      setDraft(String(current));
+    }
+  }, [current, def?.type]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!def) return null;
+
+  if (def.type === 'yesno') {
+    const checked = Boolean(current);
+    return (
+      <label className="rv-field rv-field-switch" htmlFor={id}>
+        <span className="rv-field-label" dir="auto">{part.name}</span>
+        <input
+          id={id}
+          type="checkbox"
+          role="switch"
+          checked={checked}
+          onChange={e => onState({ ...context.state, [part.state]: e.target.checked })}
+        />
+      </label>
+    );
+  }
+
+  if (def.type === 'number') {
+    return (
+      <div className="rv-field">
+        <label className="rv-field-label" htmlFor={id} dir="auto">{part.name}</label>
+        <input
+          id={id}
+          type="number"
+          step="any"
+          value={draft}
+          onChange={e => {
+            const raw = e.target.value;
+            setDraft(raw);
+            if (raw.trim() === '') return;
+            const n = Number(raw);
+            if (Number.isFinite(n)) {
+              onState({ ...context.state, [part.state]: n });
+            }
+          }}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="rv-field">
+      <label className="rv-field-label" htmlFor={id} dir="auto">{part.name}</label>
+      <input
+        id={id}
+        type="text"
+        dir="auto"
+        value={typeof current === 'string' ? current : ''}
+        onChange={e => onState({ ...context.state, [part.state]: e.target.value })}
+      />
+    </div>
+  );
+}
+
+function EntryForm({
+  part,
+  collection,
+  context,
+  locked,
+  onAdd,
+  setSaving,
+}: {
+  part: Extract<Part, { part: 'form' }>;
+  collection: Collection;
+  context: Context;
+  locked: boolean;
+  onAdd: (collection: string, values: Record<string, Scalar>) => Promise<boolean>;
+  setSaving: (saving: boolean) => void;
+}) {
+  const baseId = useId();
+  const fields = part.fields
+    .map(fid => collection.fields.find(f => f.id === fid))
+    .filter((f): f is Field => Boolean(f));
+
+  const emptyDraft = () => {
+    const init: Record<string, string | boolean> = {};
+    const today = localDay(new Date());
+    for (const f of fields) {
+      init[f.id] = f.type === 'yesno' ? false : f.type === 'date' ? today : '';
+    }
+    return init;
+  };
+
+  const [values, setValues] = useState<Record<string, string | boolean>>(emptyDraft);
+  const [error, setError] = useState<string | null>(null);
+  const touchedDatesRef = useRef(new Set<string>());
+  const currentDay = localDay(context.now);
+
+  useEffect(() => {
+    setValues(current => {
+      let changed = false;
+      const next = { ...current };
+      for (const f of fields) {
+        if (f.type === 'date' && !touchedDatesRef.current.has(f.id) && next[f.id] !== currentDay) {
+          next[f.id] = currentDay;
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [currentDay]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (locked) return;
+    const sent = { ...values };
+    const payload: Record<string, Scalar> = {};
+    for (const f of fields) {
+      const raw = sent[f.id];
+      if (f.type === 'yesno') {
+        payload[f.id] = Boolean(raw);
+      } else if (f.type === 'number') {
+        const text = String(raw ?? '').trim();
+        if (text === '') {
+          if (f.required) { setError(viewText.requiredField(f.name)); return; }
+          payload[f.id] = null;
+        } else {
+          const n = Number(text);
+          if (!Number.isFinite(n)) { setError(viewText.requiredField(f.name)); return; }
+          payload[f.id] = n;
+        }
+      } else {
+        const text = String(raw ?? '').trim();
+        if (text === '') {
+          if (f.required) { setError(viewText.requiredField(f.name)); return; }
+          payload[f.id] = null;
+        } else {
+          payload[f.id] = text;
+        }
+      }
+    }
+
+    if (part.also) {
+      const sendContext: Context = { ...context, now: new Date() };
+      const today = localDay(sendContext.now);
+      for (const [key, expr] of Object.entries(part.also)) {
+        let val = valueOf(sendContext, expr);
+        const fieldDef = collection.fields.find(f => f.id === key);
+        if (fieldDef?.type === 'date' && val === 'today') val = today;
+        payload[key] = val;
+      }
+    }
+
+    setError(null);
+    setSaving(true);
+    try {
+      const ok = await onAdd(part.to, payload);
+      if (ok) {
+        const fresh = emptyDraft();
+        setValues(current => {
+          const next = { ...current };
+          for (const f of fields) {
+            if (current[f.id] === sent[f.id]) {
+              next[f.id] = fresh[f.id];
+              if (f.type === 'date') touchedDatesRef.current.delete(f.id);
+            }
+          }
+          return next;
+        });
+      } else {
+        setError(viewText.saveFailed);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form className="rv-form" onSubmit={handleSubmit}>
+      {fields.map(field => {
+        const inputId = `${baseId}-${field.id}`;
+        const val = values[field.id];
+        if (field.type === 'yesno') {
+          return (
+            <label key={field.id} className="rv-field rv-field-switch" htmlFor={inputId}>
+              <span className="rv-field-label" dir="auto">{field.name}</span>
+              <input
+                id={inputId}
+                type="checkbox"
+                checked={Boolean(val)}
+                onChange={e => setValues(prev => ({ ...prev, [field.id]: e.target.checked }))}
+              />
+            </label>
+          );
+        }
+        if (field.type === 'choice') {
+          return (
+            <div key={field.id} className="rv-field">
+              <label className="rv-field-label" htmlFor={inputId} dir="auto">{field.name}</label>
+              <select
+                id={inputId}
+                required={field.required}
+                value={String(val ?? '')}
+                onChange={e => setValues(prev => ({ ...prev, [field.id]: e.target.value }))}
+              >
+                <option value="">{viewText.chooseOption}</option>
+                {(field.choices ?? []).map(choice => (
+                  <option key={choice} value={choice}>{choice}</option>
+                ))}
+              </select>
+            </div>
+          );
+        }
+        const showUnit = field.unit && field.unit.toLowerCase() !== field.name.toLowerCase();
+        return (
+          <div key={field.id} className="rv-field">
+            <label className="rv-field-label" htmlFor={inputId} dir="auto">
+              {showUnit ? `${field.name} (${field.unit})` : field.name}
+            </label>
+            <input
+              id={inputId}
+              type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'}
+              step={field.type === 'number' ? 'any' : undefined}
+              dir={field.type === 'text' ? 'auto' : undefined}
+              required={field.required}
+              value={String(val ?? '')}
+              onChange={e => {
+                if (field.type === 'date') touchedDatesRef.current.add(field.id);
+                setValues(prev => ({ ...prev, [field.id]: e.target.value }));
+              }}
+            />
+          </div>
+        );
+      })}
+      {error && <p className="rv-form-error" role="alert">{error}</p>}
+      <button type="submit" data-variant="primary" disabled={locked}>
+        <span dir="auto">{part.button}</span>
+      </button>
+    </form>
+  );
+}
+
+function EntryList({
+  part,
+  context,
+  locked,
+  onEdit,
+  onRemove,
+  setSaving,
+}: {
+  part: Extract<Part, { part: 'list' }>;
+  context: Context;
+  locked: boolean;
+  onEdit: (entryId: string, values: Record<string, Scalar>) => Promise<boolean>;
+  onRemove: (entryId: string) => Promise<boolean>;
+  setSaving: (saving: boolean) => void;
+}) {
+  const [shown, setShown] = useState(50);
+  const col = context.recipe.data.find(c => c.id === part.of);
+  const fieldsById = new Map(col?.fields.map(f => [f.id, f]) ?? []);
+  const allRows = [...select(context, part.of, part.where)];
+  if (part.newest_first) {
+    allRows.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+  }
+  const cap = part.limit ?? shown;
+  const rows = allRows.slice(0, cap);
+  const hasMore = part.limit === undefined && allRows.length > shown;
+
+  if (rows.length === 0) {
+    return <p className="rv-empty" dir="auto">{part.empty ?? viewText.emptyList}</p>;
+  }
+
+  const formatCell = (fieldId: string, raw: Scalar | undefined) => {
+    if (raw === undefined || raw === null) return '';
+    const field = fieldsById.get(fieldId);
+    const text = typeof raw === 'boolean' ? (raw ? viewText.yes : viewText.no) : textOf(context, [raw]);
+    return field?.unit && text ? `${text} ${field.unit}` : text;
+  };
+
+  return (
+    <>
+      <ul className="rv-list">
+        {rows.map(entry => {
+          const title = formatCell(part.title, entry.values[part.title]);
+          const checked = part.check ? Boolean(entry.values[part.check]) : false;
+          return (
+            <li key={entry.id} className="rv-list-item" data-checked={checked ? 'true' : undefined}>
+              {part.check && (
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={locked}
+                  aria-label={title}
+                  onChange={async () => {
+                    if (locked) return;
+                    setSaving(true);
+                    try {
+                      await onEdit(entry.id, { [part.check!]: !checked });
+                    } finally {
+                      setSaving(false);
+                    }
+                  }}
+                />
+              )}
+              <div className="rv-list-body">
+                <span className="rv-list-title" dir="auto">{title}</span>
+                {part.details && part.details.length > 0 && (
+                  <div className="rv-list-details">
+                    {part.details.map(fid => {
+                      const detail = formatCell(fid, entry.values[fid]);
+                      return detail ? <span key={fid} dir="auto">{detail}</span> : null;
+                    })}
+                  </div>
+                )}
+              </div>
+              {part.can_remove && (
+                <button
+                  type="button"
+                  className="rv-list-remove"
+                  disabled={locked}
+                  aria-label={viewText.removeItem(title)}
+                  onClick={async () => {
+                    if (locked) return;
+                    setSaving(true);
+                    try {
+                      await onRemove(entry.id);
+                    } finally {
+                      setSaving(false);
+                    }
+                  }}
+                >
+                  <Icon name="close" />
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {hasMore && (
+        <button type="button" onClick={() => setShown(n => n + 50)}>{viewText.showMore}</button>
+      )}
+    </>
+  );
+}
+
+function EntryChart({
+  part,
+  context,
+}: {
+  part: Extract<Part, { part: 'chart' }>;
+  context: Context;
+}) {
+  const rows = select(context, part.of, part.where);
+  const cap = Math.min(part.limit ?? 100, 100);
+  const sliced = rows.slice(-cap);
+  const points: { label: string; value: number }[] = [];
+  for (const row of sliced) {
+    const val = row.values[part.field];
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      const along = row.values[part.along];
+      points.push({ label: along === undefined || along === null ? '' : textOf(context, [along]), value: val });
+    }
+  }
+
+  if (points.length === 0) {
+    return (
+      <div className="rv-chart">
+        <span className="rv-number-label" dir="auto">{part.name}</span>
+        <p className="rv-empty">{viewText.noData}</p>
+      </div>
+    );
+  }
+
+  const values = points.map(p => p.value);
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  const summary = points.length === 1
+    ? viewText.chartSingle(part.name, points[0].label, textOf(context, [points[0].value]))
+    : viewText.chartSummary(part.name, points.length, textOf(context, [min]), textOf(context, [max]));
+
+  if (part.style === 'bars') {
+    min = Math.min(min, 0);
+    max = Math.max(max, 0);
+  }
+  if (min === max) {
+    const pad = Math.abs(min) * 0.1 || 1;
+    min -= pad;
+    max += pad;
+  }
+
+  const W = 280;
+  const H = 130;
+  const padL = 36;
+  const padR = 10;
+  const padT = 10;
+  const padB = 24;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const yOf = (v: number) => padT + ((max - v) / (max - min)) * plotH;
+  const accent = part.color ? colorOf(context, part.color) : 'var(--accent)';
+  const zeroY = yOf(Math.max(min, Math.min(max, 0)));
+
+  return (
+    <div className="rv-chart">
+      <span className="rv-number-label" dir="auto">{part.name}</span>
+      <svg className="rv-chart-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary}>
+        <line className="rv-chart-axis" x1={padL} y1={padT} x2={padL} y2={padT + plotH} />
+        <line className="rv-chart-axis" x1={padL} y1={zeroY} x2={W - padR} y2={zeroY} />
+        <text className="rv-chart-label" x={padL - 4} y={padT + 4} textAnchor="end">
+          {textOf(context, [max])}
+        </text>
+        <text className="rv-chart-label" x={padL - 4} y={padT + plotH} textAnchor="end">
+          {textOf(context, [min])}
+        </text>
+
+        {part.style === 'bars' ? (
+          points.map((pt, i) => {
+            const slot = plotW / points.length;
+            const bw = Math.max(4, slot * 0.65);
+            const x = padL + i * slot + (slot - bw) / 2;
+            const y = yOf(pt.value);
+            const top = Math.min(y, zeroY);
+            const h = Math.max(1, Math.abs(zeroY - y));
+            return <rect key={i} className="rv-chart-bar" x={x} y={top} width={bw} height={h} rx={2} fill={accent} />;
+          })
+        ) : (
+          <>
+            {points.length > 1 && (
+              <polyline
+                className="rv-chart-line"
+                stroke={accent}
+                points={points.map((pt, i) => {
+                  const x = padL + (i / (points.length - 1)) * plotW;
+                  return `${x},${yOf(pt.value)}`;
+                }).join(' ')}
+              />
+            )}
+            {points.map((pt, i) => {
+              const x = points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
+              return <circle key={i} className="rv-chart-dot" cx={x} cy={yOf(pt.value)} r={3} fill={accent} />;
+            })}
+          </>
+        )}
+
+        <text className="rv-chart-label" x={padL} y={H - 4} textAnchor="start">
+          {points[0].label}
+        </text>
+        {points.length > 1 && (
+          <text className="rv-chart-label" x={W - padR} y={H - 4} textAnchor="end">
+            {points[points.length - 1].label}
+          </text>
+        )}
+      </svg>
+    </div>
+  );
+}
+
+function formatTimer(totalSeconds: number): string {
+  const s = Math.max(0, Math.ceil(totalSeconds));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+function TimerPart({
+  part,
+  onDone,
+}: {
+  part: Extract<Part, { part: 'timer' }>;
+  onDone: ActionsRunner;
+}) {
+  const totalMs = part.seconds * 1000;
+  const [remainingMs, setRemainingMs] = useState(totalMs);
+  const [running, setRunning] = useState(false);
+  const endAtRef = useRef<number | null>(null);
+  const doneFiredRef = useRef(false);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+
+  useEffect(() => {
+    if (!running || endAtRef.current === null) return;
+    const tick = () => {
+      if (endAtRef.current === null) return;
+      const left = Math.max(0, endAtRef.current - Date.now());
+      setRemainingMs(left);
+      if (left === 0) {
+        endAtRef.current = null;
+        setRunning(false);
+        if (!doneFiredRef.current && part.done) {
+          doneFiredRef.current = true;
+          void onDoneRef.current(part.done);
+        }
+      }
+    };
+    const id = window.setInterval(tick, 200);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [running, part.done]);
+
+  const start = () => {
+    const base = remainingMs === 0 ? totalMs : remainingMs;
+    if (remainingMs === 0) doneFiredRef.current = false;
+    endAtRef.current = Date.now() + base;
+    setRemainingMs(base);
+    setRunning(true);
+  };
+
+  const pause = () => {
+    const left = endAtRef.current !== null ? Math.max(0, endAtRef.current - Date.now()) : remainingMs;
+    endAtRef.current = null;
+    setRemainingMs(left);
+    setRunning(false);
+    if (left === 0 && !doneFiredRef.current && part.done) {
+      doneFiredRef.current = true;
+      void onDoneRef.current(part.done);
+    }
+  };
+
+  const reset = () => {
+    endAtRef.current = null;
+    doneFiredRef.current = false;
+    setRunning(false);
+    setRemainingMs(totalMs);
+  };
+
+  const display = formatTimer(remainingMs / 1000);
+  return (
+    <div className="rv-timer">
+      <span className="rv-number-label" dir="auto">{part.name}</span>
+      <span className="rv-timer-readout" role="timer" aria-label={viewText.timerRemaining(part.name, display)}>
+        {display}
+      </span>
+      <div className="rv-timer-controls">
+        {running ? (
+          <button type="button" onClick={pause}>{viewText.pause}</button>
+        ) : (
+          <button type="button" data-variant="primary" onClick={start}>{viewText.start}</button>
+        )}
+        <button type="button" onClick={reset}>{viewText.reset}</button>
+      </div>
+    </div>
+  );
+}
+
+function shapePressed(shape: Shape, state: Record<string, Scalar>): boolean | undefined {
+  const first = shape.press?.[0];
+  if (!first || first.do !== 'set') return undefined;
+  if (first.to !== null && typeof first.to === 'object') return undefined;
+  return state[first.state] === first.to;
+}
+
+function DrawingPart({
+  part,
+  context,
+  locked,
+  onRun,
+}: {
+  part: Extract<Part, { part: 'drawing' }>;
+  context: Context;
+  locked: boolean;
+  onRun: ActionsRunner;
+}) {
+  const noMotion = typeof document !== 'undefined' && motionOff();
+
+  return (
+    <svg
+      className="rv-drawing"
+      viewBox={`0 0 ${part.width} ${part.height}`}
+      role="group"
+      aria-label={part.name}
+    >
+      {part.shapes.map((shape, index) => {
+        const fill = shape.fill ? colorOf(context, shape.fill) : shape.shape === 'line' ? 'none' : 'none';
+        const stroke = shape.stroke ? colorOf(context, shape.stroke) : undefined;
+        const motionClass = shape.motion && !noMotion ? ` rv-motion rv-motion-${shape.motion}` : '';
+        const interactive = Boolean(shape.press);
+        const className = `rv-shape${interactive ? ' rv-shape-btn' : ''}${motionClass}`;
+        const onKeyDown = interactive
+          ? (e: KeyboardEvent<SVGElement>) => {
+              if (e.repeat) return;
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void onRun(shape.press!);
+              } else if (e.key === ' ') {
+                e.preventDefault();
+              }
+            }
+          : undefined;
+        const onKeyUp = interactive
+          ? (e: KeyboardEvent<SVGElement>) => {
+              if (e.key === ' ') {
+                e.preventDefault();
+                void onRun(shape.press!);
+              }
+            }
+          : undefined;
+        const common = {
+          className,
+          fill,
+          stroke,
+          strokeWidth: shape.width,
+          opacity: shape.opacity,
+          ...(interactive
+            ? {
+                tabIndex: 0,
+                role: 'button' as const,
+                'aria-label': shape.name,
+                'aria-disabled': locked || undefined,
+                'aria-pressed': shapePressed(shape, context.state),
+                onClick: () => void onRun(shape.press!),
+                onKeyDown,
+                onKeyUp,
+              }
+            : shape.name
+              ? {}
+              : { 'aria-hidden': true as const }),
+        };
+        const titleEl = !interactive && shape.name ? <title>{shape.name}</title> : null;
+
+        switch (shape.shape) {
+          case 'path':
+            return <path key={index} d={shape.d} {...common}>{titleEl}</path>;
+          case 'circle':
+            return <circle key={index} cx={shape.x} cy={shape.y} r={shape.r} {...common}>{titleEl}</circle>;
+          case 'ellipse':
+            return <ellipse key={index} cx={shape.x} cy={shape.y} rx={shape.rx} ry={shape.ry} {...common}>{titleEl}</ellipse>;
+          case 'box':
+            return (
+              <rect
+                key={index}
+                x={shape.x}
+                y={shape.y}
+                width={shape.w}
+                height={shape.h}
+                rx={shape.round}
+                ry={shape.round}
+                {...common}
+              >
+                {titleEl}
+              </rect>
+            );
+          case 'line':
+            return <line key={index} x1={shape.x1} y1={shape.y1} x2={shape.x2} y2={shape.y2} {...common}>{titleEl}</line>;
+          case 'words':
+            return (
+              <text
+                key={index}
+                x={shape.x}
+                y={shape.y}
+                fontSize={shape.size}
+                textAnchor={shape.anchor}
+                fill={shape.fill ? fill : 'var(--text-primary)'}
+                stroke={stroke}
+                strokeWidth={shape.width}
+                opacity={shape.opacity}
+                className={className}
+                tabIndex={interactive ? 0 : undefined}
+                role={interactive ? 'button' : undefined}
+                aria-label={interactive ? shape.name : undefined}
+                aria-disabled={interactive ? (locked || undefined) : undefined}
+                aria-pressed={interactive ? shapePressed(shape, context.state) : undefined}
+                aria-hidden={!interactive && !shape.name ? true : undefined}
+                onClick={interactive ? () => void onRun(shape.press!) : undefined}
+                onKeyDown={onKeyDown}
+                onKeyUp={onKeyUp}
+              >
+                {titleEl}
+                {textOf(context, shape.text)}
+              </text>
+            );
+        }
+      })}
+    </svg>
+  );
+}

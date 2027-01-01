@@ -456,16 +456,36 @@ export function sampleEntries(recipe: Recipe, now: Date): Entries {
 export function runActions(
   context: Context,
   actions: readonly Action[],
-): { state: Record<string, Scalar>; add: { collection: string; values: Record<string, Scalar> }[] } {
+  random = Math.random,
+) {
   const today = localDay(context.now);
   const statesById = new Map(context.recipe.state.map(s => [s.id, s]));
   const collectionsById = new Map(context.recipe.data.map(c => [c.id, c]));
-  let nextState: Record<string, Scalar> = { ...context.state };
+  let nextState = context.state;
   let cur: Context = { ...context, state: nextState };
   const add: { collection: string; values: Record<string, Scalar> }[] = [];
+  let celebrate = false;
+  const picks: string[] = [];
+  let emptyPick = false;
 
   for (const action of actions) {
     switch (action.do) {
+      case 'celebrate': celebrate = true; break;
+      case 'pick_random': {
+        const texts = select(cur, action.from, action.where)
+          .map(entry => entry.values[action.field])
+          .filter((value): value is string => typeof value === 'string' && value !== '');
+        const other = texts.filter(text => text !== nextState[action.state]);
+        const candidates = other.length ? other : texts;
+        const picked = candidates.length ? candidates[Math.floor(random() * candidates.length)] : undefined;
+        if (picked === undefined) emptyPick = true;
+        else picks.push(action.state);
+        if (picked !== undefined && picked !== nextState[action.state]) {
+          nextState = { ...nextState, [action.state]: picked };
+          cur = { ...context, state: nextState };
+        }
+        break;
+      }
       case 'set': {
         const def = statesById.get(action.state);
         const val = valueOf(cur, action.to);
@@ -506,5 +526,24 @@ export function runActions(
     }
   }
 
-  return { state: nextState, add };
+  return { state: nextState, add, celebrate: celebrate && (!emptyPick || picks.length > 0), picks };
+}
+
+export function sliderCommit(value: number | undefined, locked: boolean, save: boolean) {
+  return {
+    pending: locked ? value : undefined,
+    value: !locked && save ? value : undefined,
+  };
+}
+
+export function boardColumns(context: Context, part: Extract<Part, { part: 'board' }>) {
+  const choices = context.recipe.data.find(({ id }) => id === part.of)
+    ?.fields.find(({ id }) => id === part.column)?.choices ?? [];
+  const columns = choices.map(label => ({ label, entries: [] as Entries[number][] }));
+  for (const entry of select(context, part.of, part.where)) {
+    const value = entry.values[part.column];
+    const index = typeof value === 'string' ? choices.indexOf(value) : -1;
+    columns[Math.max(0, index)]?.entries.push(entry);
+  }
+  return columns;
 }

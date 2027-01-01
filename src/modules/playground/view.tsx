@@ -6,6 +6,7 @@ import type { Action, Collection, Field, Part, PlainColor, Recipe, Scalar, Shape
 import { weekdays } from './recipe.ts';
 import { bodyMarks, colorOf, compare, localDay, runActions, select, daysLeft, daysOf, fieldText, groupsOf, sharesOf, sorted, textOf, valueOf, type Context, type Entries } from './values.ts';
 import { viewText } from './view-text.ts';
+import { Board, Choice, Clock, ClockProvider, Slider, burst } from './touch.tsx';
 import './view.css';
 
 export type RecipeViewProps = {
@@ -20,7 +21,7 @@ export type RecipeViewProps = {
   onRemove: (entryId: string) => Promise<boolean>;
 };
 
-type ActionsRunner = (actions: readonly Action[]) => Promise<void>;
+type ActionsRunner = (actions: readonly Action[], trigger?: Element) => Promise<void>;
 
 export function RecipeView({
   recipe,
@@ -34,6 +35,8 @@ export function RecipeView({
   onRemove,
 }: RecipeViewProps) {
   const [saving, setSaving] = useState(false);
+  const effects = useRef<HTMLDivElement>(null);
+  const [reveal, setReveal] = useState({ count: 0, states: [] as string[] });
   const [hidden, setHidden] = useState(
     () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
   );
@@ -51,9 +54,11 @@ export function RecipeView({
     [recipe, entries, state, now],
   );
 
-  const run: ActionsRunner = async actions => {
+  const run: ActionsRunner = async (actions, trigger) => {
     if (locked) return;
     const result = runActions({ ...context, now: new Date() }, actions);
+    if (result.picks.length) setReveal(previous => ({ count: previous.count + 1, states: result.picks }));
+    if (result.celebrate && trigger && effects.current) burst(effects.current, trigger);
     if (result.state !== context.state) {
       onState(result.state);
     }
@@ -82,18 +87,22 @@ export function RecipeView({
 
   return (
     <div className="rv-root" data-hidden={hidden ? 'true' : undefined}>
-      <PartView
-        part={recipe.view}
-        context={context}
-        locked={locked}
-        onRun={run}
-        onDone={runDone}
-        onState={onState}
-        onAdd={onAdd}
-        onEdit={onEdit}
-        onRemove={onRemove}
-        setSaving={setSaving}
-      />
+      <div ref={effects} className="rv-effects" aria-hidden="true" />
+      <ClockProvider view={recipe.view}>
+        <PartView
+          part={recipe.view}
+          context={context}
+          reveal={reveal}
+          locked={locked}
+          onRun={run}
+          onDone={runDone}
+          onState={onState}
+          onAdd={onAdd}
+          onEdit={onEdit}
+          onRemove={onRemove}
+          setSaving={setSaving}
+        />
+      </ClockProvider>
     </div>
   );
 }
@@ -101,6 +110,7 @@ export function RecipeView({
 type PartProps = {
   part: Part;
   context: Context;
+  reveal: { count: number; states: string[] };
   locked: boolean;
   onRun: ActionsRunner;
   onDone: ActionsRunner;
@@ -133,9 +143,11 @@ function PartView(props: PartProps) {
 
     case 'text': {
       const style = part.color ? { color: colorOf(context, part.color) } : undefined;
+      const reveal = Array.isArray(part.text) && part.text.some(value => value && typeof value === 'object'
+        && 'state' in value && props.reveal.states.includes(value.state));
       return (
-        <p className={`rv-text rv-text-${part.style ?? 'body'}`} style={style} dir="auto">
-          {textOf(context, part.text)}
+        <p className={`rv-text rv-text-${part.style ?? 'body'}`} style={style} dir="auto" aria-live={reveal ? 'polite' : undefined}>
+          <span key={reveal ? props.reveal.count : 0} className={reveal ? 'rv-pick-reveal' : undefined}>{textOf(context, part.text)}</span>
         </p>
       );
     }
@@ -240,7 +252,7 @@ function PartView(props: PartProps) {
           type="button"
           data-variant={part.strong ? 'primary' : undefined}
           disabled={locked}
-          onClick={() => void onRun(part.press)}
+          onClick={event => void onRun(part.press, event.currentTarget)}
         >
           {part.icon && <Icon name={part.icon} />}
           <span dir="auto">{part.name}</span>
@@ -249,6 +261,14 @@ function PartView(props: PartProps) {
 
     case 'input':
       return <StateInput part={part} context={context} onState={onState} />;
+    case 'slider':
+      return <Slider key={part.state} part={part} context={context} onState={onState} locked={locked} />;
+    case 'choice':
+      return <Choice part={part} context={context} onState={onState} locked={locked} />;
+    case 'clock':
+      return <Clock part={part} />;
+    case 'board':
+      return <Board part={part} context={context} locked={locked} onEdit={onEdit} onRemove={onRemove} setSaving={setSaving} />;
 
     case 'form': {
       const col = context.recipe.data.find(c => c.id === part.to);
@@ -1124,7 +1144,7 @@ function DrawingPart({
               if (e.repeat) return;
               if (e.key === 'Enter') {
                 e.preventDefault();
-                void onRun(shape.press!);
+                void onRun(shape.press!, e.currentTarget);
               } else if (e.key === ' ') {
                 e.preventDefault();
               }
@@ -1134,7 +1154,7 @@ function DrawingPart({
           ? (e: KeyboardEvent<SVGElement>) => {
               if (e.key === ' ') {
                 e.preventDefault();
-                void onRun(shape.press!);
+                void onRun(shape.press!, e.currentTarget);
               }
             }
           : undefined;
@@ -1151,7 +1171,7 @@ function DrawingPart({
                 'aria-label': shape.name,
                 'aria-disabled': locked || undefined,
                 'aria-pressed': shapePressed(shape, context.state),
-                onClick: () => void onRun(shape.press!),
+                onClick: (event: React.MouseEvent<SVGElement>) => void onRun(shape.press!, event.currentTarget),
                 onKeyDown,
                 onKeyUp,
               }

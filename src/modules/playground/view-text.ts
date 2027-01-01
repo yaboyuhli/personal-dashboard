@@ -16,6 +16,7 @@ export const viewText = {
     `${name}: ${label} ${value}`,
   shareNames: { blank: 'Not set', rest: 'All others' },
   shareTotal: (name: string, total: string) => `${name}: ${total}`,
+  dayLabel: (day: string, detail: string) => detail ? `${day}: ${detail}` : day,
   daysSummary: (name: string, filled: number, all: number) => `${name}: ${filled} of ${all} days`,
   bodySummary: (name: string, marked: string[]) =>
     marked.length ? `${name}. Marked muscles: ${marked.join(', ')}` : `${name}. No muscles marked.`,

@@ -750,6 +750,8 @@
   transition: fill var(--motion-normal) var(--motion-ease);
 }
 
+.rv-days[data-choices] { max-inline-size: 8rem; }
+
 /* For screen readers */
 .rv-only-read {
   position: absolute;

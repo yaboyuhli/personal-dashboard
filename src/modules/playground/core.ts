@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from '../../shared/database.ts';
 import type { Handlers } from '../../shared/modules.ts';
 import type operations from './contracts.ts';
-import { checkRecipe, lookProblems, entryLimit, entryProblem, entrySizeLimit, missingField, recipeFormat, recipeSchema, valuesProblem, type Recipe, type Scalar } from './recipe.ts';
+import { checkRecipe, lookProblems, entryLimit, entryProblem, entrySizeLimit, missingField, recipeFormat, recipeSchema, sameEntryKey, valuesProblem, type Collection, type Recipe, type Scalar } from './recipe.ts';
 import { example, guide } from './guide.ts';
 
 const widgetLimit = 100;
@@ -83,6 +83,16 @@ function fieldTypes(before: FieldTypes, { data }: Recipe): { types: FieldTypes }
 // The window turns "today" into the user's local day; the assistant must give a real date.
 function savedDates({ fields }: { fields: readonly { id: string; type: string }[] }, values: Record<string, Scalar>) {
   if (fields.some(({ id, type }) => type === 'date' && values[id] === 'today')) throw new Error('A saved date must be a real date');
+}
+
+function matchingEntry(database: Database, widget: string, collection: Collection, values: Record<string, Scalar>, except = '') {
+  if (!collection.replace_by) return;
+  const rows = database.prepare('SELECT id, entry FROM playground_entries WHERE widget_id = ? AND collection = ? AND id <> ? ORDER BY created_at DESC, id DESC')
+    .all(widget, collection.id, except);
+  for (const row of rows) {
+    const stored = JSON.parse(String(row.entry)) as Record<string, Scalar>;
+    if (sameEntryKey(collection, stored, values)) return { id: String(row.id), values: stored };
+  }
 }
 
 function entryText(values: Record<string, Scalar>) {
@@ -203,7 +213,15 @@ export default {
     const problem = entryProblem(target, values);
     if (problem) throw new Error(problem);
     savedDates(target, values);
-    insertEntries(database, id, [{ collection, values }]);
+    const match = matchingEntry(database, id, target, values);
+    if (match) {
+      const text = entryText({ ...match.values, ...values });
+      const size = database.prepare('SELECT sum(length(entry)) AS size FROM playground_entries WHERE widget_id = ? AND id <> ?').get(id, match.id);
+      if (Number(size?.size) + [...text].length > savedSizeLimit) throw new Error('This widget is full');
+      database.prepare('UPDATE playground_entries SET entry = ? WHERE id = ?').run(text, match.id);
+    } else {
+      insertEntries(database, id, [{ collection, values }]);
+    }
     return null;
   }),
   'playground.edit_entry': ({ id, entry, values }, { database }) => database.transaction(() => {
@@ -214,6 +232,9 @@ export default {
     const problem = valuesProblem(collection, values) ?? missingField(collection, { ...stored, ...values });
     if (problem) throw new Error(problem);
     savedDates(collection, values);
+    if (matchingEntry(database, id, collection, { ...stored, ...values }, entry)) {
+      throw new Error('An entry already has these replacement field values');
+    }
     entryText(Object.fromEntries(collection.fields.map(({ id }) => [id, values[id] ?? stored[id] ?? null])));
     // Values of fields the recipe no longer names stay stored, so they can come back.
     database.prepare('UPDATE playground_entries SET entry = ? WHERE id = ?').run(JSON.stringify({ ...stored, ...values }), entry);

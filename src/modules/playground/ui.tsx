@@ -10,7 +10,7 @@ import en from './en.ts';
 import { examples } from './examples.ts';
 import { usePlaygroundWidgets, useToday, WidgetErrorBoundary } from './home.tsx';
 import manifest from './manifest.ts';
-import type { Recipe, Scalar } from './recipe.ts';
+import { sameEntryKey, type Recipe, type Scalar } from './recipe.ts';
 import { sampleEntries, startState, type Entries } from './values.ts';
 import { RecipeView } from './view.tsx';
 import './playground.css';
@@ -175,15 +175,25 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
       values,
       created_at: new Date().toISOString(),
     };
-    setLocalEntries(current => [...current, entry]);
+    const target = recipe?.data.find(({ id }) => id === collection);
+    setLocalEntries(current => {
+      const match = target && current.find(item => item.collection === collection && sameEntryKey(target, item.values, values));
+      return match
+        ? current.map(item => item === match ? { ...item, values: { ...item.values, ...values } } : item)
+        : [...current, entry];
+    });
     return true;
-  }, []);
+  }, [recipe]);
 
   const handleSampleEdit = useCallback(async (entryId: string, values: Record<string, Scalar>) => {
+    const edited = localEntries.find(item => item.id === entryId);
+    const target = recipe?.data.find(({ id }) => id === edited?.collection);
+    if (edited && target && localEntries.some(item => item !== edited && item.collection === edited.collection
+      && sameEntryKey(target, item.values, { ...edited.values, ...values }))) return false; // The saved widget refuses this too.
     setLocalEntries(current => current.map(item =>
       item.id === entryId ? { ...item, values: { ...item.values, ...values } } : item));
     return true;
-  }, []);
+  }, [localEntries, recipe]);
 
   const handleSampleRemove = useCallback(async (entryId: string) => {
     setLocalEntries(current => current.filter(item => item.id !== entryId));

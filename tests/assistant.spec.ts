@@ -5,6 +5,7 @@ test('assistant settings, daily briefing, and prompt starters work across reload
   test.setTimeout(60_000);
   let seenInstructions = '';
   let seenMessage = '';
+  let seenMessages = 0;
   const fake = await fakeChatGPT({
     onResponse({ instructions, input, tools, delta, complete }) {
       seenInstructions = instructions;
@@ -18,7 +19,11 @@ test('assistant settings, daily briefing, and prompt starters work across reload
         seenMessage = input[lastUser].content;
       }
       const outputs = input.slice(lastUser + 1).filter(entry => entry.type === 'function_call_output');
-      if (outputs.length === 0) {
+      if (!list.length) {
+        seenMessages = input.length;
+        delta('Hello.');
+        complete();
+      } else if (outputs.length === 0) {
         use('tasks_list', 'call-tasks', {});
       } else {
         delta('Nothing is overdue today.');
@@ -83,6 +88,17 @@ test('assistant settings, daily briefing, and prompt starters work across reload
     expect(seenInstructions).toContain('Jarvis');
     expect(seenInstructions).toContain('Use metric units.');
     await expect(panel.locator('.chat-message[data-role="assistant"] .chat-role')).toHaveText('Jarvis');
+
+    await expect(panel.getByRole('textbox', { name: 'Message', exact: true })).toBeFocused();
+
+    // A withdrawn permission clears the conversation, on screen and for the service.
+    await readTasks.click();
+    await expect(panel.getByText('Nothing is overdue today.')).toHaveCount(0);
+    await expect(panel.getByText('A new conversation was started. The assistant no longer has what it read before.', { exact: true })).toBeVisible();
+    await panel.getByRole('textbox', { name: 'Message', exact: true }).fill('Hello');
+    await panel.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(panel.locator('.chat-message')).toHaveCount(2);
+    await expect.poll(() => seenMessages).toBe(1);
 
     await page.reload();
     await nav.getByRole('button', { name: 'Assistant', exact: true }).click();

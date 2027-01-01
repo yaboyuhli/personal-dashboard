@@ -7,7 +7,7 @@ import {
 
 // What an assistant may do with themes: read how they are built and leave one draft. The user sees the
 // draft as a preview and keeps or discards it; the assistant cannot do either.
-export const themePermissions: readonly (readonly [string, string])[] = [['themes.build', 'Design themes for you to try']];
+export const themePermissions: readonly (readonly [string, string])[] = [['themes.build', 'Read your themes and design new ones for you to try']];
 export const themeOperationLabels: readonly (readonly [string, string])[] = [
   ['themes.format', 'Read how to design a theme: call this before the first draft'],
   ['themes.list', 'Read the theme in use and the names of the others'],

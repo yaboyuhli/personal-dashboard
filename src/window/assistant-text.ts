@@ -18,5 +18,5 @@ export default {
   readError: 'Assistant settings could not be loaded.',
   saveError: 'Assistant settings could not be saved.',
   invalid: 'Enter a name of up to 30 characters.',
-  privacyNote: "These settings, the date and the time are sent to your assistant's service with each message.",
+  privacyNote: "These settings, the date and time, and which permissions are off are sent to your assistant's service with each message.",
 };

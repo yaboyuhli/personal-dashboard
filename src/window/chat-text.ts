@@ -2,7 +2,7 @@ export default {
   title: 'Assistant',
   close: 'Close',
   connectTitle: 'Connect ChatGPT',
-  connectNotice: 'Your message, assistant settings, the date and time, and whatever allowed tools read are sent to OpenAI. Nothing is sent before you write.',
+  connectNotice: 'Your message, the assistant settings, the date and time, which permissions are off, and whatever allowed tools read are sent to OpenAI. Nothing is sent before you write.',
   paidPlanNotice: 'A paid ChatGPT plan is needed.',
   connect: 'Connect ChatGPT',
   signingIn: 'Finish signing in in your browser.',
@@ -28,6 +28,7 @@ export default {
   disconnectConfirmBody: 'You will need to sign in again to use the assistant.',
   noPermissions: 'The assistant cannot see or change anything yet.',
   openSettings: 'Open Settings',
+  restarted: 'A new conversation was started. The assistant no longer has what it read before.',
   loading: 'Checking connection…',
   starters: {
     briefLabel: 'Brief me on today',

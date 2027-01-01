@@ -90,6 +90,7 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
   const [error, setError] = useState('');
   const [announcement, setAnnouncement] = useState('');
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
+  const [restarted, setRestarted] = useState(false);
   const [canBrief, setCanBrief] = useState<boolean | null>(null);
   const [confirm, setConfirm] = useState<'new' | 'disconnect' | null>(null);
 
@@ -127,6 +128,14 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
     const result = await window.dashboard.chatStatus(token);
     if (result.ok) {
       setStatus(result.value);
+      if (conversationIdRef.current && conversationIdRef.current !== result.value.conversationId && assistantMsgIdRef.current !== null) {
+        activeReplyIdRef.current = null;
+        assistantMsgIdRef.current = null;
+        setMessages([]);
+        setReplying(false);
+        setAnnouncement('');
+        setRestarted(true);
+      }
       conversationIdRef.current = result.value.conversationId;
       if (result.value.replyId === null) {
         setReplying(false);
@@ -148,12 +157,14 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
   }, [token]);
 
   useEffect(() => {
-    void refreshStatus();
-  }, [refreshStatus]);
+    // The panel starts empty, so the conversation behind it must be empty too, also after a reload.
+    void window.dashboard.chatNewConversation(token).then(refreshStatus);
+  }, [refreshStatus, token]);
 
   useEffect(() => {
     void refreshPermissions();
-  }, [permissionVersion, refreshPermissions]);
+    if (permissionVersion > 0) void refreshStatus(); // withdrawing a permission starts a new conversation
+  }, [permissionVersion, refreshPermissions, refreshStatus]);
 
   useEffect(() => {
     function onAskAssistant(event: Event) {
@@ -283,6 +294,8 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
     const text = raw.trim();
     if (!text || raw.length > MAX_MESSAGE_LENGTH || busy) return;
     setError('');
+    setRestarted(false);
+    if (overrideText !== undefined) inputRef.current?.focus(); // its button disappears
     lastUserMessageRef.current = raw;
     if (overrideText === undefined) setDraft('');
     const userId = nextId.current++;
@@ -371,6 +384,7 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
       setError(en.errors[result.code]);
     }
     setMessages([]);
+    assistantMsgIdRef.current = null;
     setDraft('');
     await refreshStatus();
   }
@@ -421,6 +435,7 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
       {status?.reconnect && (
         <div className="chat-notice" role="status"><p>{en.chatReconnect}</p></div>
       )}
+      {restarted && <div className="chat-notice" role="status"><p>{chatText.restarted}</p></div>}
       {connected && hasPermission === false && (
         <div className="chat-notice">
           <p>{chatText.noPermissions}</p>

@@ -271,6 +271,10 @@ export function Home({
   function undoStep() {
     if (saving || drag.current || history.length === 0) return;
     const previous = history[history.length - 1];
+    const restored = draft
+      ? previous.widgets.find(entry => !entry.hidden && draft.widgets.some(cur => cur.id === entry.id && cur.hidden))
+      : undefined;
+    focus.current = restored ? restored.id + (wide ? 'move' : 'hide') : '';
     setHistory(prev => prev.slice(0, -1));
     setDraft(previous);
   }
@@ -308,9 +312,11 @@ export function Home({
     const direction = getComputedStyle(surface).direction === 'rtl' ? -1 : 1;
     const gap = parseFloat(getComputedStyle(surface).columnGap);
     const rowPx = rowOffset(1) * parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const startClient = { x: event.clientX, y: event.clientY };
     const origin = { x: event.clientX - initial.left, y: event.clientY - initial.top };
     let point = { x: event.clientX, y: event.clientY };
     let altOff = event.altKey;
+    let started = false;
     const listeners = new AbortController();
     let frame = 0;
     let lastKey = '';
@@ -320,7 +326,9 @@ export function Home({
     function compute() {
       const rect = surface.getBoundingClientRect();
       const colPx = (rect.width + gap) / homeFineColumns;
-      const dx = direction * Math.round((point.x - rect.left - origin.x) / colPx);
+      // A scrollbar that appears or a resized window changes the width; the grabbed point scales with it.
+      const originX = origin.x * (rect.width + gap) / (initial.width + gap);
+      const dx = direction * Math.round((point.x - rect.left - originX) / colPx);
       const dy = Math.round((point.y - rect.top - origin.y) / rowPx);
       const key = `${dx},${dy},${altOff ? 1 : 0}`;
       if (key === lastKey) return;
@@ -385,6 +393,12 @@ export function Home({
       if (event.pointerId !== pointer) return;
       point = { x: event.clientX, y: event.clientY };
       altOff = event.altKey;
+      if (!started) {
+        if (Math.hypot(point.x - startClient.x, point.y - startClient.y) < 4) return;
+        started = true;
+        tick();
+        return;
+      }
       compute();
     }
 
@@ -395,7 +409,7 @@ export function Home({
         stop();
         return;
       }
-      if (event.key === 'Alt') {
+      if (event.key === 'Alt' && started) {
         altOff = event.type === 'keydown';
         compute();
       }
@@ -403,6 +417,10 @@ export function Home({
 
     function finish(event: globalThis.PointerEvent) {
       if (event.pointerId !== pointer) return;
+      if (!started) {
+        stop();
+        return;
+      }
       track(event);
       stop();
       if (JSON.stringify(next) !== JSON.stringify(start)) {
@@ -433,7 +451,6 @@ export function Home({
     handle.addEventListener('lostpointercapture', cancel, options);
     window.addEventListener('keydown', onKey, { ...options, capture: true });
     window.addEventListener('keyup', onKey, { ...options, capture: true });
-    tick();
   }
 
   function setHidden(id: string, hide: boolean) {
@@ -582,7 +599,7 @@ export function Home({
                 wide={wide}
                 customizing={!!draft}
                 selected={selectedId === id}
-                zIndex={wide ? layerById.get(id) : undefined}
+                zIndex={wide ? (selectedId === id ? layout.widgets.length + 20 : layerById.get(id)) : undefined}
                 stagger={entering ? Math.min(index, 5) : undefined}
                 onSelect={() => setSelectedId(id)}
                 onMove={draft && wide && !saving ? event => startPointerOp(event, id, { kind: 'move' }) : undefined}
@@ -636,6 +653,7 @@ export function Home({
                       title={homeText.toBackWidget(widget.title)}
                       onClick={() => {
                         focus.current = id + 'back';
+                        setSelectedId(null);
                         commit(reorderHomeWidget(draft, ids, id, 'back'));
                       }}
                     >

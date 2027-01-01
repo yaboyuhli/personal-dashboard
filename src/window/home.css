@@ -6,6 +6,11 @@
   min-block-size: 100%;
 }
 
+/* Keeps the page from shifting sideways when a drag makes it longer. */
+main:has(> .page-view > .home[data-customizing='true']) {
+  scrollbar-gutter: stable;
+}
+
 .home {
   container-type: inline-size;
   display: flex;
@@ -391,7 +396,7 @@
   position: absolute;
   inset-block-start: 4px;
   inset-inline-end: 4px;
-  z-index: 1000;
+  z-index: 30;
   flex-wrap: nowrap;
   gap: 2px;
   padding: 3px;
@@ -402,6 +407,7 @@
   box-shadow: var(--shadow-md);
   text-shadow: none;
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--motion-fast) var(--motion-ease);
 }
 
@@ -425,6 +431,7 @@
 .home-grid[data-wide='true'] .home-widget:focus-within > .home-widget-toolbar,
 .home-grid[data-wide='true'] .home-widget[data-selected='true'] > .home-widget-toolbar {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .home-widget-footer {

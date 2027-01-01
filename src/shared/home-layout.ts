@@ -10,7 +10,7 @@ export const homeRowScale = 8;
 export const homeFineColumns = homeColumns * homeColumnScale;
 export const homeFineRowRem = homeRowRem / homeRowScale;
 export const homeMinWidth = 4;
-export const homeMinHeight = 4;
+export const homeMinHeight = 16;
 export const homeMaxRows = 4000;
 export const homeGreetingId = 'home.greeting';
 export const homeGreetingHeight = 32;
@@ -124,6 +124,39 @@ function upgradeV2Entries(entries: readonly (Cells & { id: string; hidden: boole
   const hasGreeting = entries.some(({ id }) => id === homeGreetingId);
   const addGreeting = !hasGreeting && entries.length > 0 && entries.length < homeLayoutLimit;
   const shift = addGreeting ? homeGreetingHeight : 0;
+  const maxUpgradedHeight = 1000;
+
+  const converted = entries.map(item => ({
+    id: item.id,
+    x: item.x * homeColumnScale,
+    rawY: item.y * homeRowScale + shift,
+    w: Math.min(homeFineColumns, Math.max(homeMinWidth, item.w * homeColumnScale)),
+    h: Math.min(maxUpgradedHeight, Math.max(homeMinHeight, item.h * homeRowScale)),
+    hidden: item.hidden,
+  }));
+
+  // Keep visible entries completely independent of hidden ones.
+  const visible = converted.filter(item => !item.hidden);
+  const visiblePositions = new Map<string, number>();
+  const visibleOverflows = visible.some(item => item.rawY + item.h > homeMaxRows);
+  if (!visibleOverflows) {
+    for (const item of visible) visiblePositions.set(item.id, item.rawY);
+  } else {
+    const ordered = [...visible].sort((a, b) => a.rawY - b.rawY || a.x - b.x);
+    const placed: Cells[] = [];
+    for (const item of ordered) {
+      let y = Math.max(0, Math.min(homeMaxRows - item.h, item.rawY));
+      for (const other of placed) {
+        if (item.x < other.x + other.w && other.x < item.x + item.w && y < other.y + other.h && other.y < y + item.h) {
+          y = Math.min(homeMaxRows - item.h, other.y + other.h);
+        }
+      }
+      const rect = { x: item.x, y, w: item.w, h: item.h };
+      placed.push(rect);
+      visiblePositions.set(item.id, y);
+    }
+  }
+
   const upgraded: HomeLayoutEntry[] = [];
   if (addGreeting) {
     upgraded.push({
@@ -136,28 +169,10 @@ function upgradeV2Entries(entries: readonly (Cells & { id: string; hidden: boole
       title: false,
     });
   }
-
-  const raw = entries.map(item => ({
-    id: item.id,
-    x: item.x * homeColumnScale,
-    rawY: item.y * homeRowScale + shift,
-    w: Math.min(homeFineColumns, Math.max(homeMinWidth, item.w * homeColumnScale)),
-    h: Math.min(homeMaxRows, Math.max(homeMinHeight, item.h * homeRowScale)),
-    hidden: item.hidden,
-  }));
-
-  const maxBottom = raw.reduce((max, item) => Math.max(max, item.rawY + item.h), 0);
-  const maxRawY = raw.reduce((max, item) => Math.max(max, item.rawY), 0);
-  const maxH = raw.reduce((max, item) => Math.max(max, item.h), 0);
-  const needsCompress = maxBottom > homeMaxRows;
-  const factor = needsCompress && maxRawY > 0
-    ? Math.max(0, (homeMaxRows - maxH) / maxRawY)
-    : 1;
-
-  for (const item of raw) {
-    const y = needsCompress
-      ? Math.max(0, Math.min(homeMaxRows - item.h, Math.floor(item.rawY * factor)))
-      : item.rawY;
+  for (const item of converted) {
+    const y = item.hidden
+      ? Math.max(0, Math.min(homeMaxRows - item.h, item.rawY))
+      : visiblePositions.get(item.id)!;
     upgraded.push({
       id: item.id,
       x: item.x,

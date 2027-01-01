@@ -243,7 +243,7 @@ test('Home layouts upgrade, validate, merge, and stay with their profile', async
     version: 3,
     widgets: [
       greeting,
-      { id: 'old.tiny', x: 0, y: homeGreetingHeight, w: 10, h: 8, hidden: false },
+      { id: 'old.tiny', x: 0, y: homeGreetingHeight, w: 10, h: 16, hidden: false },
       { id: 'alpha.widget', x: 60, y: homeGreetingHeight + 8, w: 40, h: 64, hidden: true },
     ],
   });
@@ -277,6 +277,23 @@ test('Home layouts upgrade, validate, merge, and stay with their profile', async
   assert.ok(uTop.y <= uDeep.y);
   assert.ok(uTall.h <= homeMaxRows && uTall.y + uTall.h <= homeMaxRows);
 
+  // A tall hidden widget must never affect visible widgets during upgrade.
+  const tallHiddenV2 = {
+    version: 2,
+    widgets: [
+      { id: 'alpha.first', x: 0, y: 0, w: 12, h: 12, hidden: false },
+      { id: 'alpha.second', x: 0, y: 12, w: 12, h: 12, hidden: false },
+      { id: 'alpha.hiddenTall', x: 0, y: 24, w: 12, h: 500, hidden: true },
+    ],
+  };
+  const upgradedTallHidden = readHomeLayout(tallHiddenV2);
+  assert.ok(upgradedTallHidden);
+  assert.equal(homeLayoutSchema.safeParse(upgradedTallHidden).success, true);
+  assert.deepEqual(upgradedTallHidden.widgets[1], { id: 'alpha.first', x: 0, y: homeGreetingHeight, w: 120, h: 96, hidden: false });
+  assert.deepEqual(upgradedTallHidden.widgets[2], { id: 'alpha.second', x: 0, y: homeGreetingHeight + 96, w: 120, h: 96, hidden: false });
+  assert.equal(upgradedTallHidden.widgets[3].hidden, true);
+  assert.ok(upgradedTallHidden.widgets[3].y + upgradedTallHidden.widgets[3].h <= homeMaxRows);
+
   // Save and read back version 3 layout (including card: false and title: false).
   assert.deepEqual(profiles.saveHomeLayout(token, layout), { ok: true, value: null });
   assert.deepEqual(JSON.parse(stored.prepare('SELECT layout FROM core_home_layout').get().layout), layout);
@@ -293,7 +310,7 @@ test('Home layouts upgrade, validate, merge, and stay with their profile', async
       [{ ...existing, x: 81 }],
       [{ ...existing, y: -1 }],
       [{ ...existing, w: 3 }],
-      [{ ...existing, h: 3 }],
+      [{ ...existing, h: 15 }],
       [{ ...existing, y: homeMaxRows - existing.h + 1 }],
       [{ ...existing, h: 1.5 }],
       [{ ...existing, card: true }],

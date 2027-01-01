@@ -233,6 +233,8 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
         await page.mouse.up();
       }
       await expect(page.getByRole('status').filter({ hasText: 'Latest notes, column 51, row 41' })).toBeAttached();
+      const tasks = widgets.getByRole('region', { name: 'Next tasks' });
+      await expect(tasks.locator('.home-widget-toolbar')).toHaveCSS('pointer-events', 'none');
       await notes.getByRole('button', { name: 'Card for Latest notes' }).click();
       await expect(notes).toHaveAttribute('data-card', 'false');
       const hideTasks = widgets.getByRole('button', { name: 'Hide Next tasks', exact: true });
@@ -549,6 +551,7 @@ test('builds a Playground widget, keeps entries across restart, hides and restor
 
     // Hide it on Home and bring it back
     await page.getByRole('button', { name: 'Customize' }).click();
+    await page.getByRole('region', { name: 'Habit Week' }).hover();
     await page.getByRole('button', { name: 'Hide Habit Week' }).click();
     await page.getByRole('button', { name: 'Save layout' }).click();
     await expect(widget).toHaveCount(0);

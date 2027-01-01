@@ -30,12 +30,13 @@ export function gridHeight(rows: number) {
   return `calc(${rowOffset(rows)}rem - var(--space-5))`;
 }
 
-export function widgetPosition({ x, y, w, h }: Cells): CSSProperties {
+export function widgetPosition({ x, y, w, h }: Cells, zIndex?: number): CSSProperties {
   return {
     insetInlineStart: `calc(${100 * x / homeFineColumns}% + ${x / homeFineColumns} * var(--space-5))`,
     insetBlockStart: `${rowOffset(y)}rem`,
     inlineSize: `calc(${100 * w / homeFineColumns}% - ${1 - w / homeFineColumns} * var(--space-5))`,
     blockSize: gridHeight(h),
+    ...(zIndex !== undefined ? { zIndex } : {}),
   };
 }
 
@@ -104,7 +105,7 @@ export function WidgetCard({
   }, [hasCard, position.w, position.h]);
   const style: CSSProperties | undefined = wide || stagger !== undefined
     ? {
-        ...(wide ? widgetPosition(position) : {}),
+        ...(wide ? widgetPosition(position, zIndex) : {}),
         ...(stagger !== undefined ? { '--stagger': stagger } as CSSProperties : {}),
       }
     : undefined;
@@ -132,7 +133,7 @@ export function WidgetCard({
         if (customizing) onSelect?.();
       }}
     >
-      <div className="home-widget-box" style={zIndex !== undefined ? { zIndex } : undefined}>
+      <div className="home-widget-box">
         {hasTitle ? (
           <header className="home-widget-header" data-movable={canDrag}>
             <h2 id={headingId} className="home-widget-title">{widget.title}</h2>

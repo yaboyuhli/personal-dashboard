@@ -150,6 +150,16 @@
   }
 }
 
+:root[data-motion='off'] .welcome-content,
+:root[data-motion='off'] .welcome-ring::before,
+:root[data-motion='off'] .welcome-ring::after {
+  animation: none;
+}
+
+:root[data-motion='off'] .welcome-overlay {
+  transition: none;
+}
+
 html:has(.welcome-overlay) {
   overflow: hidden;
 }

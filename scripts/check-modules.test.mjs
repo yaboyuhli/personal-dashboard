@@ -72,7 +72,7 @@ test('module checker reports the file and reason for broken modules', async () =
 });
 
 function manifest(id, permissions = [`${id}.read`], translations) {
-  return `export default ${JSON.stringify({ id, navigation: 0, permissions: Object.fromEntries(permissions.map(name => [name, name])),
+  return `export default ${JSON.stringify({ id, navigation: 0, icon: 'home', permissions: Object.fromEntries(permissions.map(name => [name, name])),
     translations: translations ?? { en: {
       navigation: id, [`${id}.read`]: 'Read', [`${id}.list`]: 'List',
       [`${id}.a_b`]: 'First', [`${id}.a.b`]: 'Second',

@@ -1,13 +1,12 @@
 import { useState, type CSSProperties } from 'react';
 import {
-  activeTheme, builtInThemes, checkReadability, defaultThemes, fontStacks, glowLimit, modes, radiusLimit,
+  activeTheme, builtInThemes, checkReadability, defaultThemes, fontNames, glowLimit, modes, radiusLimit,
   themeLimit, themeSchema, type Mode, type Palette, type Theme, type ThemeCollection,
 } from '../shared/themes.ts';
 import { themeText as t } from '../shared/theme-text.ts';
 import { useUnsaved } from './unsaved.ts';
 
 const paletteKeys = Object.keys(t.colors) as (keyof Palette)[];
-const fontKeys = Object.keys(fontStacks) as Theme['headingFont'][];
 
 export function Themes({ token, value, change, preview, mode, disabled }: {
   token: string;
@@ -100,9 +99,9 @@ export function Themes({ token, value, change, preview, mode, disabled }: {
       </div>
       {(['headingFont', 'textFont'] as const).map(key => <label key={key}>{t[key]}
         <select disabled={locked} value={draft.theme[key]} onChange={event => {
-          const font = fontKeys.find(option => option === event.target.value);
+          const font = fontNames.find(option => option === event.target.value);
           if (font) update({ ...draft, theme: { ...draft.theme, [key]: font } });
-        }}>{fontKeys.map(font => <option key={font} value={font}>{t.fonts[font]}</option>)}</select>
+        }}>{fontNames.map(font => <option key={font} value={font}>{t.fonts[font]}</option>)}</select>
       </label>)}
       {(['radius', 'glow'] as const).map(key => <label key={key}>{t[key]} {draft.theme[key]}
         <input type="range" disabled={locked} min={0} max={key === 'radius' ? radiusLimit : glowLimit}

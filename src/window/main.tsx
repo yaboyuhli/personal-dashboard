@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { createRoot } from 'react-dom/client';
 import { modules } from '../generated/window.ts';
 import type { ActiveProfile, CallResult, PendingApproval, Permission, ProfileList } from '../shared/bridge.ts';
-import { appearances, defaultPreferences, type ProfilePreferences } from '../shared/profile-preferences.ts';
+import { appearances, defaultPreferences, motions, type ProfilePreferences } from '../shared/profile-preferences.ts';
+import type { IconName } from '../shared/icons.ts';
 import { leaveText } from '../shared/leave-text.ts';
 import en from './en.ts';
 import { Calendar } from './calendar.tsx';
@@ -11,6 +12,7 @@ import { ChatPanel } from './chat.tsx';
 import chatText from './chat-text.ts';
 import { DueDialog, DueList, DueMessage, useDue } from './due.tsx';
 import { Home } from './home.tsx';
+import { Icon } from './icons.tsx';
 import { Search } from './search.tsx';
 import { UnsavedContext } from './unsaved.ts';
 import { Welcome } from './welcome.tsx';
@@ -18,10 +20,13 @@ import { activeTheme, defaultThemes, themeCollectionSchema, type Mode, type Them
 import { applyTheme } from './apply-theme.ts';
 import { Themes } from './themes.tsx';
 import { themeText } from '../shared/theme-text.ts';
+import './fonts.css';
 import './theme.css';
 import './shell.css';
+import './motion.css';
 
 document.title = en.title;
+document.documentElement.dataset.motion = 'calm';
 
 const startPages = [
   { id: 'home', label: en.home },
@@ -44,6 +49,15 @@ function PreferenceFields({ value, change, disabled, preview }: {
           if (appearance) change({ ...value, appearance });
         }}>
         {appearances.map(option => <option key={option} value={option}>{en.appearances[option]}</option>)}
+      </select>
+    </label>
+    <label>{en.motion}
+      <select value={value.motion} disabled={disabled}
+        onChange={event => {
+          const motion = motions.find(option => option === event.target.value);
+          if (motion) change({ ...value, motion });
+        }}>
+        {motions.map(option => <option key={option} value={option}>{en.motions[option]}</option>)}
       </select>
     </label>
     <label>{en.startPage}
@@ -344,6 +358,10 @@ function Workspace({ token, name, controls }: {
   const mode = controls.resolveAppearance(preferences.appearance);
 
   useLayoutEffect(() => {
+    document.documentElement.dataset.motion = preferences.motion;
+  }, [preferences.motion]);
+
+  useLayoutEffect(() => {
     if (welcome === 'loading') return;
     const chosen = activeTheme(themes);
     const preview = selected === 'settings' ? draft : undefined;
@@ -405,8 +423,17 @@ function Workspace({ token, name, controls }: {
   }
 
   const dueList = { token, results: due.results, failed: due.failed, choose };
-  const links = [startPages[0], { id: 'calendar', label: calendarText.title }, ...startPages.slice(1),
-    { id: 'settings', label: en.settings }];
+  const links: { id: string; label: string; icon: IconName }[] = [
+    { id: 'home', label: en.home, icon: 'home' },
+    { id: 'calendar', label: calendarText.title, icon: 'calendar' },
+    ...modules.filter(({ Page }) => Page)
+      .map(({ manifest }) => ({
+        id: 'module:' + manifest.id,
+        label: manifest.translations.en.navigation,
+        icon: manifest.icon,
+      })),
+    { id: 'settings', label: en.settings, icon: 'settings' },
+  ];
 
   return (
     <UnsavedContext.Provider value={report}>
@@ -417,16 +444,17 @@ function Workspace({ token, name, controls }: {
               disabled={controls.busy} onClick={event => {
                 event.currentTarget.focus();
                 setSearching(true);
-              }}>{en.search.title}</button>
+              }}><Icon name="search" /><span>{en.search.title}</span></button>
             <button ref={chatButton} type="button" aria-expanded={chatOpen} aria-controls="chat-panel"
               aria-keyshortcuts="Control+J Meta+J" disabled={controls.busy}
-              onClick={() => setChatOpen(open => !open)}>{chatText.title}</button>
+              onClick={() => setChatOpen(open => !open)}><Icon name="sparkles" /><span>{chatText.title}</span></button>
             <button ref={dueButton} type="button" aria-haspopup="dialog" disabled={controls.busy}
-              onClick={() => setDueOpen(true)}>{en.due.count(due.results?.count ?? 0)}</button>
+              onClick={() => setDueOpen(true)}><Icon name="clock" /><span>{en.due.count(due.results?.count ?? 0)}</span></button>
             {(selected !== 'home' || !due.results?.count) && (due.failed || due.results?.incomplete) &&
               <span className="due-meta" role="status">{due.failed ? en.due.failed : en.due.incomplete}</span>}
+            <div className="nav-highlight" aria-hidden="true" />
             <ul>
-              {links.map(({ id, label }) => (
+              {links.map(({ id, label, icon }) => (
                 <li key={id}>
                   <button type="button" disabled={controls.busy}
                     aria-current={selected === id ? 'page' : undefined}
@@ -436,7 +464,8 @@ function Workspace({ token, name, controls }: {
                         select(id);
                       });
                     }}>
-                    {label}
+                    <Icon name={icon} />
+                    <span>{label}</span>
                   </button>
                 </li>
               ))}
@@ -444,29 +473,31 @@ function Workspace({ token, name, controls }: {
           </nav>
           <div className="workspace-content" data-chat-open={chatOpen || undefined}>
             <main ref={main} tabIndex={-1}>
-              {welcome === 'done' && selected === 'home' && <DashboardHome token={token} name={name}
-                due={due.results?.count ? <section aria-labelledby="home-due-heading">
-                  <h2 id="home-due-heading">{en.due.now}</h2>
-                  <DueList {...dueList} />
-                </section> : null} />}
-              {welcome === 'done' && selected === 'calendar' && <Calendar token={token} choose={choose}
-                add={(id, initialDue) => openModule(id, { initialDue })} />}
-              {welcome === 'done' && Page && <Page key={target?.visit ?? 0} token={token}
-                itemId={target?.itemId} initialDue={target?.initialDue} />}
-              {selected === 'settings' && <>
-                <h1>{en.settings}</h1>
-                <section className="preference-fields" aria-labelledby="profile-preferences-heading">
-                  <h2 id="profile-preferences-heading">{en.profilePreferences}</h2>
-                  <PreferenceFields value={preferences} change={next => void savePreferences(next)}
-                    disabled={savingPreferences || controls.busy} />
-                  {preferenceError && <p role="alert">{preferenceError}</p>}
-                </section>
-                <Themes key={editorVisit} token={token} value={themes} change={setThemes} preview={setDraft}
-                  mode={mode} disabled={controls.busy || themeReadError} />
-                {themeReadError && <p role="alert">{themeText.readError}</p>}
-                <ProfilePicker {...controls} guard={guardProfile} previewAppearance={setSetupMode} />
-                <Permissions token={token} onChange={() => setPermissionVersion(version => version + 1)} />
-              </>}
+              <div key={welcome === 'done' ? selected : 'welcome'} className="page-view">
+                {welcome === 'done' && selected === 'home' && <DashboardHome token={token} name={name}
+                  due={due.results?.count ? <section aria-labelledby="home-due-heading">
+                    <h2 id="home-due-heading">{en.due.now}</h2>
+                    <DueList {...dueList} />
+                  </section> : null} />}
+                {welcome === 'done' && selected === 'calendar' && <Calendar token={token} choose={choose}
+                  add={(id, initialDue) => openModule(id, { initialDue })} />}
+                {welcome === 'done' && Page && <Page key={target?.visit ?? 0} token={token}
+                  itemId={target?.itemId} initialDue={target?.initialDue} />}
+                {selected === 'settings' && <>
+                  <h1>{en.settings}</h1>
+                  <section className="preference-fields" aria-labelledby="profile-preferences-heading">
+                    <h2 id="profile-preferences-heading">{en.profilePreferences}</h2>
+                    <PreferenceFields value={preferences} change={next => void savePreferences(next)}
+                      disabled={savingPreferences || controls.busy} />
+                    {preferenceError && <p role="alert">{preferenceError}</p>}
+                  </section>
+                  <Themes key={editorVisit} token={token} value={themes} change={setThemes} preview={setDraft}
+                    mode={mode} disabled={controls.busy || themeReadError} />
+                  {themeReadError && <p role="alert">{themeText.readError}</p>}
+                  <ProfilePicker {...controls} guard={guardProfile} previewAppearance={setSetupMode} />
+                  <Permissions token={token} onChange={() => setPermissionVersion(version => version + 1)} />
+                </>}
+              </div>
             </main>
             <ChatPanel
               token={token}
@@ -538,7 +569,10 @@ function Shell() {
     appearance === 'system' ? (systemDark ? 'dark' : 'light') : appearance, [systemDark]);
 
   useLayoutEffect(() => {
-    if (!starting && !list?.active) applyTheme(activeTheme(defaultThemes).theme, setupMode ?? resolveAppearance('system'), false);
+    if (!starting && !list?.active) {
+      document.documentElement.dataset.motion = 'calm';
+      applyTheme(activeTheme(defaultThemes).theme, setupMode ?? resolveAppearance('system'), false);
+    }
   }, [starting, list?.active, resolveAppearance, setupMode]);
 
   async function refresh() {

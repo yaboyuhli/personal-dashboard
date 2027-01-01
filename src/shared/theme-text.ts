@@ -15,7 +15,7 @@ export const themeText = {
   glow: 'Glow strength',
   headingFont: 'Heading font',
   textFont: 'Text font',
-  fonts: { sans: 'Sans', serif: 'Serif', rounded: 'Rounded', mono: 'Monospace' },
+  fonts: { sans: 'Sans', serif: 'Serif', rounded: 'Rounded', mono: 'Monospace', elegant: 'Elegant', clean: 'Clean' },
   modes: { light: 'Light', dark: 'Dark' },
   colors: { background: 'Background', card: 'Card', text: 'Text', accent: 'Accent', glow: 'Glow color' },
   roles: {

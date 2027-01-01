@@ -1,0 +1,28 @@
+export const iconNames = [
+  'home',
+  'calendar',
+  'search',
+  'settings',
+  'bell',
+  'list-check',
+  'note',
+  'clock',
+  'sparkles',
+  'plus',
+  'close',
+  'barbell',
+  'salad',
+  'heart',
+  'flame',
+  'droplet',
+  'moon',
+  'sun',
+  'book',
+  'chart',
+  'star',
+  'target',
+  'wallet',
+  'music',
+] as const;
+
+export type IconName = typeof iconNames[number];

@@ -85,6 +85,8 @@ export default {
   profilePreferences: 'Profile preferences',
   appearance: 'Appearance',
   appearances: { system: 'Same as system', light: 'Light', dark: 'Dark' },
+  motion: 'Motion',
+  motions: { calm: 'Calm', lively: 'Lively', off: 'Off' },
   startPage: 'First page',
   unavailableStartPage: 'Unavailable page (opens Home)',
   preferenceReadError: 'Your preferences could not be loaded.',

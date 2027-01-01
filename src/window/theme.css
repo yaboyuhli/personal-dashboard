@@ -1,4 +1,4 @@
-/* Design tokens and calm base styles — logical CSS only, system fonts only. */
+/* Design tokens and calm base styles — logical CSS only. */
 
 :root {
   color-scheme: var(--theme-scheme, light);
@@ -66,28 +66,35 @@ h5,
 h6 {
   margin-block: 0 var(--space-3);
   font-family: var(--font-heading);
-  font-weight: 600;
+  font-weight: var(--heading-weight, 600);
+  font-synthesis-weight: none;
   line-height: var(--leading-tight);
   color: var(--text-primary);
-  letter-spacing: -0.015em;
+  letter-spacing: var(--heading-spacing, -0.015em);
 }
 
 h1 {
-  font-size: var(--text-2xl);
+  font-size: calc(var(--text-2xl) * var(--heading-scale, 1));
 }
 
 h2 {
-  font-size: var(--text-xl);
+  font-size: calc(var(--text-xl) * var(--heading-scale, 1));
 }
 
 h3 {
-  font-size: var(--text-lg);
+  font-size: calc(var(--text-lg) * var(--heading-scale, 1));
 }
 
 h4,
 h5,
 h6 {
   font-size: var(--text-base);
+}
+
+.icon {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  flex-shrink: 0;
 }
 
 /* Focus */
@@ -328,8 +335,13 @@ nav button[aria-current='page'],
 nav a[aria-current='page'] {
   color: var(--text-primary);
   font-weight: 600;
-  background-color: var(--accent-soft);
-  border-color: var(--border-subtle);
+  background-color: transparent;
+  border-color: transparent;
+}
+
+nav button[aria-current='page'] .icon,
+nav a[aria-current='page'] .icon {
+  color: var(--accent);
 }
 
 /* Reduced motion */

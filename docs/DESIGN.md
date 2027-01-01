@@ -55,7 +55,7 @@ After a successful draft, write or external operation from the window or AI gate
 ## 4. Profiles and data
 - One folder per profile: database, secrets, assets, backups.
 - Switching profiles cancels work, ends AI sessions, drops pending approvals and closes the database. Late results from the old profile are thrown away.
-- Profile creation saves appearance and the first page together before the profile is listed. Settings saves both preferences per profile through the checked window bridge. Missing or damaged preferences use the system appearance and Home.
+- Profile creation saves appearance, motion (`calm`, `lively` or `off`, defaulting to `calm`) and the first page together before the profile is listed. Settings saves preferences per profile through the checked window bridge. Missing or damaged preferences use the system appearance, `calm` motion and Home.
 - The shell applies appearance before showing the workspace and opens the stored page after the daily welcome. It opens Home if that page is unavailable, keeping the stored choice.
 - The PIN locks the screen. It does not encrypt data, and the app says so.
 - Before a data upgrade: back up, upgrade in a transaction, check, keep the backup. A failure restores it. An older app refuses newer data.
@@ -95,7 +95,7 @@ Every risk level needs a granted permission. `read` and `draft` then run without
 ## 6. Customize mode
 Creation happens on the dashboard, not in a separate Playground. The user clicks Customize or asks the AI, and a draft appears where it will live. The user publishes or discards it, and can undo.
 
-- Themes are versioned, checked data stored per profile. Settings previews that data across the window, and appearance independently chooses the light or dark palette. The assistant will create themes and assemble widgets from ready parts using the same checked data.
+- Themes are versioned, checked data stored per profile. Settings previews that data across the window, and appearance independently chooses the light or dark palette. Bundled Instrument Serif (`elegant`) and Instrument Sans (`clean`) fonts are loaded locally alongside system stacks; Instrument Serif headings render at weight 400. Navigation and modules use bundled Tabler icons from a shared icon list checked against each module manifest. Motion is CSS-only, driven by `data-motion` on the document element and disabled when set to `off` or when system reduced motion is active. The assistant will create themes and assemble widgets from ready parts using the same checked data.
 - Extra AI tools here: list components, read draft, save draft, check draft, show preview.
 - Drafts use sample data unless the user allows real data.
 - Widgets with code written by an AI are a later step and need their own design review.

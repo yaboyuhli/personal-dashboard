@@ -27,6 +27,11 @@ export const iconNames = [
   'target',
   'wallet',
   'music',
+  'move',
+  'card',
+  'heading',
+  'bring-front',
+  'send-back',
 ] as const;
 
 export type IconName = typeof iconNames[number];

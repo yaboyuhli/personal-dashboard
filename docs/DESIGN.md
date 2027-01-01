@@ -109,11 +109,13 @@ The Playground lets users start from built-in examples or work with the assistan
 
 Recipe values can use local weekdays and measure days since a saved date, and a week part groups editable entries from Monday to Sunday.
 
+Sliders save kept state after interaction, and boards move cards through the existing entry edit operation while displaying saved values. Clocks pause while hidden, and interactive effects follow the app's motion setting.
+
 Data with `keep_samples` saves its samples in order when it first reaches Home, in the same transaction as the recipe. This is for agreed content such as plans. Saved samples need real dates, and data that has already been on Home stays empty if the user clears it. A body part uses the drawing renderer to show front and back and colour muscles from matching entries, with optional muscle selection.
 
 ## 7. Home
-- Home uses a 12-column grid with 2rem rows. In Customize, pointer and keyboard controls move or resize widgets in cells, pushing collisions down and preserving gaps. Under 56rem, widgets stack in row and column order at natural height, with move and resize disabled.
-- Core checks the version 2 layout on read and save, and converts older ordered lists on read. Unavailable widgets stay in the layout without blocking placement, and new or displaced returning widgets use the first free place. Save keeps the layout per profile, and the latest save can be undone until Home is left.
+- Home uses a full-width 120-column canvas with 0.25rem rows (10×8 fine cells per legacy 12-column, 2rem cell). In Customize, widgets and the built-in `home.greeting` item can be freely placed, overlapped in array-order layers, resized from all sides/corners with snapping (Alt to bypass), styled without a card or title, and undone up to 50 steps before saving; under 56rem, widgets stack in reading order with Card, Title and Hide still available.
+- Core checks the version 3 layout on read and save, and upgrades version 2 and older ordered lists in memory on read (placing `home.greeting` at the top and shifting existing widgets down). Unavailable widgets stay in the layout without blocking placement, and new or returning hidden widgets use the first free place. Save keeps the layout per profile, and the latest save can be undone until Home is left.
 - Welcome: a spinning circle and "Hi <profile name>". It plays on the first open of the day for about two seconds, can be skipped, and respects the system's reduced-motion setting.
 - Words of wisdom with a source.
 - Optional, later: a hadith, saying or short story from the Imams. The translation is shown exactly, with its source and grading, and no added summary. Entries come from a collection chosen by a trusted person, with permission to reuse the translation. AI never writes, rewords or grades them.

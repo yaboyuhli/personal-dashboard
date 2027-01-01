@@ -490,6 +490,62 @@ const trainingWeek: Recipe = {
   ] },
 };
 
+const projectBoard: Recipe = {
+  version: 1, title: 'Project board', icon: 'list-check', size: { w: 8, h: 14 }, state: [],
+  data: [{
+    id: 'cards', name: 'Cards', keep_samples: false,
+    fields: [
+      { id: 'title', name: 'Card', type: 'text', required: true },
+      { id: 'stage', name: 'Stage', type: 'choice', choices: ['To do', 'Doing', 'Done'] },
+    ],
+    samples: [{ title: 'Sketch ideas' }, { title: 'Build a prototype', stage: 'Doing' }, { title: 'Set a goal', stage: 'Done' }],
+  }],
+  view: { part: 'column', parts: [
+    { part: 'form', to: 'cards', fields: ['title'], button: 'Add card' },
+    { part: 'board', name: 'Stages', of: 'cards', column: 'stage', title: 'title', can_remove: true },
+  ] },
+};
+
+const decideForMe: Recipe = {
+  version: 1, title: 'Decide for me', icon: 'sparkles', size: { w: 4, h: 15 },
+  state: [{ id: 'result', name: 'Result', type: 'text', start: '' }],
+  data: [{
+    id: 'options', name: 'Options',
+    fields: [{ id: 'label', name: 'Option', type: 'text', required: true }],
+    samples: ['Take a walk', 'Read a chapter', 'Make tea'].map(label => ({ label })),
+  }],
+  view: { part: 'column', parts: [
+    { part: 'text', style: 'big_number', text: [{ state: 'result' }] },
+    { part: 'button', name: 'Pick for me', strong: true, press: [
+      { do: 'pick_random', from: 'options', field: 'label', state: 'result' }, { do: 'celebrate' },
+    ] },
+    { part: 'form', to: 'options', fields: ['label'], button: 'Add option' },
+    { part: 'list', of: 'options', title: 'label', can_remove: true },
+  ] },
+};
+
+const commandCenter: Recipe = {
+  version: 1, title: 'Command center', icon: 'clock', size: { w: 6, h: 18 },
+  state: [
+    { id: 'energy', name: 'Energy', type: 'number', start: 50, keep: true },
+    { id: 'mode', name: 'Mode', type: 'text', start: 'Focus' },
+  ],
+  data: [{
+    id: 'goals', name: 'Goals', keep_samples: true,
+    fields: [{ id: 'title', name: 'Goal', type: 'text' }, { id: 'done', name: 'Done', type: 'yesno' }],
+    samples: ['Finish one priority', 'Make something', 'Take a break'].map(title => ({ title, done: false })),
+  }],
+  view: { part: 'column', parts: [
+    { part: 'row', align: 'spread', parts: [
+      { part: 'clock', name: 'Local time', style: 'rings', seconds: true },
+      { part: 'slider', name: 'Energy', state: 'energy', min: 0, max: 100, unit: '%', style: 'dial' },
+    ] },
+    { part: 'choice', name: 'Mode', state: 'mode', options: ['Focus', 'Create', 'Rest'] },
+    { part: 'text', style: 'title', text: "Today's goals" },
+    { part: 'list', of: 'goals', title: 'title', check: 'done' },
+  ] },
+};
+
 export const examples: readonly Recipe[] = [
   workoutMuscles,
   habitWeek,
@@ -498,4 +554,7 @@ export const examples: readonly Recipe[] = [
   spending,
   readingLog,
   trainingWeek,
+  projectBoard,
+  decideForMe,
+  commandCenter,
 ];

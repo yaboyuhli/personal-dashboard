@@ -290,7 +290,7 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(page.getByRole('region', { name: 'Latest notes' }).getByText('Groceries')).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { sawLoading: boolean }).sawLoading)).toBe(false);
 
-    await test.step('Move, resize, drag, hide and save Home widgets', async () => {
+    await test.step('Move, resize, drag, overlap, card off, hide and save Home widgets', async () => {
       const widgets = page.getByRole('group', { name: 'Widgets', exact: true });
       await page.getByRole('button', { name: 'Customize', exact: true }).press('Enter');
       const notes = widgets.getByRole('region', { name: 'Latest notes' });
@@ -299,10 +299,10 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
       await move.scrollIntoViewIfNeeded();
       await move.press('ArrowDown');
       await expect(move).toBeFocused();
-      await expect(page.getByRole('status').filter({ hasText: 'Latest notes, column 7, row 2' })).toBeAttached();
+      await expect(page.getByRole('status').filter({ hasText: 'Latest notes, column 61, row 41' })).toBeAttached();
       await resize.scrollIntoViewIfNeeded();
       await resize.press('ArrowDown');
-      await expect(page.getByRole('status').filter({ hasText: '6 columns wide, 13 rows high' })).toBeAttached();
+      await expect(page.getByRole('status').filter({ hasText: '60 columns wide, 104 rows high' })).toBeAttached();
 
       await move.scrollIntoViewIfNeeded();
       await notes.evaluate(widget => Promise.allSettled(widget.getAnimations().map(({ finished }) => finished)));
@@ -317,7 +317,11 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
       } finally {
         await page.mouse.up();
       }
-      await expect(page.getByRole('status').filter({ hasText: 'Latest notes, column 6, row 2' })).toBeAttached();
+      await expect(page.getByRole('status').filter({ hasText: 'Latest notes, column 51, row 41' })).toBeAttached();
+      const tasks = widgets.getByRole('region', { name: 'Next tasks' });
+      await expect(tasks.locator('.home-widget-toolbar')).toHaveCSS('pointer-events', 'none');
+      await notes.getByRole('button', { name: 'Card for Latest notes' }).click();
+      await expect(notes).toHaveAttribute('data-card', 'false');
       const hideTasks = widgets.getByRole('button', { name: 'Hide Next tasks', exact: true });
       await hideTasks.scrollIntoViewIfNeeded();
       await hideTasks.press('Enter');
@@ -369,7 +373,7 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(page.getByRole('region', { name: 'Due now' }).getByText('Call mum')).toBeVisible();
     await expect(message).toHaveCount(0);
   } finally {
-    const cancel = first.windows()[0]?.locator('.home-header').getByRole('button', { name: 'Cancel', exact: true });
+    const cancel = first.windows()[0]?.locator('.home-bar').getByRole('button', { name: 'Cancel', exact: true });
     if (await cancel?.isVisible()) await cancel.click({ timeout: 2_000 });
     await first.close();
   }
@@ -394,16 +398,17 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(nav.getByRole('button', { name: 'Due (0)', exact: true })).toBeVisible();
     const notes = widgets.getByRole('region', { name: 'Latest notes' });
     await expect(widgets).toHaveAttribute('data-wide', 'true');
+    await expect(notes).toHaveAttribute('data-card', 'false');
     const gap = await widgets.evaluate(grid => parseFloat(getComputedStyle(grid).columnGap));
-    await expect(notes).toHaveCSS('inset-block-start', '32px');
-    await expect(notes).toHaveCSS('height', `${13 * 32 - gap}px`);
+    await expect(notes).toHaveCSS('inset-block-start', '160px');
+    await expect(notes).toHaveCSS('height', `${104 * 4 - gap}px`);
     const gridBox = (await widgets.boundingBox())!;
     const notesBox = (await notes.boundingBox())!;
-    expect(notesBox.x - gridBox.x).toBeCloseTo(5 * (gridBox.width + gap) / 12, 1);
-    await expect(widgets.getByRole('heading')).toHaveText(['Latest notes']);
+    expect(notesBox.x - gridBox.x).toBeCloseTo(50 * (gridBox.width + gap) / 120, 1);
+    await expect(widgets.getByRole('heading', { level: 2 })).toHaveText(['Greeting', 'Latest notes']);
     await page.getByRole('button', { name: 'Customize', exact: true }).press('Enter');
     await page.getByRole('button', { name: 'Add back' }).press('Enter');
-    await expect(widgets.getByRole('heading')).toHaveText(['Latest notes', 'Next tasks']);
+    await expect(widgets.getByRole('heading', { level: 2 })).toHaveText(['Greeting', 'Latest notes', 'Next tasks']);
     await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
     await nav.getByRole('button', { name: 'Tasks', exact: true }).click();
     const permission = page.getByRole('checkbox', { name: 'Change tasks' });
@@ -573,8 +578,8 @@ test('task widget leaving, unticking, focus transfer, motion off, and widget dra
     // Pointer-dragging the first widget below the second keeps the move.
     const widgets = page.getByRole('group', { name: 'Widgets', exact: true });
     await page.getByRole('button', { name: 'Customize', exact: true }).click();
-    const firstWidget = widgets.locator('section.home-widget').nth(0);
-    const secondWidget = widgets.locator('section.home-widget').nth(1);
+    const firstWidget = widgets.getByRole('region', { name: 'Next tasks' });
+    const secondWidget = widgets.getByRole('region', { name: 'Latest notes' });
     const firstHeader = firstWidget.locator('.home-widget-header');
     const firstBox = (await firstHeader.boundingBox())!;
     const secondBox = (await secondWidget.boundingBox())!;
@@ -603,7 +608,7 @@ test('task widget leaving, unticking, focus transfer, motion off, and widget dra
     await expect(second).toHaveCount(0);
     await expect(third).toBeFocused();
   } finally {
-    const cancel = app.windows()[0]?.locator('.home-header').getByRole('button', { name: 'Cancel', exact: true });
+    const cancel = app.windows()[0]?.locator('.home-bar').getByRole('button', { name: 'Cancel', exact: true });
     if (await cancel?.isVisible()) await cancel.click({ timeout: 2_000 });
     await app.close();
   }
@@ -660,6 +665,7 @@ test('builds a Playground widget, keeps entries across restart, hides and restor
 
     // Hide it on Home and bring it back
     await page.getByRole('button', { name: 'Customize' }).click();
+    await page.getByRole('region', { name: 'Habit Week' }).hover();
     await page.getByRole('button', { name: 'Hide Habit Week' }).click();
     await page.getByRole('button', { name: 'Save layout' }).click();
     await expect(widget).toHaveCount(0);

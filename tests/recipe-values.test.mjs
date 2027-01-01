@@ -6,10 +6,12 @@ import { checkRecipe } from '../src/modules/playground/recipe.ts';
 import { body, bodyShapes } from '../src/modules/playground/body.ts';
 import {
   bodyMarks,
+  boardColumns,
   colorOf,
   compare,
   localDay,
   runActions,
+  sliderCommit,
   sampleEntries,
   daysLeft, daysOf, fieldText, groupsOf, select, sharesOf, sorted,
   startState,
@@ -20,6 +22,76 @@ import {
 function makeContext(recipe, entries, state, now) {
   return { recipe, entries, state: state ?? startState(recipe), now };
 }
+
+const interactive = {
+  ...example,
+  state: [{ id: 'level', name: 'Level', type: 'number', start: 0 }, { id: 'picked', name: 'Picked', type: 'text', start: '' }],
+  data: [{ id: 'cards', name: 'Cards', fields: [
+    { id: 'title', name: 'Title', type: 'text' },
+    { id: 'stage', name: 'Stage', type: 'choice', choices: ['To do', 'Doing', 'Done'] },
+  ] }],
+};
+const board = { part: 'board', name: 'Stages', of: 'cards', column: 'stage', title: 'title' };
+
+test('sliders, switches and boards reject invalid ranges, options and column fields', () => {
+  const check = (view, overrides) => checkRecipe({ ...interactive, view, ...overrides });
+  const slider = { part: 'slider', name: 'Level', state: 'level', min: 0, max: 1, step: 0.1, style: 'dial' };
+  assert.equal(check(slider).ok, true);
+  for (const range of [{ max: 0 }, { max: -1 }, { step: 0 }, { step: 0.3 }, { step: 0.0001 }, { min: 0.1 }]) {
+    assert.equal(check({ ...slider, ...range }).ok, false);
+  }
+
+  const choice = { part: 'choice', name: 'Choice', state: 'picked', options: ['A', 'B'] };
+  assert.equal(check(choice).ok, true);
+  for (const options of [['A'], ['A', 'A'], ['A', 'B', 'C', 'D', 'E', 'F', 'G']]) {
+    assert.equal(check({ ...choice, options }).ok, false);
+  }
+  assert.equal(check(choice, { state: [{ ...interactive.state[1], start: 'C' }] }).ok, false);
+
+  assert.equal(check(board).ok, true);
+  assert.equal(check({ ...board, column: 'title' }).ok, false);
+  for (const choices of [['A'], ['A', 'A'], ['A', 'B', 'C', 'D', 'E', 'F']]) {
+    const data = structuredClone(interactive.data);
+    data[0].fields[1].choices = choices;
+    assert.equal(check(board, { data }).ok, false);
+  }
+});
+
+test('random picks skip the current result when alternatives exist and leave an empty source alone', () => {
+  const action = { do: 'pick_random', from: 'cards', field: 'title', state: 'picked' };
+  const rows = ['A', 'A', 'B', 'C'].map((title, id) => ({ id: String(id), collection: 'cards', values: { title }, created_at: '' }));
+  const now = new Date();
+  const pick = (rows, picked, random) => runActions(makeContext(interactive, rows, { picked }, now), [action], random).state.picked;
+  assert.equal(pick(rows, 'A', () => 0), 'B');
+  assert.equal(pick(rows, 'A', () => 0.99), 'C');
+  assert.equal(pick(rows.slice(0, 1), 'A', () => 0), 'A');
+  assert.equal(pick([], 'B', () => assert.fail('Empty choices should not use randomness')), 'B');
+});
+
+test('a pick reveals and celebrates a result only when there is an option', () => {
+  const actions = [{ do: 'pick_random', from: 'cards', field: 'title', state: 'picked' }, { do: 'celebrate' }];
+  const now = new Date();
+  const empty = runActions(makeContext(interactive, [], undefined, now), actions);
+  assert.deepEqual([empty.celebrate, empty.picks], [false, []]);
+  const rows = [{ id: '1', collection: 'cards', values: { title: 'A' }, created_at: '' }];
+  const picked = runActions(makeContext(interactive, rows, undefined, now), actions, () => 0);
+  assert.deepEqual([picked.celebrate, picked.picks, picked.state.picked], [true, ['picked'], 'A']);
+});
+
+test('a slider interrupted by a lock retains its draft until it can commit', () => {
+  const queued = sliderCommit(0, true, false);
+  assert.deepEqual(queued, { pending: 0, value: undefined });
+  assert.deepEqual(sliderCommit(queued.pending, false, true), { pending: undefined, value: 0 });
+  assert.deepEqual(sliderCommit(5, false, false), { pending: undefined, value: undefined });
+});
+
+test('a board keeps unassigned cards in its first column in saved order', () => {
+  const rows = [{ stage: 'To do' }, {}, { stage: 'Done' }, { stage: null }]
+    .map((values, id) => ({ id: String(id), collection: 'cards', values, created_at: '' }));
+  const columns = boardColumns(makeContext(interactive, rows, undefined, new Date()), board);
+  assert.deepEqual(columns.map(({ label, entries }) => [label, entries.map(({ id }) => id)]),
+    [['To do', ['0', '1', '3']], ['Doing', []], ['Done', ['2']]]);
+});
 
 test('body marks use groups and case, ignore unknown names and keep the first matching colour', () => {
   const names = [...new Set(body.map(({ muscle }) => muscle))];

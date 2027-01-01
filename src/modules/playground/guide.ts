@@ -30,6 +30,13 @@ Lists
 - A list shows entries in the order they were saved, or the latest first with "newest_first". "sort" orders them by a field instead: "up" is soonest, lowest or A first.
 - "days_left" names a date field and shows how far away it is, such as "in 15 days", for countdowns and deadlines.
 - "week" groups entries Monday through Sunday by a required choice field with exactly those seven English names. Build plans as editable data with one entry per weekday and muscle or meal, and give samples for all seven days.
+- "board" is for anything with stages. Use a choice field with 2 to 5 stages as "column". Cards without a stage begin in the first column.
+
+Controls
+- "slider" sets a number state for a level or goal. Use a line or dial with up to 1000 whole steps (default step 1).
+- "choice" switches between 2 to 6 modes in a text state. Start empty or with a listed option.
+- "clock" shows local time as digits or rings. Set "seconds" to false for minute updates.
+- "pick_random" makes decisions from a text or choice field and puts the result in text state. "celebrate" adds a small burst from the pressed control.
 
 Charts
 - "chart" shows a number over time as a line or bars. "shares" shows how a whole is divided by a field, as a ring with a legend, such as money by category; without "field" it counts entries.

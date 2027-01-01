@@ -44,7 +44,7 @@ test('the assistant drafts a theme, fixes readability, and only the user keeps o
       const outputs = input.slice(lastUser + 1).filter(entry => entry.type === 'function_call_output');
       if (!secondDraft) {
         switch (outputs.length) {
-          case 0: use('themes_format', 'call-format', null); break;
+          case 0: use('themes_format', 'call-format', {}); break;
           case 1: use('themes_draft', 'call-unreadable', { theme: unreadable }); break;
           case 2:
             problems.push(...JSON.parse(String(outputs[1].output)).problems);

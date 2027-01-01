@@ -18,7 +18,7 @@ test('the assistant builds and corrects a widget, and only the user puts it on H
       }]);
       const outputs = input.filter((entry: { type?: string }) => entry.type === 'function_call_output');
       switch (outputs.length) {
-        case 0: use('playground_format', 'call-format', null); break;
+        case 0: use('playground_format', 'call-format', {}); break;
         case 1: use('playground_draft', 'call-broken', { id: null, recipe: broken }); break;
         case 2:
           problems.push(...JSON.parse(String(outputs[1].output)).problems);

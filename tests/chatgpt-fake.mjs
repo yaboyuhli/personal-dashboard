@@ -101,6 +101,11 @@ export async function fakeChatGPT(options = {}) {
             store: false, stream: true, model: 'fake-model',
             include: ['reasoning.encrypted_content'],
           });
+          if (tools?.some(group => group.tools?.some(tool => tool.parameters?.type !== 'object'))) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: { code: 'invalid_function_parameters' } }));
+            return;
+          }
           res.setHeader('Content-Type', 'text/event-stream');
           if (hold) {
             held = res;
@@ -115,9 +120,9 @@ export async function fakeChatGPT(options = {}) {
             res.end();
             return;
           }
-          const call = (id, text) => ({
+          const call = (id, title) => ({
             type: 'function_call', namespace: 'dashboard', name: 'tool_0', call_id: id,
-            arguments: JSON.stringify(text),
+            arguments: JSON.stringify({ title }),
           });
           const outputs = input.filter(entry => entry.type === 'function_call_output');
           assert.equal(input[0].content, 'Try both tools');
@@ -162,7 +167,7 @@ export async function fakeChatGPT(options = {}) {
     finishHeld() {
       held.end('data: ' + JSON.stringify({ type: 'response.output_text.delta', delta: 'Late text' }) + '\n\n' +
         'data: ' + JSON.stringify({ type: 'response.completed', response: { output: [{
-          type: 'function_call', name: 'tool_0', call_id: 'late', arguments: '"Late tool"',
+          type: 'function_call', name: 'tool_0', call_id: 'late', arguments: JSON.stringify({ title: 'Late tool' }),
         }] } }) + '\n\n');
     },
     close: () => { server.close(); server.closeAllConnections(); },

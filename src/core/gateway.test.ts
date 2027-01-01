@@ -8,9 +8,9 @@ const operation = {
   name: 'tasks.add',
   permission: 'tasks.write',
   risk: 'write' as const,
-  input: z.string(),
+  input: z.strictObject({ title: z.string() }),
   output: z.string(),
-  run: (input: unknown) => input,
+  run: (input: unknown): unknown => (input as { title: string }).title,
 };
 
 function setup(options: Partial<Parameters<typeof gateway>[0]> = {}) {
@@ -24,7 +24,7 @@ function setup(options: Partial<Parameters<typeof gateway>[0]> = {}) {
   const gate = gateway({
     operations: [operation], permissions, profile: { signal: profile.signal }, ...options,
   });
-  return { gate, permissions, profile, caller, call: (input: unknown = 'task') =>
+  return { gate, permissions, profile, caller, call: (input: unknown = { title: 'task' }) =>
     gate.call('tasks_add', input, caller.signal) };
 }
 
@@ -218,17 +218,42 @@ test('profile abort drops an in-flight result', async () => {
 test('concurrent async input parsing opens one approval and refuses the other', async () => {
   const release = deferred<void>();
   const { gate, call } = setup({ operations: [{
-    ...operation, input: z.string().refine(async () => { await release.promise; return true; }),
+    ...operation, input: z.strictObject({ title: z.string() }).refine(async () => { await release.promise; return true; }),
   }] });
-  const first = call('first');
-  const second = rejects(call('second'), 'APPROVAL_BUSY');
+  const first = call({ title: 'first' });
+  const second = rejects(call({ title: 'second' }), 'APPROVAL_BUSY');
   release.resolve();
   await setImmediate();
   const approval = pending(gate);
-  assert.equal(approval.input, 'first');
+  assert.deepEqual(approval.input, { title: 'first' });
   await second;
-  await rejects(call('third'), 'APPROVAL_BUSY');
+  await rejects(call({ title: 'third' }), 'APPROVAL_BUSY');
   assert.equal(gate.decide(approval.id, true), true);
   assert.equal(await first, 'first');
   assert.equal(gate.pending(), undefined);
+});
+
+test('a tool without input is described as an object and accepts {} or null only', async () => {
+  const received: unknown[] = [];
+  const { gate, caller } = setup({ operations: [{
+    ...operation,
+    name: 'tasks.info',
+    risk: 'read',
+    input: z.null(),
+    run(input) { received.push(input); return 'ok'; },
+  }] });
+  assert.deepEqual(gate.tools(), [{
+    name: 'tasks_info',
+    risk: 'read',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  }]);
+  assert.equal(await gate.call('tasks_info', {}, caller.signal), 'ok');
+  assert.equal(await gate.call('tasks_info', null, caller.signal), 'ok');
+  assert.deepEqual(received, [null, null]);
+  await rejects(gate.call('tasks_info', { a: 1 }, caller.signal), 'INVALID_INPUT');
+});
+
+test('non-object offered tool schemas fail at creation unless window-only', () => {
+  assert.throws(() => setup({ operations: [{ ...operation, input: z.string() }] }));
+  assert.doesNotThrow(() => setup({ operations: [{ ...operation, input: z.string(), windowOnly: true }] }));
 });

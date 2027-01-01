@@ -434,8 +434,8 @@ test('successful window and AI changes are grouped for the active profile', asyn
   const events = [];
   const draft = {
     name: 'alpha.save', moduleId: 'alpha', risk: 'draft', permission: 'alpha.write',
-    input: z.boolean(), output: z.null(),
-    run(fail, { database }) {
+    input: z.strictObject({ fail: z.boolean() }), output: z.null(),
+    run({ fail }, { database }) {
       if (fail) throw new Error('Save failed');
       database.prepare('INSERT INTO alpha_items DEFAULT VALUES').run();
       return null;
@@ -454,9 +454,9 @@ test('successful window and AI changes are grouped for the active profile', asyn
   assert.equal(first.ok, true);
   const { token } = first.value;
   assert.equal(profiles.setPermission(token, draft.permission, true).ok, true);
-  const save = fail => profiles.call(operations, token, draft.name, fail);
+  const save = fail => profiles.call(operations, token, draft.name, { fail });
   const [windowResult, aiResult] = await Promise.all([
-    save(false), profiles.callTool('alpha_save', false, new AbortController().signal),
+    save(false), profiles.callTool('alpha_save', { fail: false }, new AbortController().signal),
   ]);
   assert.deepEqual(windowResult, { ok: true, value: null });
   assert.equal(aiResult, null);

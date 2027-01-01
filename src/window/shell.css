@@ -25,3 +25,15 @@ aside ul, nav ul {
 button[aria-current="page"] {
   font-weight: bold;
 }
+
+dialog {
+  max-inline-size: min(36rem, 85vw);
+  overflow-wrap: anywhere;
+}
+
+dialog pre {
+  max-block-size: 45vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

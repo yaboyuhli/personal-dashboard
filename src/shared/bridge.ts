@@ -5,8 +5,25 @@ export const profileChannels = {
   switch: 'dashboard:profiles:switch',
 } as const;
 
+export const approvalChanged = 'dashboard:approval-changed';
+export const accessChannels = {
+  list: 'dashboard:permissions:list',
+  set: 'dashboard:permissions:set',
+  pending: 'dashboard:approval:pending',
+  decide: 'dashboard:approval:decide',
+} as const;
+
+export type Permission = { name: string; label: string; granted: boolean };
+export type PendingApproval = {
+  id: string;
+  label: string;
+  risk: 'write' | 'external';
+  input: unknown;
+};
+
 export type ErrorCode = 'FORBIDDEN' | 'UNKNOWN_OPERATION' | 'INVALID_INPUT' | 'FAILED' |
-  'PROFILE_CHANGED' | 'PROFILE_UNAVAILABLE' | 'NEWER_DATA';
+  'PROFILE_CHANGED' | 'PROFILE_UNAVAILABLE' | 'NEWER_DATA' |
+  'DAMAGED_DATA' | 'BACKUP_FAILED' | 'UPGRADE_FAILED' | 'RESTORE_FAILED';
 
 export type CallResult<T = unknown> = { ok: true; value: T } | { ok: false; code: ErrorCode };
 export type Profile = { id: string; name: string | null };
@@ -15,6 +32,11 @@ export type ProfileList = { profiles: Profile[]; active: ActiveProfile | null; l
 
 export interface Dashboard {
   call(token: string, operation: string, input: unknown): Promise<CallResult>;
+  listPermissions(token: string): Promise<CallResult<Permission[]>>;
+  setPermission(token: string, name: string, granted: boolean): Promise<CallResult<null>>;
+  pendingApproval(token: string): Promise<CallResult<PendingApproval | null>>;
+  decideApproval(token: string, id: string, approve: boolean): Promise<CallResult<boolean>>;
+  onApprovalChanged(listener: () => void): () => void;
   listProfiles(): Promise<CallResult<ProfileList>>;
   createProfile(token: string | null, name: string): Promise<CallResult<ActiveProfile>>;
   switchProfile(token: string | null, id: string): Promise<CallResult<ActiveProfile>>;

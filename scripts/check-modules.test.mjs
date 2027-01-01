@@ -20,6 +20,10 @@ test('module checker reports the file and reason for broken modules', async () =
       ['tool collision', { 'alpha/contracts.ts': contracts('alpha.a_b', 'alpha.a.b') }, 'alpha/contracts.ts', /AI tool name collision/],
       ['missing en', { 'alpha/manifest.ts': manifest('alpha', ['alpha.read'], {}) }, 'alpha/manifest.ts', /translations\.en/],
       ['missing en navigation', { 'alpha/manifest.ts': manifest('alpha', ['alpha.read'], { en: {} }) }, 'alpha/manifest.ts', /missing en navigation text/],
+      ['missing permission label', { 'alpha/manifest.ts': manifest('alpha', ['alpha.read'], { en: { navigation: 'Alpha' } }) },
+        'alpha/manifest.ts', /missing English label for permission/],
+      ['missing operation label', { 'alpha/contracts.ts': contracts('alpha.other') },
+        'alpha/contracts.ts', /missing English label for operation/],
       ['foreign module', { 'alpha/ui.ts': "export {default} from '../beta/ui.ts'" }, 'alpha/ui.ts', /imports another module/],
       ['ui core', { 'alpha/ui.ts': "void import('./core.ts')" }, 'alpha/ui.ts', /ui cannot import core/],
       ['ui node', { 'alpha/ui.ts': "require('node:fs')" }, 'alpha/ui.ts', /ui cannot import Node or Electron/],
@@ -57,8 +61,12 @@ test('module checker reports the file and reason for broken modules', async () =
   }
 });
 
-function manifest(id, permissions = [`${id}.read`], translations = { en: { navigation: id } }) {
-  return `export default ${JSON.stringify({ id, navigation: 0, permissions, translations })}`;
+function manifest(id, permissions = [`${id}.read`], translations) {
+  return `export default ${JSON.stringify({ id, navigation: 0, permissions: Object.fromEntries(permissions.map(name => [name, name])),
+    translations: translations ?? { en: {
+      navigation: id, [`${id}.read`]: 'Read', [`${id}.list`]: 'List',
+      [`${id}.a_b`]: 'First', [`${id}.a.b`]: 'Second',
+    } } })}`;
 }
 
 function contracts(...names) {

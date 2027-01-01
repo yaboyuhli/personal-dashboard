@@ -3,7 +3,7 @@ import { build } from 'vite';
 await build();
 
 for (const entry of [
-  { input: 'src/core/main.ts', format: 'es', name: 'main.mjs' },
+  { input: 'src/core/entry.ts', format: 'es', name: 'main.mjs' },
   { input: 'src/preload.ts', format: 'cjs', name: 'preload.cjs' },
 ]) {
   await build({

@@ -1,14 +1,112 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { modules } from '../generated/window.ts';
-import type { ActiveProfile, CallResult, ProfileList } from '../shared/bridge.ts';
+import type { ActiveProfile, CallResult, PendingApproval, Permission, ProfileList } from '../shared/bridge.ts';
 import en from './en.ts';
 import './shell.css';
 
 document.title = en.title;
 
+function ApprovalDialog({ approval, decide }: {
+  approval: PendingApproval;
+  decide: (approve: boolean) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const refuse = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    dialog.current?.showModal();
+    refuse.current?.focus();
+  }, []);
+
+  return (
+    <dialog ref={dialog} aria-labelledby="approval-heading" onCancel={event => {
+      event.preventDefault();
+      decide(false);
+    }}>
+      <h2 id="approval-heading">{en.approval}</h2>
+      <p>{approval.label}</p>
+      <p>{en.risk} · {en.risks[approval.risk]}</p>
+      <pre tabIndex={0}>{JSON.stringify(approval.input, null, 2)}</pre>
+      <button ref={refuse} onClick={() => decide(false)}>{en.refuse}</button>{' '}
+      <button onClick={() => decide(true)}>{en.approve}</button>
+    </dialog>
+  );
+}
+
+function Access({ token, onApprove }: { token: string; onApprove: () => void }) {
+  const bridge = window.dashboard;
+  const [permissions, setPermissions] = useState<Permission[]>([]);
+  const [approval, setApproval] = useState<PendingApproval | null>(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const deciding = useRef(false);
+
+  useEffect(() => {
+    let live = true;
+    let request = 0;
+    async function refreshApproval() {
+      const version = ++request;
+      const result = await bridge.pendingApproval(token);
+      if (live && version === request && result.ok) setApproval(result.value);
+    }
+    const unsubscribe = bridge.onApprovalChanged(() => void refreshApproval());
+    void refreshApproval();
+    void bridge.listPermissions(token).then(result => {
+      if (!live) return;
+      if (result.ok) setPermissions(result.value);
+      else setError(en.permissionError);
+    });
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, [bridge, token]);
+
+  async function grant(name: string, granted: boolean) {
+    setSaving(true);
+    setError('');
+    const result = await bridge.setPermission(token, name, granted);
+    if (result.ok) {
+      setPermissions(previous => previous.map(permission =>
+        permission.name === name ? { ...permission, granted } : permission));
+    } else {
+      setError(en.permissionError);
+    }
+    setSaving(false);
+  }
+
+  async function decide(id: string, approve: boolean) {
+    if (deciding.current) return;
+    deciding.current = true;
+    setError('');
+    const result = await bridge.decideApproval(token, id, approve);
+    deciding.current = false;
+    if (!result.ok) setError(en.approvalError);
+    else if (result.value && approve) onApprove();
+  }
+
+  return (
+    <section aria-labelledby="permissions-heading">
+      <h2 id="permissions-heading">{en.permissions}</h2>
+      {permissions.map(({ name, label, granted }) => (
+        <div key={name}>
+          <label>
+            <input type="checkbox" checked={granted} disabled={saving}
+              onChange={event => void grant(name, event.target.checked)} /> {label}
+          </label>
+        </div>
+      ))}
+      {error && <p role="alert">{error}</p>}
+      {approval && <ApprovalDialog key={approval.id} approval={approval}
+        decide={approve => void decide(approval.id, approve)} />}
+    </section>
+  );
+}
+
 function Workspace({ token }: { token: string }) {
   const [selected, select] = useState<string | undefined>(modules[0]?.manifest.id);
+  const [revision, setRevision] = useState(0);
   const Page = modules.find(({ manifest }) => manifest.id === selected)?.Page;
 
   return (
@@ -28,7 +126,10 @@ function Workspace({ token }: { token: string }) {
           ))}
         </ul>
       </nav>
-      <main>{Page && <Page token={token} />}</main>
+      <main>
+        {Page && <Page key={revision} token={token} />}
+        <Access token={token} onApprove={() => setRevision(previous => previous + 1)} />
+      </main>
     </>
   );
 }

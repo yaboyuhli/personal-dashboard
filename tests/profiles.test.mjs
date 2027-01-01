@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -55,42 +55,85 @@ test('module SQL stays inside its namespace', () => {
   }
 });
 
-test('migrations roll back data and count, and older versions refuse newer data', t => {
+test('profiles upgrade with a readable backup, restore failures, and refuse newer data', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const base = ['CREATE TABLE alpha_items (value TEXT); INSERT INTO alpha_items VALUES (\'old\')'];
+  const base = ["CREATE TABLE alpha_items (value TEXT); INSERT INTO alpha_items VALUES ('old')"];
   const original = new Profiles(root, [{ id: 'alpha', migrations: base }]);
-  const created = original.create(null, 'Personal');
+  const created = await original.create(null, 'Personal');
   assert.equal(created.ok, true);
   const { id } = created.value;
-  original.close();
+  await original.close();
+  const folder = join(root, 'profiles', id);
+  const file = join(folder, 'data.sqlite');
+  const backups = join(folder, 'backups');
+  assert.throws(() => readdirSync(backups), { code: 'ENOENT' });
+
+  function saved(path) {
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      return {
+        value: db.prepare('SELECT value FROM alpha_items').get().value,
+        count: db.prepare("SELECT count FROM core_migrations WHERE id = 'alpha'").get().count,
+      };
+    } finally {
+      db.close();
+    }
+  }
+
+  const versionTwo = [...base, "UPDATE alpha_items SET value = 'upgraded'"];
+  const newer = new Profiles(root, [{ id: 'alpha', migrations: versionTwo }]);
+  assert.equal((await newer.switch(null, id)).ok, true);
+  await newer.close();
+  const [backup] = readdirSync(backups);
+  assert.deepEqual(saved(join(backups, backup)), { value: 'old', count: 1 });
+  assert.deepEqual(saved(file), { value: 'upgraded', count: 2 });
 
   const broken = new Profiles(root, [{
     id: 'alpha',
-    migrations: [...base, "UPDATE alpha_items SET value = 'new'", 'invalid SQL'],
+    migrations: [...versionTwo, "UPDATE alpha_items SET value = 'failed'", 'invalid SQL'],
   }]);
-  assert.deepEqual(broken.switch(null, id), { ok: false, code: 'PROFILE_UNAVAILABLE' });
+  assert.deepEqual(await broken.switch(null, id), { ok: false, code: 'UPGRADE_FAILED' });
   assert.equal(broken.list().active, null);
-  const saved = new DatabaseSync(join(root, 'profiles', id, 'data.sqlite'), { readOnly: true });
-  try {
-    assert.equal(saved.prepare('SELECT value FROM alpha_items').get().value, 'old');
-    assert.equal(saved.prepare('SELECT count FROM core_migrations WHERE id = ?').get('alpha').count, 1);
-  } finally {
-    saved.close();
-  }
-  const older = new Profiles(root, [{ id: 'alpha', migrations: [] }]);
-  assert.deepEqual(older.switch(null, id), { ok: false, code: 'NEWER_DATA' });
+  assert.deepEqual(saved(file), { value: 'upgraded', count: 2 });
+  assert.equal(new Profiles(root, []).list().last, null);
+
+  const before = readFileSync(file);
+  const older = new Profiles(root, [{ id: 'alpha', migrations: base }]);
+  assert.deepEqual(await older.switch(null, id), { ok: false, code: 'NEWER_DATA' });
   assert.equal(older.list().active, null);
+  assert.deepEqual(readFileSync(file), before);
+});
+
+test('overlapping switches cannot mix profiles or admit stale calls', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
+  const profiles = new Profiles(root, []);
+  t.after(async () => {
+    await profiles.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const first = await profiles.create(null, 'Personal');
+  assert.equal(first.ok, true);
+  const second = await profiles.create(first.value.token, 'Work');
+  assert.equal(second.ok, true);
+  const opening = profiles.switch(second.value.token, first.value.id);
+  const overlapping = profiles.switch(second.value.token, second.value.id);
+  assert.deepEqual(await profiles.listPermissions(second.value.token), { ok: false, code: 'PROFILE_CHANGED' });
+  assert.deepEqual(await overlapping, { ok: false, code: 'PROFILE_CHANGED' });
+  const opened = await opening;
+  assert.equal(opened.ok, true);
+  assert.equal(opened.value.id, first.value.id);
+  assert.deepEqual(profiles.list().active, opened.value);
 });
 
 test('a slow operation cannot return data after switching profiles', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
   const profiles = new Profiles(root, [{ id: 'alpha', migrations: [] }]);
-  t.after(() => {
-    profiles.close();
+  t.after(async () => {
+    await profiles.close();
     rmSync(root, { recursive: true, force: true });
   });
-  const first = profiles.create(null, 'Personal');
+  const first = await profiles.create(null, 'Personal');
   assert.equal(first.ok, true);
   const started = Promise.withResolvers();
   const finish = Promise.withResolvers();
@@ -109,7 +152,7 @@ test('a slow operation cannot return data after switching profiles', async t => 
   };
   const pending = profiles.call(operations, first.value.token, 'alpha.slow', null);
   const { database, signal } = await started.promise;
-  assert.equal(profiles.create(first.value.token, 'Work').ok, true);
+  assert.equal((await profiles.create(first.value.token, 'Work')).ok, true);
   assert.equal(signal.aborted, true);
   assert.throws(() => database.prepare('SELECT 1'), /not open/);
   finish.resolve();

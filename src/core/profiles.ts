@@ -3,21 +3,39 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileS
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import type { ActiveProfile, CallResult, Profile } from '../shared/bridge.ts';
+import type { ActiveProfile, CallResult, ErrorCode, PendingApproval, Permission, Profile } from '../shared/bridge.ts';
 import type { Database } from '../shared/database.ts';
 import type { RegisteredOperation } from '../shared/modules.ts';
 import { moduleDatabase, openDatabase } from './database.ts';
+import { gateway } from './gateway.ts';
+import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
 
 const uuid = z.uuid();
 const nameSchema = z.string().trim().min(1).max(60);
 const metadata = z.strictObject({ name: nameSchema });
+const lastProfile = z.strictObject({ id: uuid, failed: z.boolean() });
+const changed = { ok: false, code: 'PROFILE_CHANGED' } as const;
+const invalid = { ok: false, code: 'INVALID_INPUT' } as const;
 
 export type Migrations = { id: string; migrations: readonly string[] };
 
+const coreMigrations: Migrations = {
+  id: 'core',
+  migrations: ['CREATE TABLE core_permissions (name TEXT NOT NULL PRIMARY KEY) STRICT'],
+};
+
+type Tools = {
+  operations: Record<string, RegisteredOperation>;
+  permissionLabels: ReadonlyMap<string, string>;
+  operationLabels: ReadonlyMap<string, string>;
+  onApprovalChange?: () => void;
+};
+
 type Session = ActiveProfile & {
   controller: AbortController;
-  connections: Map<string, DatabaseSync>;
+  core: DatabaseSync;
   databases: Map<string, Database>;
+  gateway: ReturnType<typeof gateway>;
 };
 
 function writeJson(file: string, value: unknown) {
@@ -26,14 +44,76 @@ function writeJson(file: string, value: unknown) {
   renameSync(temporary, file);
 }
 
+function regularFile(file: string) {
+  return lstatSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+}
+
+function readCounts(file: string) {
+  const counts = new Map<string, number>();
+  const entry = lstatSync(file, { throwIfNoEntry: false });
+  if (!entry) return counts;
+  if (!entry.isFile()) throw new Error('Profile database is not a regular file');
+  // Not read-only: SQLite may first have to undo a write that a crash interrupted.
+  const db = new DatabaseSync(file);
+  try {
+    if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'core_migrations'").get()) {
+      for (const { id, count } of db.prepare('SELECT id, count FROM core_migrations').all()) {
+        if (typeof id !== 'string' || typeof count !== 'number' || !Number.isSafeInteger(count) ||
+            count < 0 || counts.has(id)) throw new Error('Invalid migration count');
+        counts.set(id, count);
+      }
+    }
+    return counts;
+  } finally {
+    db.close();
+  }
+}
+
+function migrate(file: string, modules: readonly Migrations[], counts: ReadonlyMap<string, number>) {
+  const connection = openDatabase(file);
+  try {
+    connection.exec('BEGIN');
+    connection.exec('CREATE TABLE IF NOT EXISTS core_migrations (id TEXT PRIMARY KEY, count INTEGER NOT NULL)');
+    const record = connection.prepare('INSERT INTO core_migrations VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET count = excluded.count');
+    for (const { id, migrations } of modules) {
+      const database = moduleDatabase(connection, id);
+      for (const migration of migrations.slice(counts.get(id) ?? 0)) database.exec(migration);
+      record.run(id, migrations.length);
+    }
+    connection.exec('COMMIT');
+  } finally {
+    connection.close();
+  }
+}
+
+function upgradeCode(error: unknown): ErrorCode {
+  if (error instanceof Error && 'code' in error) {
+    switch (error.code) {
+      case 'DAMAGED_DATA':
+      case 'BACKUP_FAILED':
+      case 'UPGRADE_FAILED':
+      case 'RESTORE_FAILED':
+        return error.code;
+    }
+  }
+  return 'PROFILE_UNAVAILABLE';
+}
+
 export class Profiles {
   private readonly directory: string;
   private readonly lastFile: string;
   private readonly modules: readonly Migrations[];
+  private readonly tools: Tools;
   private active: Session | null = null;
+  private queue: Promise<CallResult<ActiveProfile>> | null = null;
+  private closing = false;
+  private lastAttempt?: { id: string; failed: boolean };
 
-  constructor(userData: string, modules: readonly Migrations[]) {
-    this.modules = modules;
+  constructor(userData: string, modules: readonly Migrations[], tools: Tools = {
+    operations: {}, permissionLabels: new Map(), operationLabels: new Map(),
+  }) {
+    this.tools = tools;
+    this.modules = [coreMigrations, ...modules];
     this.directory = join(userData, 'profiles');
     this.lastFile = join(userData, 'last-profile.json');
   }
@@ -41,15 +121,10 @@ export class Profiles {
   private profile(entry: string): Profile {
     const folder = join(this.directory, entry);
     try {
-      if (!lstatSync(folder).isDirectory() || !lstatSync(join(folder, 'profile.json')).isFile() ||
-          !lstatSync(join(folder, 'data.sqlite')).isFile()) return { id: entry, name: null };
+      const file = join(folder, 'data.sqlite');
+      if (!lstatSync(folder).isDirectory() || !regularFile(join(folder, 'profile.json')) ||
+          !(regularFile(file) || regularFile(file + '.upgrade-pending'))) return { id: entry, name: null };
       const { name } = metadata.parse(JSON.parse(readFileSync(join(folder, 'profile.json'), 'utf8')));
-      const probe = new DatabaseSync(join(folder, 'data.sqlite'), { readOnly: true });
-      try {
-        probe.prepare('SELECT name FROM sqlite_schema LIMIT 1').get();
-      } finally {
-        probe.close();
-      }
       return { id: entry, name };
     } catch {
       return { id: entry, name: null };
@@ -60,10 +135,12 @@ export class Profiles {
     mkdirSync(this.directory, { recursive: true });
     const profiles = readdirSync(this.directory).filter(entry => uuid.safeParse(entry).success)
       .sort().map(entry => this.profile(entry));
-    let last = null;
+    let last: string | null = null;
     try {
-      const id = JSON.parse(readFileSync(this.lastFile, 'utf8'));
-      if (profiles.some(profile => profile.id === id)) last = id as string;
+      const saved: unknown = this.lastAttempt ?? JSON.parse(readFileSync(this.lastFile, 'utf8'));
+      const parsed = lastProfile.safeParse(saved);
+      const id = parsed.success ? (parsed.data.failed ? null : parsed.data.id) : saved;
+      if (typeof id === 'string' && profiles.some(profile => profile.id === id && profile.name !== null)) last = id;
     } catch {
       // The startup preference is optional.
     }
@@ -71,89 +148,186 @@ export class Profiles {
     return { profiles, active, last };
   }
 
-  create(token: unknown, name: unknown): CallResult<ActiveProfile> {
-    if (token !== (this.active?.token ?? null)) return { ok: false, code: 'PROFILE_CHANGED' };
-    const parsed = nameSchema.safeParse(name);
-    if (!parsed.success) return { ok: false, code: 'INVALID_INPUT' };
-    const id = randomUUID();
-    mkdirSync(this.directory, { recursive: true });
-    const folder = join(this.directory, id);
-    mkdirSync(folder);
-    writeFileSync(join(folder, 'data.sqlite'), '', { flag: 'wx' });
-    writeJson(join(folder, 'profile.json'), { name: parsed.data });
-    return this.switch(token, id);
-  }
-
-  close() {
-    const previous = this.active;
-    this.active = null;
-    if (!previous) return;
-    previous.controller.abort();
-    for (const connection of previous.connections.values()) connection.close();
-  }
-
-  switch(token: unknown, id: unknown): CallResult<ActiveProfile> {
-    if (token !== (this.active?.token ?? null)) return { ok: false, code: 'PROFILE_CHANGED' };
-    if (!uuid.safeParse(id).success || typeof id !== 'string') return { ok: false, code: 'INVALID_INPUT' };
-    const selected = this.list().profiles.find(profile => profile.id === id);
-    if (!selected) return { ok: false, code: 'INVALID_INPUT' };
-    this.close();
-    if (selected.name === null) return { ok: false, code: 'PROFILE_UNAVAILABLE' };
-
-    const file = join(this.directory, id, 'data.sqlite');
-    const connections = new Map<string, DatabaseSync>();
-    const databases = new Map<string, Database>();
+  private remember(id: string, failed: boolean) {
+    this.lastAttempt = { id, failed };
     try {
-      const core = openDatabase(file);
-      connections.set('core', core);
-      const hasMigrations = core.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'core_migrations'").get();
-      const counts = new Map(hasMigrations
-        ? core.prepare('SELECT id, count FROM core_migrations').all().map(row => [row.id, row.count])
-        : []);
-      for (const [module, count] of counts) {
-        const known = this.modules.find(entry => entry.id === module)?.migrations.length ?? 0;
-        if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
-          return { ok: false, code: 'PROFILE_UNAVAILABLE' };
-        }
-        if (count > known) return { ok: false, code: 'NEWER_DATA' };
-      }
-      core.exec('CREATE TABLE IF NOT EXISTS core_migrations (id TEXT PRIMARY KEY, count INTEGER NOT NULL)');
-      for (const module of this.modules) {
-        const connection = openDatabase(file);
-        connections.set(module.id, connection);
-        const database = moduleDatabase(connection, module.id);
-        databases.set(module.id, database);
-        const missing = module.migrations.slice(Number(counts.get(module.id) ?? 0));
-        if (missing.length) {
-          database.transaction(() => {
-            for (const migration of missing) database.exec(migration);
-            // Use the same connection so schema changes and the count commit together.
-            connection.prepare('INSERT INTO core_migrations VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET count = excluded.count')
-              .run(module.id, module.migrations.length);
-          });
-        }
-      }
-      const identity = { id, token: randomUUID() };
-      this.active = { ...identity, controller: new AbortController(), connections, databases };
-      try {
-        writeJson(this.lastFile, id);
-      } catch {
-        // Losing the startup preference does not prevent opening a profile.
-      }
-      return { ok: true, value: identity };
+      writeJson(this.lastFile, this.lastAttempt);
     } catch {
-      return { ok: false, code: 'PROFILE_UNAVAILABLE' };
-    } finally {
-      if (!this.active) {
-        for (const connection of connections.values()) connection.close();
-      }
+      // Losing the startup preference does not prevent opening a profile.
     }
   }
 
+  private enqueue(token: unknown, action: () => Promise<CallResult<ActiveProfile>>): Promise<CallResult<ActiveProfile>> {
+    if (this.closing || this.queue || token !== (this.active?.token ?? null)) return Promise.resolve(changed);
+    this.queue = Promise.resolve().then(() =>
+      token === (this.active?.token ?? null) ? action() : changed,
+    ).catch((): CallResult<ActiveProfile> => ({ ok: false, code: 'FAILED' })).finally(() => {
+      this.queue = null;
+    });
+    return this.queue;
+  }
+
+  create(token: unknown, name: unknown) {
+    return this.enqueue(token, async () => {
+      const parsed = nameSchema.safeParse(name);
+      if (!parsed.success) return invalid;
+      const id = randomUUID();
+      const folder = join(this.directory, id);
+      mkdirSync(folder, { recursive: true });
+      writeJson(join(folder, 'profile.json'), { name: parsed.data });
+      return this.open(id);
+    });
+  }
+
+  switch(token: unknown, id: unknown) {
+    return this.enqueue(token, async () => {
+      const parsed = uuid.safeParse(id);
+      if (!parsed.success) return invalid;
+      const selected = this.list().profiles.find(profile => profile.id === parsed.data);
+      if (!selected) return invalid;
+      if (selected.name === null) {
+        this.remember(selected.id, true);
+        return { ok: false, code: 'PROFILE_UNAVAILABLE' };
+      }
+      return this.open(selected.id);
+    });
+  }
+
+  private closeSession() {
+    const previous = this.active;
+    this.active = null;
+    if (!previous) return;
+    previous.gateway.close();
+    previous.controller.abort();
+    previous.core.close();
+  }
+
+  async close() {
+    this.closing = true;
+    await this.queue;
+    this.closeSession();
+  }
+
+  private async open(id: string): Promise<CallResult<ActiveProfile>> {
+    this.closeSession();
+    this.remember(id, true);
+    const folder = join(this.directory, id);
+    const paths = { file: join(folder, 'data.sqlite'), backups: join(folder, 'backups') };
+    let core: DatabaseSync | undefined;
+    try {
+      try {
+        await recoverInterrupted(paths);
+      } catch {
+        return { ok: false, code: 'RESTORE_FAILED' };
+      }
+      let counts: Map<string, number>;
+      try {
+        counts = readCounts(paths.file);
+      } catch {
+        return { ok: false, code: 'DAMAGED_DATA' };
+      }
+      const known = new Map(this.modules.map(({ id, migrations }) => [id, migrations.length]));
+      for (const [name, count] of counts) {
+        if (count > (known.get(name) ?? 0)) return { ok: false, code: 'NEWER_DATA' };
+      }
+      await upgradeSafely({
+        ...paths,
+        needed: this.modules.some(({ id, migrations }) => (counts.get(id) ?? 0) < migrations.length),
+        upgrade: file => migrate(file, this.modules, counts),
+        check: file => {
+          const recorded = readCounts(file);
+          for (const [name, count] of known) {
+            if (recorded.get(name) !== count) throw new Error('Incomplete migration');
+          }
+          for (const [name, count] of recorded) {
+            if ((known.get(name) ?? 0) !== count) throw new Error('Unexpected migration count');
+          }
+        },
+      });
+
+      const connection = core = openDatabase(paths.file);
+      const databases = new Map(this.modules.filter(module => module.id !== 'core')
+        .map(module => [module.id, moduleDatabase(connection, module.id)]));
+      const controller = new AbortController();
+      const toolGateway = gateway({
+        operations: Object.values(this.tools.operations).map(operation => ({
+          ...operation,
+          run(input, signal) {
+            const database = databases.get(operation.moduleId);
+            if (!database) throw new Error('Module database unavailable');
+            return operation.run(input, { database, signal });
+          },
+        })),
+        permissions: {
+          isGranted: name => this.tools.permissionLabels.has(name) &&
+            Boolean(connection.prepare('SELECT 1 FROM core_permissions WHERE name = ?').get(name)),
+          set: (name, granted) => {
+            if (!this.tools.permissionLabels.has(name)) throw new Error('Unknown permission');
+            connection.prepare(granted
+              ? 'INSERT INTO core_permissions (name) VALUES (?) ON CONFLICT DO NOTHING'
+              : 'DELETE FROM core_permissions WHERE name = ?').run(name);
+          },
+        },
+        profile: controller,
+        onChange: this.tools.onApprovalChange,
+      });
+      const identity = { id, token: randomUUID() };
+      this.active = { ...identity, controller, core, databases, gateway: toolGateway };
+      this.remember(id, false);
+      return { ok: true, value: identity };
+    } catch (error) {
+      return { ok: false, code: upgradeCode(error) };
+    } finally {
+      if (!this.active) core?.close();
+    }
+  }
+
+  private session(token: unknown) {
+    return !this.queue && !this.closing && this.active?.token === token ? this.active : null;
+  }
+
+  listPermissions(token: unknown): CallResult<Permission[]> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const granted = new Set(session.core.prepare('SELECT name FROM core_permissions').all().map(row => row.name));
+    return { ok: true, value: [...this.tools.permissionLabels].map(([name, label]) => ({
+      name, label, granted: granted.has(name),
+    })) };
+  }
+
+  setPermission(token: unknown, name: unknown, granted: unknown): CallResult<null> {
+    const session = this.session(token);
+    if (!session) return changed;
+    if (typeof name !== 'string' || !this.tools.permissionLabels.has(name) || typeof granted !== 'boolean') return invalid;
+    session.gateway.setPermission(name, granted);
+    return { ok: true, value: null };
+  }
+
+  pendingApproval(token: unknown): CallResult<PendingApproval | null> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const approval = session.gateway.pending();
+    if (!approval) return { ok: true, value: null };
+    const label = this.tools.operationLabels.get(approval.operation);
+    return label ? { ok: true, value: { ...approval, label } } : { ok: false, code: 'FAILED' };
+  }
+
+  decideApproval(token: unknown, id: unknown, approve: unknown): CallResult<boolean> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const parsed = uuid.safeParse(id);
+    if (!parsed.success || typeof approve !== 'boolean') return invalid;
+    return { ok: true, value: session.gateway.decide(parsed.data, approve) };
+  }
+
+  callTool(tool: string, input: unknown, signal: AbortSignal) {
+    if (!this.active || this.queue || this.closing) throw new Error('No active profile');
+    return this.active.gateway.call(tool, input, signal);
+  }
+
   async call(operations: Record<string, RegisteredOperation>, token: unknown, name: unknown, input: unknown): Promise<CallResult> {
-    const session = this.active;
-    const changed = { ok: false, code: 'PROFILE_CHANGED' } as const;
-    if (!session || token !== session.token) return changed;
+    const session = this.session(token);
+    if (!session) return changed;
     if (typeof name !== 'string' || !Object.hasOwn(operations, name)) {
       return { ok: false, code: 'UNKNOWN_OPERATION' };
     }

@@ -22,7 +22,7 @@ function setup(options: Partial<Parameters<typeof gateway>[0]> = {}) {
   const profile = new AbortController();
   const caller = new AbortController();
   const gate = gateway({
-    operations: [operation], permissions, profile: { id: 'first', signal: profile.signal }, ...options,
+    operations: [operation], permissions, profile: { signal: profile.signal }, ...options,
   });
   return { gate, permissions, profile, caller, call: (input: unknown = 'task') =>
     gate.call('tasks_add', input, caller.signal) };
@@ -101,10 +101,10 @@ test('write runs with the exact detached, deeply frozen parsed input shown', asy
   const { gate, call } = setup({ operations: [{
     ...operation,
     input: z.object({ items: z.unknown() }).transform(value => ({ ...value, label: 'parsed' })),
-    run(value, context) {
+    run(value, signal) {
       runs++;
       assert.equal(value, shown);
-      assert.equal(context.profileId, 'first');
+      assert.equal(signal.aborted, false);
       return 'done';
     },
   }] });
@@ -129,7 +129,7 @@ test('write runs with the exact detached, deeply frozen parsed input shown', asy
 
 test('approval IDs are random, single-use and scoped to one gateway profile', async () => {
   const first = setup();
-  const second = setup({ profile: { id: 'second', signal: new AbortController().signal } });
+  const second = setup({ profile: { signal: new AbortController().signal } });
   const firstResult = first.call();
   const secondResult = second.call();
   await setImmediate();

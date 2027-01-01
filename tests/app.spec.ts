@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 
 test('keeps tasks across restarts and isolates profiles in a sandboxed window', async ({}, testInfo) => {
   const launch = () => electron.launch({
-    args: [`--user-data-dir=${testInfo.outputPath('data')}`, '.'],
+    args: [`--user-data-dir=${testInfo.outputPath('data')}`, 'out/electron/main.mjs'],
   });
   const first = await launch();
   try {
@@ -31,11 +31,35 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     expect(result.unknown).toEqual({ ok: false, code: 'UNKNOWN_OPERATION' });
     expect(result.prototype).toEqual({ ok: false, code: 'UNKNOWN_OPERATION' });
 
-    await page.getByLabel('Task title').fill('Buy apples');
-    await page.getByRole('button', { name: 'Add task' }).click();
-    const task = page.getByRole('checkbox', { name: 'Buy apples' });
-    await expect(task).toBeEnabled();
-    await task.click(); // changes only after it is saved
+    const title = '<b>Buy apples</b> & oranges';
+    const ask = () => first.evaluate((_app, taskTitle) => {
+      const simulate: (title: string) => Promise<string> = Reflect.get(globalThis, 'simulateTask');
+      return simulate(taskTitle);
+    }, title);
+    const permission = page.getByRole('checkbox', { name: 'Change tasks' });
+    const dialog = page.getByRole('dialog');
+    expect(await ask()).toBe('FORBIDDEN');
+    await expect(dialog).toHaveCount(0);
+    await expect(permission).not.toBeChecked();
+    await permission.click(); // changes only after it is saved
+
+    const refused = ask();
+    await expect(dialog.getByText('Add task', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Risk · Write')).toBeVisible();
+    await expect(dialog.locator('pre')).toHaveText(JSON.stringify({ title }, null, 2));
+    await expect(dialog.locator('pre b')).toHaveCount(0);
+    const refuse = dialog.getByRole('button', { name: 'Refuse' });
+    await expect(refuse).toBeFocused();
+    await refuse.click();
+    expect(await refused).toBe('APPROVAL_DENIED');
+    await expect(page.getByText('There are no tasks yet.')).toBeVisible();
+
+    const approved = ask();
+    await dialog.getByRole('button', { name: 'Approve', exact: true }).click();
+    expect(await approved).toBe('OK');
+    const task = page.getByRole('checkbox', { name: title });
+    await expect(task).toHaveCount(1);
+    await task.click();
     await expect(task).toBeChecked();
   } finally {
     await first.close();
@@ -44,7 +68,9 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
   const restarted = await launch();
   try {
     const page = await restarted.firstWindow();
-    const task = page.getByRole('checkbox', { name: 'Buy apples' });
+    const permission = page.getByRole('checkbox', { name: 'Change tasks' });
+    await expect(permission).toBeChecked();
+    const task = page.getByRole('checkbox', { name: '<b>Buy apples</b> & oranges' });
     await expect(task).toBeChecked();
     const oldToken = await page.evaluate(async () => {
       const profiles = await window.dashboard.listProfiles();
@@ -56,11 +82,13 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await page.getByRole('button', { name: 'Create profile' }).click();
     await expect(page.getByText('There are no tasks yet.')).toBeVisible();
     await expect(task).toHaveCount(0);
+    await expect(permission).not.toBeChecked();
     expect(await page.evaluate(token => window.dashboard.call(token, 'tasks.list', null), oldToken))
       .toEqual({ ok: false, code: 'PROFILE_CHANGED' });
 
     await page.getByRole('button', { name: 'Personal', exact: true }).click();
     await expect(task).toBeChecked();
+    await expect(permission).toBeChecked();
   } finally {
     await restarted.close();
   }

@@ -272,7 +272,9 @@ export function sorted(context: Context, of: string, rows: readonly Entries[numb
   const field = fields.get(of)?.get(by);
   const key = ({ values }: Entries[number]) => {
     const value = fieldValue(field, values[by]);
-    return field?.type === 'date' ? toLocalDay(value, today) : value;
+    if (field?.type !== 'date') return value;
+    const day = toLocalDay(value, today);
+    return day && String(value).length > 10 ? `${day} ${new Date(String(value)).toISOString()}` : day; // the time counts within a day
   };
   const sign = order === 'up' ? 1 : -1;
   return rows.map(row => ({ row, value: key(row) })).sort(({ value: a }, { value: b }) => {

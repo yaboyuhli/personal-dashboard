@@ -59,7 +59,7 @@ export function RecipeView({
       setSaving(true);
       try {
         for (const item of result.add) {
-          await onAdd(item.collection, item.values);
+          if (!await onAdd(item.collection, item.values)) break; // the message about it stays
         }
       } finally {
         setSaving(false);
@@ -663,7 +663,9 @@ function EntryChart({
 }) {
   const selected = select(context, part.of, part.where);
   const overTime = context.recipe.data.find(({ id }) => id === part.of)?.fields.find(({ id }) => id === part.along)?.type === 'date';
-  const rows = overTime ? sorted(context, part.of, selected, { by: part.along, order: 'up' }) : selected;
+  const rows = overTime
+    ? sorted(context, part.of, selected, { by: part.along, order: 'up' }).filter(({ values }) => values[part.along])
+    : selected;
   const cap = Math.min(part.limit ?? 100, 100);
   const sliced = rows.slice(-cap);
   const points: { label: string; value: number }[] = [];

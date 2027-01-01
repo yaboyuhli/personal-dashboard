@@ -1,4 +1,4 @@
-﻿import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
 import type { CalendarItem } from '../shared/calendar.ts';
 import { Icon } from './icons.tsx';
 import { date, itemKey, names, number, time } from './calendar-data.tsx';

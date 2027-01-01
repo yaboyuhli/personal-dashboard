@@ -1,4 +1,4 @@
-﻿import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { CalendarItem } from '../shared/calendar.ts';
 import { localMinute, readDue } from '../shared/dates.ts';
 import { actions, date, names, relativeDay, time } from './calendar-data.tsx';

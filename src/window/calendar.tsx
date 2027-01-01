@@ -1,4 +1,4 @@
-﻿import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { CalendarCommand, CalendarItem } from '../shared/calendar.ts';
 import { localMinute, onLocalDay, readDue } from '../shared/dates.ts';
 import { actions, addPages, date, day, itemKey, month, monthStart, names, nextTime, number, quickPages, time,

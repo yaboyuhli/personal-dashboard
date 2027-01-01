@@ -1,4 +1,4 @@
-﻿main > .page-view:has(> .calendar) {
+main > .page-view:has(> .calendar) {
   block-size: 100%;
 }
 

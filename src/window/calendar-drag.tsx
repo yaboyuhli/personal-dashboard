@@ -1,4 +1,4 @@
-﻿import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import type { CalendarItem } from '../shared/calendar.ts';
 import { actions } from './calendar-data.tsx';
 

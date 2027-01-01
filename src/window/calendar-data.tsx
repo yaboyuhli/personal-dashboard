@@ -1,4 +1,4 @@
-﻿import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { modules } from '../generated/window.ts';
 import type { CalendarItem, CalendarResults } from '../shared/calendar.ts';
 

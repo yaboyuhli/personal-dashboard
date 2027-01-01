@@ -381,26 +381,18 @@ nav[data-searching] .nav-search-trigger {
   color: var(--text-secondary);
 }
 
-/* The open assistant covers the page here, so nothing under it may take the focus. */
-@media (width < 60rem) {
-  .workspace-content[data-chat-open] .theme-draft-bar {
-    visibility: hidden;
-  }
+.workspace-content:not([data-chat-cover]):has(> .chat-panel[data-place='side']:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
-@media (width >= 60rem) {
-  .workspace-content[data-chat-open] {
-    grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
-  }
+.workspace-content:not([data-chat-cover]):has(> .chat-panel[data-place='bottom']:not([hidden])) {
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 
-@media (width < 60rem) {
-  .workspace-content > .chat-panel {
-    position: absolute;
-    inset: 0;
-    z-index: 10;
-    border-inline-start: 0;
-  }
+.workspace-content[data-chat-cover] > .chat-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
 }
 
 .due-dialog {

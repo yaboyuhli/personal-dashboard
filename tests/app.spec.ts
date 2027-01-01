@@ -1,5 +1,52 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 
+test('opens a note from search after checking for unsaved edits', async ({}, testInfo) => {
+  const app = await electron.launch({
+    args: [`--user-data-dir=${testInfo.outputPath('data')}`, 'out/electron/main.mjs'],
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.getByLabel('Profile name').fill('Personal');
+    await page.getByRole('button', { name: 'Create profile' }).click();
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    const nav = page.getByRole('navigation');
+    await nav.getByRole('button', { name: 'Notes', exact: true }).click();
+    const title = page.getByLabel('Note title');
+    const body = page.getByLabel('Note body');
+    await title.fill('Packing');
+    await body.fill('Bring the blue umbrella.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Note saved.')).toBeVisible();
+    await page.getByRole('button', { name: 'New note' }).click();
+    await body.fill('Unfinished draft');
+
+    const search = page.getByRole('dialog', { name: 'Search', exact: true });
+    const query = search.getByRole('searchbox', { name: 'Search query' });
+    const result = search.getByRole('region', { name: 'Notes' }).getByRole('button', { name: /Packing/ });
+    const leave = page.getByRole('dialog', { name: 'Leave without saving?' });
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(query).toBeFocused();
+    await query.fill('umbrella');
+    await expect(result).toContainText('Bring the blue umbrella.');
+    await query.press('ArrowDown');
+    await expect(result).toBeFocused();
+    await result.press('Enter');
+    await leave.getByRole('button', { name: 'Stay' }).click();
+    await expect(leave).toHaveCount(0);
+    await expect(body).toHaveValue('Unfinished draft');
+    await expect(body).toBeFocused();
+
+    await nav.getByRole('button', { name: 'Search', exact: true }).click();
+    await query.fill('umbrella');
+    await result.click();
+    await leave.getByRole('button', { name: 'Leave', exact: true }).click();
+    await expect(title).toHaveValue('Packing');
+    await expect(body).toHaveValue('Bring the blue umbrella.');
+  } finally {
+    await app.close();
+  }
+});
+
 test('keeps tasks across restarts and isolates profiles in a sandboxed window', async ({}, testInfo) => {
   const launch = () => electron.launch({
     args: [`--user-data-dir=${testInfo.outputPath('data')}`, 'out/electron/main.mjs'],

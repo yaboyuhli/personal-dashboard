@@ -49,3 +49,19 @@ dialog pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.search-dialog {
+  inline-size: 32rem;
+  max-block-size: 80vh;
+}
+
+.search-dialog [data-search-hit] {
+  display: grid;
+  justify-content: stretch;
+  inline-size: 100%;
+  text-align: start;
+}
+
+.search-dialog [data-search-hit] span {
+  color: var(--text-secondary);
+}

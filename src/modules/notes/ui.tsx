@@ -33,7 +33,7 @@ export const widgets = [
   { id: 'notes.latest', titleKey: 'latestNotes', size: 'medium', Widget: NotesWidget },
 ] satisfies WidgetContribution[];
 
-export default function NotesPage({ token }: { token: string }) {
+export default function NotesPage({ token, itemId }: { token: string; itemId?: string }) {
   const { data: notes, error: listFailed } = useLive<NoteSummary[]>(token, manifest.id, 'notes.list');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loadedNote, setLoadedNote] = useState<Note | null>(null);
@@ -110,6 +110,10 @@ export default function NotesPage({ token }: { token: string }) {
     }
     setBusy(false);
   }, [token]);
+
+  useEffect(() => {
+    if (itemId) void openNote(itemId);
+  }, [itemId, openNote]);
 
   function requestAction(action: PendingAction) {
     if (action.type === 'select' && action.id === selectedId) return;

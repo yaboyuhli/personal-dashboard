@@ -5,6 +5,7 @@ import type { ActiveProfile, CallResult, PendingApproval, Permission, ProfileLis
 import { leaveText } from '../shared/leave-text.ts';
 import en from './en.ts';
 import { Home } from './home.tsx';
+import { Search } from './search.tsx';
 import { UnsavedContext } from './unsaved.ts';
 import { Welcome } from './welcome.tsx';
 import './theme.css';
@@ -220,6 +221,8 @@ function ProfilePicker({ list, busy, error, activate, guard }: ProfileControls &
 
 function Workspace({ token, name, controls }: { token: string; name: string; controls: ProfileControls }) {
   const [selected, select] = useState('home');
+  const [target, setTarget] = useState<{ itemId: string; visit: number }>();
+  const [searching, setSearching] = useState(false);
   const [welcome, setWelcome] = useState<'loading' | 'show' | 'done'>('loading');
   const [pending, setPending] = useState<(() => void) | null>(null);
   const dirty = useRef(false);
@@ -243,6 +246,19 @@ function Workspace({ token, name, controls }: { token: string; name: string; con
     if (welcome === 'done') main.current?.focus();
   }, [welcome]);
 
+  useEffect(() => {
+    if (welcome !== 'done' || controls.busy || pending || searching) return;
+    function openSearch(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.altKey || event.shiftKey ||
+          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' ||
+          document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      setSearching(true);
+    }
+    window.addEventListener('keydown', openSearch);
+    return () => window.removeEventListener('keydown', openSearch);
+  }, [welcome, controls.busy, pending, searching]);
+
   function guard(action: () => void) {
     if (dirty.current) setPending(() => action);
     else action();
@@ -258,12 +274,22 @@ function Workspace({ token, name, controls }: { token: string; name: string; con
     <UnsavedContext.Provider value={report}>
       <div className="workspace" inert={welcome !== 'done'} data-starting={welcome === 'loading' || undefined}>
         <nav aria-label={en.navigation}>
+          <button type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"
+            disabled={controls.busy} onClick={event => {
+              event.currentTarget.focus();
+              setSearching(true);
+            }}>{en.search.title}</button>
           <ul>
             {links.map(({ id, label }) => (
               <li key={id}>
                 <button type="button" disabled={controls.busy}
                   aria-current={selected === id ? 'page' : undefined}
-                  onClick={() => { if (selected !== id) guard(() => select(id)); }}>
+                  onClick={() => {
+                    if (selected !== id) guard(() => {
+                      setTarget(undefined);
+                      select(id);
+                    });
+                  }}>
                   {label}
                 </button>
               </li>
@@ -272,7 +298,7 @@ function Workspace({ token, name, controls }: { token: string; name: string; con
         </nav>
         <main ref={main} tabIndex={-1}>
           {selected === 'home' && <DashboardHome token={token} name={name} />}
-          {Page && <Page token={token} />}
+          {Page && <Page key={target?.visit ?? 0} token={token} itemId={target?.itemId} />}
           {selected === 'settings' && <>
             <h1>{en.settings}</h1>
             <ProfilePicker {...controls} guard={guard} />
@@ -280,12 +306,19 @@ function Workspace({ token, name, controls }: { token: string; name: string; con
           </>}
         </main>
       </div>
+      {searching && <Search token={token} close={() => setSearching(false)} choose={hit => {
+        setSearching(false);
+        guard(() => {
+          select('module:' + hit.moduleId);
+          setTarget(previous => ({ itemId: hit.id, visit: (previous?.visit ?? 0) + 1 }));
+        });
+      }} />}
       {welcome === 'show' && <Welcome name={name} onDone={() => setWelcome('done')} />}
       {pending && <LeaveDialog decide={leave => {
         setPending(null);
         if (leave) pending();
       }} />}
-      <Approvals token={token} paused={welcome !== 'done' || !!pending || controls.busy} />
+      <Approvals token={token} paused={welcome !== 'done' || !!pending || controls.busy || searching} />
     </UnsavedContext.Provider>
   );
 }

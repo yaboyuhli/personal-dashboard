@@ -17,7 +17,7 @@ import { Search } from './search.tsx';
 import { openDialogFromTrigger } from './useGlide.ts';
 import { UnsavedContext } from './unsaved.ts';
 import { Welcome } from './welcome.tsx';
-import { activeTheme, defaultThemes, themeCollectionSchema, type Mode, type Theme } from '../shared/themes.ts';
+import { activeTheme, defaultThemes, modes, themeCollectionSchema, themeLimit, themeSchema, type Mode, type Theme } from '../shared/themes.ts';
 import { applyTheme } from './apply-theme.ts';
 import { BackdropCanvas } from './backdrop.tsx';
 import { Themes } from './themes.tsx';
@@ -326,6 +326,11 @@ function Workspace({ token, name, controls }: {
   const [themeReadError, setThemeReadError] = useState(false);
   const [editorVisit, setEditorVisit] = useState(0);
   const [draft, setDraft] = useState<{ theme: Theme; mode: Mode }>();
+  const [assistantDraft, setAssistantDraft] = useState<Theme | null>(null);
+  const [draftMode, setDraftMode] = useState<Mode>();
+  const [draftMessage, setDraftMessage] = useState('');
+  const [decidingDraft, setDecidingDraft] = useState(false);
+  const draftReadVersion = useRef(0);
   const [setupMode, setSetupMode] = useState<Mode>();
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [preferenceError, setPreferenceError] = useState('');
@@ -363,6 +368,28 @@ function Workspace({ token, name, controls }: {
     syncUnsaved();
   }, [syncUnsaved]);
 
+  const readDraft = useCallback(async () => {
+    const request = ++draftReadVersion.current;
+    const result = await window.dashboard.readThemeDraft(token);
+    if (request !== draftReadVersion.current || !result.ok) return undefined;
+    if (result.value === null) {
+      setAssistantDraft(null);
+      setDraftMode(undefined);
+      setDraftMessage('');
+      return null;
+    }
+    const parsed = themeSchema.safeParse(result.value);
+    if (!parsed.success) return undefined;
+    setAssistantDraft(previous => {
+      if (JSON.stringify(previous) !== JSON.stringify(parsed.data)) {
+        setDraftMode(undefined);
+        setDraftMessage('');
+      }
+      return parsed.data;
+    });
+    return parsed.data;
+  }, [token]);
+
   useEffect(() => {
     let active = true;
     const bridge = window.dashboard;
@@ -379,14 +406,26 @@ function Workspace({ token, name, controls }: {
       else setThemeReadError(true);
       setWelcome(result.ok && result.value ? 'show' : 'done');
     });
-    return () => { active = false; };
-  }, [token]);
+    void readDraft();
+    const unsubscribe = bridge.onDataChanged(moduleId => {
+      if (moduleId === 'themes') void readDraft();
+    });
+    return () => {
+      active = false;
+      draftReadVersion.current++;
+      unsubscribe();
+    };
+  }, [token, readDraft]);
 
   const mode = controls.resolveAppearance(preferences.appearance);
   const chosenTheme = activeTheme(themes);
-  const previewTheme = selected === 'settings' ? draft : undefined;
-  const shownTheme = previewTheme?.theme ?? chosenTheme.theme;
-  const shownMode = previewTheme?.mode ?? (selected === 'settings' ? setupMode : undefined) ?? mode;
+  const editorPreview = selected === 'settings' ? draft : undefined;
+  const activeAssistantDraft = !editorPreview ? assistantDraft : null;
+  const shownTheme = editorPreview?.theme ?? activeAssistantDraft ?? chosenTheme.theme;
+  const shownMode = editorPreview?.mode
+    ?? (activeAssistantDraft ? (draftMode ?? mode) : undefined)
+    ?? (selected === 'settings' ? setupMode : undefined)
+    ?? mode;
 
   useLayoutEffect(() => {
     document.documentElement.dataset.motion = preferences.motion;
@@ -394,8 +433,32 @@ function Workspace({ token, name, controls }: {
 
   useLayoutEffect(() => {
     if (welcome === 'loading') return;
-    applyTheme(shownTheme, shownMode, !previewTheme && chosenTheme.id === 'calm');
-  }, [chosenTheme.id, previewTheme, shownMode, shownTheme, welcome]);
+    applyTheme(shownTheme, shownMode, !editorPreview && !activeAssistantDraft && chosenTheme.id === 'calm');
+  }, [activeAssistantDraft, chosenTheme.id, editorPreview, shownMode, shownTheme, welcome]);
+
+  async function decideDraft(keep: boolean) {
+    if (!activeAssistantDraft || decidingDraft) return;
+    const seen = activeAssistantDraft;
+    setDecidingDraft(true);
+    setDraftMessage('');
+    const result = await window.dashboard.decideThemeDraft(token, seen, keep);
+    if (result.ok) {
+      const checked = themeCollectionSchema.safeParse(result.value);
+      if (checked.success) setThemes(checked.data);
+      setAssistantDraft(null);
+      setDraftMode(undefined);
+      setDraftMessage('');
+      setDecidingDraft(false);
+      return;
+    }
+    const latest = await readDraft();
+    if (latest && JSON.stringify(latest) !== JSON.stringify(seen)) {
+      setDraftMessage(themeText.draftChanged);
+    } else if (latest !== null) {
+      setDraftMessage(themeText.draftSaveError);
+    }
+    setDecidingDraft(false);
+  }
 
   useLayoutEffect(() => {
     if (welcome === 'done') main.current?.focus();
@@ -566,33 +629,72 @@ function Workspace({ token, name, controls }: {
             </nav>
           </div>
           <div className="workspace-content" data-chat-open={chatOpen || undefined}>
-            <main ref={main} tabIndex={-1}>
-              <div key={welcome === 'done' ? selected : 'welcome'} className="page-view">
-                {welcome === 'done' && selected === 'home' && <DashboardHome token={token} name={name}
-                  due={due.results?.count ? <section aria-labelledby="home-due-heading">
-                    <h2 id="home-due-heading">{en.due.now}</h2>
-                    <DueList {...dueList} />
-                  </section> : null} />}
-                {welcome === 'done' && selected === 'calendar' && <Calendar token={token} choose={choose}
-                  add={(id, initialDue) => openModule(id, { initialDue })} />}
-                {welcome === 'done' && Page && <Page key={target?.visit ?? 0} token={token}
-                  itemId={target?.itemId} initialDue={target?.initialDue} />}
-                {selected === 'settings' && <>
-                  <h1>{en.settings}</h1>
-                  <section className="preference-fields" aria-labelledby="profile-preferences-heading">
-                    <h2 id="profile-preferences-heading">{en.profilePreferences}</h2>
-                    <PreferenceFields value={preferences} change={next => void savePreferences(next)}
-                      disabled={savingPreferences || controls.busy} />
-                    {preferenceError && <p role="alert">{preferenceError}</p>}
-                  </section>
-                  <Themes key={editorVisit} token={token} value={themes} change={setThemes} preview={setDraft}
-                    mode={mode} disabled={controls.busy || themeReadError} />
-                  {themeReadError && <p role="alert">{themeText.readError}</p>}
-                  <ProfilePicker {...controls} guard={guardProfile} previewAppearance={setSetupMode} />
-                  <Permissions token={token} onChange={() => setPermissionVersion(version => version + 1)} />
-                </>}
-              </div>
-            </main>
+            <div className="workspace-main" data-theme-draft={(welcome === 'done' && !!activeAssistantDraft) || undefined}>
+              <main ref={main} tabIndex={-1}>
+                <div key={welcome === 'done' ? selected : 'welcome'} className="page-view">
+                  {welcome === 'done' && selected === 'home' && <DashboardHome token={token} name={name}
+                    due={due.results?.count ? <section aria-labelledby="home-due-heading">
+                      <h2 id="home-due-heading">{en.due.now}</h2>
+                      <DueList {...dueList} />
+                    </section> : null} />}
+                  {welcome === 'done' && selected === 'calendar' && <Calendar token={token} choose={choose}
+                    add={(id, initialDue) => openModule(id, { initialDue })} />}
+                  {welcome === 'done' && Page && <Page key={target?.visit ?? 0} token={token}
+                    itemId={target?.itemId} initialDue={target?.initialDue} />}
+                  {selected === 'settings' && <>
+                    <h1>{en.settings}</h1>
+                    <section className="preference-fields" aria-labelledby="profile-preferences-heading">
+                      <h2 id="profile-preferences-heading">{en.profilePreferences}</h2>
+                      <PreferenceFields value={preferences} change={next => void savePreferences(next)}
+                        disabled={savingPreferences || controls.busy} />
+                      {preferenceError && <p role="alert">{preferenceError}</p>}
+                    </section>
+                    <Themes key={editorVisit} token={token} value={themes} change={setThemes} preview={setDraft}
+                      mode={mode} disabled={controls.busy || themeReadError} permissionVersion={permissionVersion} />
+                    {themeReadError && <p role="alert">{themeText.readError}</p>}
+                    <ProfilePicker {...controls} guard={guardProfile} previewAppearance={setSetupMode} />
+                    <Permissions token={token} onChange={() => setPermissionVersion(version => version + 1)} />
+                  </>}
+                </div>
+              </main>
+              {welcome === 'done' && activeAssistantDraft && (
+                <section className="theme-draft-bar" aria-label={themeText.draftRegion}>
+                  <span className="theme-draft-title">{themeText.draftTrying(activeAssistantDraft.name)}</span>
+                  <div className="theme-draft-modes" role="group" aria-label={en.appearance}>
+                    {modes.map(option => (
+                      <button key={option} type="button" aria-pressed={shownMode === option}
+                        disabled={decidingDraft} onClick={() => setDraftMode(option)}>
+                        {themeText.modes[option]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="theme-draft-actions">
+                    <button type="button" className="button-primary"
+                      disabled={decidingDraft || themes.themes.length >= themeLimit}
+                      onClick={() => void decideDraft(true)}>
+                      {themeText.draftKeep}
+                    </button>
+                    <button type="button" disabled={decidingDraft} onClick={() => void decideDraft(false)}>
+                      {themeText.draftDiscard}
+                    </button>
+                    <button type="button" disabled={decidingDraft} onClick={() => {
+                      window.dispatchEvent(new CustomEvent('dashboard:ask-assistant', {
+                        detail: { text: themeText.draftAskPrompt(activeAssistantDraft.name) },
+                      }));
+                    }}>
+                      {themeText.draftAsk}
+                    </button>
+                  </div>
+                  {themes.themes.length >= themeLimit && (
+                    <p className="theme-draft-message">{themeText.draftLimit}</p>
+                  )}
+                  {draftMessage && <p className="theme-draft-message" role="status">{draftMessage}</p>}
+                  <div className="theme-draft-sr-only" role="status" aria-live="polite" aria-atomic="true">
+                    {themeText.draftTrying(activeAssistantDraft.name)}
+                  </div>
+                </section>
+              )}
+            </div>
             <ChatPanel
               token={token}
               open={chatOpen}

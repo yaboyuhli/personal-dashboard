@@ -63,7 +63,7 @@ test('with ember theme, every visible text sits on an opaque surface above the b
     expect(await uncoveredTexts(page)).toEqual([]);
 
     await nav.getByRole('button', { name: 'Home', exact: true }).click();
-    await expect(page.locator('.home-header')).toBeVisible();
+    await expect(page.locator('.home-bar')).toBeVisible();
     expect(await uncoveredTexts(page)).toEqual([]);
 
     await nav.getByRole('button', { name: 'Tasks', exact: true }).click();

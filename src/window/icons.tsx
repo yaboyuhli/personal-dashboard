@@ -117,6 +117,31 @@ const paths: Record<IconName, ReactNode> = {
     <path d="M9 17v-13h10v13" />
     <path d="M9 8h10" />
   </>,
+  move: <>
+    <path d="M18 9l3 3l-3 3" />
+    <path d="M15 12h6" />
+    <path d="M6 9l-3 3l3 3" />
+    <path d="M3 12h6" />
+    <path d="M9 18l3 3l3 -3" />
+    <path d="M12 15v6" />
+    <path d="M15 6l-3 -3l-3 3" />
+    <path d="M12 3v6" />
+  </>,
+  card: <>
+    <path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" />
+  </>,
+  heading: <>
+    <path d="M6 5h12" />
+    <path d="M12 5v14" />
+  </>,
+  'bring-front': <>
+    <path d="M8 8m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z" />
+    <path d="M16 8v-2a2 2 0 0 0 -2 -2h-8a2 2 0 0 0 -2 2v8a2 2 0 0 0 2 2h2" />
+  </>,
+  'send-back': <>
+    <path d="M4 4m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z" />
+    <path d="M16 8h2a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-2" />
+  </>,
 };
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {

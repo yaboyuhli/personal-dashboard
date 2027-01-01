@@ -8,7 +8,11 @@ import test from 'node:test';
 import { z } from 'zod';
 import { moduleDatabase } from '../src/core/database.ts';
 import { Profiles } from '../src/core/profiles.ts';
-import { changeHomeWidget, defaultHomeLayout, mergeHomeLayout, setHomeWidgetHidden } from '../src/shared/home-layout.ts';
+import {
+  changeHomeWidget, defaultHomeLayout, homeGreetingHeight, homeGreetingId, homeLayoutSchema,
+  homeMaxRows, mergeHomeLayout, readHomeLayout, reorderHomeWidget, resizeHomeWidget,
+  setHomeWidgetHidden, setHomeWidgetStyle, snapHomeRect,
+} from '../src/shared/home-layout.ts';
 import { backdropPresets, scaleBackdrop, backdropSchema } from '../src/shared/backdrop.ts';
 import { builtInThemes, checkReadability, contrast, defaultThemes, pageGlow, suggestColor, themeSchema } from '../src/shared/themes.ts';
 
@@ -213,49 +217,127 @@ test('Home layouts upgrade, validate, merge, and stay with their profile', async
   const { token } = opened.value;
   const defaults = { ok: true, value: defaultHomeLayout };
   assert.deepEqual(profiles.readHomeLayout(token), defaults);
+
+  // Legacy ordered list upgrades to version 3 with greeting at top and widgets shifted down.
   const legacy = [
     { id: 'old.widget', size: 'medium', hidden: false },
     { id: 'alpha.widget', size: 'small', hidden: true },
   ];
   const stored = new DatabaseSync(file);
   stored.prepare('INSERT INTO core_home_layout VALUES (1, ?)').run(JSON.stringify(legacy));
-  const removed = { id: 'old.widget', x: 0, y: 0, w: 6, h: 12, hidden: false };
-  const existing = { id: 'alpha.widget', x: 6, y: 0, w: 4, h: 8, hidden: true };
-  const added = { id: 'new.widget', size: 'medium' };
-  const offered = [{ id: existing.id, size: 'large' }, added];
-  const layout = { version: 2, widgets: [removed, existing] };
+  const greeting = { id: homeGreetingId, x: 0, y: 0, w: 120, h: homeGreetingHeight, hidden: false, title: false };
+  const removed = { id: 'old.widget', x: 0, y: homeGreetingHeight, w: 60, h: 96, hidden: false };
+  const existing = { id: 'alpha.widget', x: 60, y: homeGreetingHeight, w: 40, h: 64, hidden: true };
+  const layout = { version: 3, widgets: [greeting, removed, existing] };
   assert.deepEqual(profiles.readHomeLayout(token), { ok: true, value: layout });
+
+  // Version 2 layout (including 1x1 entries, hidden and unavailable widgets) upgrades to version 3.
+  const v2 = {
+    version: 2,
+    widgets: [
+      { id: 'old.tiny', x: 0, y: 0, w: 1, h: 1, hidden: false },
+      { id: 'alpha.widget', x: 6, y: 1, w: 4, h: 8, hidden: true },
+    ],
+  };
+  assert.deepEqual(readHomeLayout(v2), {
+    version: 3,
+    widgets: [
+      greeting,
+      { id: 'old.tiny', x: 0, y: homeGreetingHeight, w: 10, h: 8, hidden: false },
+      { id: 'alpha.widget', x: 60, y: homeGreetingHeight + 8, w: 40, h: 64, hidden: true },
+    ],
+  });
+
+  // Upgrading a 200-entry v2 layout never drops data, leaves greeting out, and stays saveable.
+  const fullV2 = {
+    version: 2,
+    widgets: Array.from({ length: 200 }, (_, i) => ({
+      id: `alpha.item${i}`, x: 0, y: i, w: 4, h: 1, hidden: false,
+    })),
+  };
+  const upgradedFull = readHomeLayout(fullV2);
+  assert.ok(upgradedFull);
+  assert.equal(upgradedFull.widgets.length, 200);
+  assert.equal(homeLayoutSchema.safeParse(upgradedFull).success, true);
+  assert.equal(mergeHomeLayout(upgradedFull, [{ id: homeGreetingId, size: { w: 12, h: 3 }, title: false }]).widgets.length, 200);
+
+  // Upgrading far-down or very tall v2 entries keeps them visible, preserves top-to-bottom order, and passes schema.
+  const deepV2 = {
+    version: 2,
+    widgets: [
+      { id: 'alpha.top', x: 0, y: 10, w: 6, h: 4, hidden: false },
+      { id: 'alpha.deep', x: 0, y: 600, w: 6, h: 10, hidden: false },
+      { id: 'alpha.tall', x: 6, y: 620, w: 6, h: 600, hidden: false },
+    ],
+  };
+  const upgradedDeep = readHomeLayout(deepV2);
+  assert.ok(upgradedDeep);
+  assert.equal(homeLayoutSchema.safeParse(upgradedDeep).success, true);
+  const [, uTop, uDeep, uTall] = upgradedDeep.widgets;
+  assert.ok(uTop.y <= uDeep.y);
+  assert.ok(uTall.h <= homeMaxRows && uTall.y + uTall.h <= homeMaxRows);
+
+  // Save and read back version 3 layout (including card: false and title: false).
   assert.deepEqual(profiles.saveHomeLayout(token, layout), { ok: true, value: null });
   assert.deepEqual(JSON.parse(stored.prepare('SELECT layout FROM core_home_layout').get().layout), layout);
   stored.close();
 
+  // Schema limits and strict validation.
   for (const invalid of [
-    legacy, { ...layout, extra: true }, { ...layout, version: 1 },
+    legacy, v2, { ...layout, extra: true }, { ...layout, version: 1 },
     ...[
-      [existing, existing], [{ ...existing, hidden: 1 }], [{ ...existing, extra: true }],
-      [{ ...existing, id: ' ' }], [{ ...existing, x: 9 }], [{ ...existing, y: -1 }],
-      [{ ...existing, h: 1.5 }], [removed, { ...existing, hidden: false, x: 5 }],
+      [existing, existing],
+      [{ ...existing, hidden: 1 }],
+      [{ ...existing, extra: true }],
+      [{ ...existing, id: ' ' }],
+      [{ ...existing, x: 81 }],
+      [{ ...existing, y: -1 }],
+      [{ ...existing, w: 3 }],
+      [{ ...existing, h: 3 }],
+      [{ ...existing, y: homeMaxRows - existing.h + 1 }],
+      [{ ...existing, h: 1.5 }],
+      [{ ...existing, card: true }],
+      [{ ...existing, title: true }],
       Array.from({ length: 201 }, (_, index) => ({ ...existing, id: `alpha.widget${index}` })),
-    ].map(widgets => ({ version: 2, widgets })),
+    ].map(widgets => ({ version: 3, widgets })),
   ]) assert.deepEqual(profiles.saveHomeLayout(token, invalid), { ok: false, code: 'INVALID_INPUT' });
   assert.deepEqual(profiles.readHomeLayout(token), { ok: true, value: layout });
 
+  // Merge keeps unavailable widgets untouched and places new ones in first free spot.
+  const added = { id: 'new.widget', size: 'medium' };
+  const offered = [{ id: homeGreetingId, size: { w: 12, h: 3 }, card: false, title: false }, { id: existing.id, size: 'large' }, added];
   const merged = mergeHomeLayout(layout, offered);
-  const placed = { id: added.id, x: 0, y: 0, w: 6, h: 12, hidden: false };
-  assert.deepEqual(merged.widgets, [{ ...removed, x: 6 }, existing, placed]);
-  const returned = mergeHomeLayout(merged, [...offered, legacy[0]]);
-  assert.deepEqual(returned, merged);
-  const ids = new Set(returned.widgets.map(({ id }) => id));
-  const shown = setHomeWidgetHidden(returned, ids, existing.id, false);
-  assert.deepEqual(shown.widgets[1], { ...existing, x: 0, y: 12, hidden: false });
-  const moved = changeHomeWidget(shown, ids, placed.id, 'move', 1, 0);
-  assert.deepEqual(moved.widgets, [
-    { ...removed, x: 6, y: 12 }, shown.widgets[1], { ...placed, x: 1 },
-  ]);
-  const resized = changeHomeWidget(moved, ids, placed.id, 'resize', 1, 1);
-  assert.deepEqual(resized.widgets, [
-    { ...removed, x: 6, y: 13 }, { ...shown.widgets[1], y: 13 }, { ...placed, x: 1, w: 7, h: 13 },
-  ]);
+  const placed = { id: added.id, x: 0, y: homeGreetingHeight, w: 60, h: 96, hidden: false };
+  assert.deepEqual(merged.widgets, [greeting, removed, existing, placed]);
+
+  // Moving and resizing allow overlap without pushing other widgets, and layers follow array order.
+  const ids = new Set([homeGreetingId, removed.id, existing.id, placed.id]);
+  const shown = setHomeWidgetHidden(merged, ids, existing.id, false);
+  assert.deepEqual(shown.widgets[2], { ...existing, x: 60, y: homeGreetingHeight, hidden: false });
+  const overlapped = changeHomeWidget(shown, ids, placed.id, 'move', 30, 0);
+  assert.deepEqual(overlapped.widgets[1], removed);
+  assert.deepEqual(overlapped.widgets[2], shown.widgets[2]);
+  assert.deepEqual(overlapped.widgets[3], { ...placed, x: 30 });
+  const resized = resizeHomeWidget(overlapped, ids, placed.id, { left: -10, top: -4, right: 10, bottom: 8 });
+  assert.deepEqual(resized.widgets[3], { ...placed, x: 20, y: homeGreetingHeight - 4, w: 80, h: 108 });
+  const styled = setHomeWidgetStyle(resized, ids, placed.id, { card: false, title: false });
+  assert.equal(styled.widgets[3].card, false);
+  assert.equal(styled.widgets[3].title, false);
+  const restoredStyle = setHomeWidgetStyle(styled, ids, placed.id, { card: true, title: true });
+  assert.equal('card' in restoredStyle.widgets[3], false);
+  assert.equal('title' in restoredStyle.widgets[3], false);
+  const toBack = reorderHomeWidget(restoredStyle, ids, placed.id, 'back');
+  assert.equal(toBack.widgets[0].id, placed.id);
+  const toFront = reorderHomeWidget(toBack, ids, placed.id, 'front');
+  assert.equal(toFront.widgets[toFront.widgets.length - 1].id, placed.id);
+
+  // Snapping aligns edges and centres to other widgets and page edges/centre.
+  const snappedEdge = snapHomeRect({ x: 59, y: 24, w: 30, h: 40 }, [{ x: 0, y: 24, w: 60, h: 40 }], 'move', 2, 2);
+  assert.equal(snappedEdge.rect.x, 60);
+  assert.ok(snappedEdge.guides.some(g => g.axis === 'x' && g.value === 60));
+  const snappedCentre = snapHomeRect({ x: 46, y: 100, w: 30, h: 40 }, [], 'move', 2, 2);
+  assert.equal(snappedCentre.rect.x, 45); // centre 45 + 15 = 60 (page centre)
+  assert.ok(snappedCentre.guides.some(g => g.axis === 'x' && g.value === 60));
 
   const other = await profiles.create(token, 'Work');
   assert.equal(other.ok, true);
@@ -263,7 +345,7 @@ test('Home layouts upgrade, validate, merge, and stay with their profile', async
   assert.deepEqual(profiles.saveHomeLayout(token, []), { ok: false, code: 'PROFILE_CHANGED' });
   const damage = new DatabaseSync(file);
   assert.equal(damage.prepare('SELECT value FROM alpha_items').get().value, 'kept');
-  damage.prepare('UPDATE core_home_layout SET layout = ?').run(JSON.stringify({ version: 2, widgets: [existing, existing] }));
+  damage.prepare('UPDATE core_home_layout SET layout = ?').run(JSON.stringify({ version: 3, widgets: [existing, existing] }));
   damage.close();
   const reopened = await profiles.switch(other.value.token, created.value.id);
   assert.equal(reopened.ok, true);

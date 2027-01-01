@@ -1,22 +1,19 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import {
-  changeHomeWidget, compareHomePosition, defaultHomeLayout, homeColumns, homeLayoutLimit,
-  homeRowRem, mergeHomeLayout, setHomeWidgetHidden, type HomeLayout, type HomeLayoutEntry,
+  changeHomeWidget, compareHomePosition, defaultHomeLayout, homeColumnScale, homeFineColumns,
+  homeGreetingId, homeLayoutLimit, homeRowScale, mergeHomeLayout, moveHomeWidget,
+  reorderHomeWidget, resizeHomeWidget, setHomeWidgetHidden, setHomeWidgetStyle, snapHomeRect,
+  type HomeLayout, type HomeLayoutEntry, type ResizeEdges, type SnapGuide,
 } from '../shared/home-layout.ts';
 import homeText from './home-text.ts';
+import { gridHeight, guidePosition, rowOffset, WidgetCard, widgetPosition, type HomeWidget, type ResizeEdge } from './home-widget.tsx';
+import { Icon } from './icons.tsx';
 import { motionOff, useGlide } from './useGlide.ts';
 import { useUnsaved } from './unsaved.ts';
 import './home.css';
 
-import type { WidgetFootprint } from './widget.ts';
+export type { HomeWidget } from './home-widget.tsx';
 export type { WidgetFootprint, WidgetSize } from './widget.ts';
-
-export interface HomeWidget {
-  id: string;
-  title: string;
-  size: WidgetFootprint;
-  content: ReactNode;
-}
 
 export interface HomeProps {
   token: string;
@@ -35,6 +32,8 @@ export interface WisdomCardProps {
   source: string;
 }
 
+const maxUndoHistory = 50;
+
 function greetingForHour(hour: number): string {
   if (hour >= 5 && hour < 12) return homeText.greetings.morning;
   if (hour >= 12 && hour < 18) return homeText.greetings.afternoon;
@@ -52,51 +51,6 @@ function formatDate(now: Date): string {
 
 type Handle = 'move' | 'resize';
 
-function rowOffset(rows: number) {
-  return rows * homeRowRem;
-}
-
-function gridHeight(rows: number) {
-  return `calc(${rowOffset(rows)}rem - var(--space-5))`;
-}
-
-function widgetPosition({ x, y, w, h }: HomeLayoutEntry): CSSProperties {
-  return {
-    insetInlineStart: `calc(${100 * x / homeColumns}% + ${x / homeColumns} * var(--space-5))`,
-    insetBlockStart: `${rowOffset(y)}rem`,
-    inlineSize: `calc(${100 * w / homeColumns}% - ${1 - w / homeColumns} * var(--space-5))`,
-    blockSize: gridHeight(h),
-  };
-}
-
-function WidgetCard({ widget, actions, resize, onMove, position, wide, stagger }: {
-  widget: HomeWidget;
-  actions?: ReactNode;
-  resize?: ReactNode;
-  onMove?: (event: PointerEvent<HTMLElement>) => void;
-  position: HomeLayoutEntry;
-  wide: boolean;
-  stagger?: number;
-}) {
-  const headingId = useId();
-  const style: CSSProperties | undefined = wide || stagger !== undefined
-    ? { ...(wide ? widgetPosition(position) : {}), ...(stagger !== undefined ? { '--stagger': stagger } as CSSProperties : {}) }
-    : undefined;
-  return (
-    <section className="home-widget" data-glide-id={widget.id} style={style} data-enter={stagger !== undefined || undefined}
-      data-short={wide && position.h === 1} data-narrow={wide && position.w === 1} aria-labelledby={headingId}>
-      <header className="home-widget-header" onPointerDown={onMove} data-movable={!!onMove}>
-        <h2 id={headingId} className="home-widget-title">{widget.title}</h2>
-        {actions}
-      </header>
-      <div className="home-widget-scroll" tabIndex={0} role="group" aria-labelledby={headingId}>
-        <div className="home-widget-body">{widget.content}</div>
-      </div>
-      {resize && <div className="home-widget-footer">{resize}</div>}
-    </section>
-  );
-}
-
 export function Home({
   token, name, now, widgets, widgetsReady = true, widgetsFailed = false, onRetryWidgets, readyLiveModules = [], due,
 }: HomeProps) {
@@ -104,7 +58,9 @@ export function Home({
   const formattedDate = formatDate(now);
   const [saved, setSaved] = useState<HomeLayout>();
   const [draft, setDraft] = useState<HomeLayout>();
+  const [history, setHistory] = useState<HomeLayout[]>([]);
   const [undo, setUndo] = useState<HomeLayout>();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [entering, setEntering] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -113,20 +69,57 @@ export function Home({
   const grid = useRef<HTMLDivElement>(null);
   const drag = useRef<(() => void) | null>(null);
   const [wide, setWide] = useState(false);
-  const [preview, setPreview] = useState<{ id: string; entry: HomeLayoutEntry; layout: HomeLayout; rows: number }>();
+  const [preview, setPreview] = useState<{
+    id: string;
+    entry: HomeLayoutEntry;
+    layout: HomeLayout;
+    rows: number;
+    guides: SnapGuide[];
+  }>();
   const toolbar = useRef<HTMLDivElement>(null);
   const controls = useRef(new Map<string, HTMLButtonElement>());
   const focus = useRef<string | null>(null);
-  const byId = new Map(widgets.map(widget => [widget.id, widget]));
+
+  const greetingWidget: HomeWidget = {
+    id: homeGreetingId,
+    title: homeText.greetingWidgetTitle,
+    size: { w: 12, h: 4 },
+    titleDefault: false,
+    content: (
+      <div className="home-greeting-content">
+        <h1 className="home-greeting">
+          {greeting}, <bdi>{name}</bdi>
+        </h1>
+        <p className="home-date">
+          <time dateTime={now.toISOString()}>{formattedDate}</time>
+        </p>
+      </div>
+    ),
+  };
+
+  const allWidgets: readonly HomeWidget[] = [greetingWidget, ...widgets];
+  const byId = new Map(allWidgets.map(widget => [widget.id, widget]));
   const ids = new Set(byId.keys());
-  const baseline = mergeHomeLayout(saved ?? defaultHomeLayout, widgets);
+  const offered = allWidgets.map(({ id, size, card, titleDefault }) => ({
+    id,
+    size,
+    ...(card === false ? { card: false as const } : {}),
+    ...(titleDefault === false ? { title: false as const } : {}),
+  }));
+  const baseline = mergeHomeLayout(saved ?? defaultHomeLayout, offered);
   const layout = draft ?? baseline;
-  const visible = layout.widgets.filter(({ id, hidden }) => ids.has(id) && !hidden).sort(compareHomePosition);
+  const visibleEntries = layout.widgets.filter(({ id, hidden }) => ids.has(id) && !hidden);
+  const layerById = new Map(layout.widgets.map((entry, index) => [entry.id, index + 1]));
+  const visible = [...visibleEntries].sort(compareHomePosition);
   const hidden = layout.widgets.filter(entry => ids.has(entry.id) && entry.hidden);
+  const greetingVisible = visibleEntries.some(({ id }) => id === homeGreetingId);
   const previewById = preview ? new Map(preview.layout.widgets.map(entry => [entry.id, entry])) : null;
   const positionFor = (entry: HomeLayoutEntry) =>
-    previewById && entry.id !== preview?.id ? (previewById.get(entry.id) ?? entry) : entry;
-  const rows = Math.max(0, ...visible.map(({ y, h }) => y + h), preview?.rows ?? 0);
+    previewById ? (previewById.get(entry.id) ?? entry) : entry;
+  const rows = Math.max(0, ...visibleEntries.map(entry => {
+    const pos = positionFor(entry);
+    return pos.y + pos.h;
+  }), preview?.rows ?? 0);
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(baseline);
   useUnsaved(dirty);
   useGlide(
@@ -147,6 +140,22 @@ export function Home({
     });
     return () => { live = false; };
   }, [token]);
+
+  useEffect(() => {
+    if (!draft) return;
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z') {
+        const target = event.target;
+        if (target instanceof HTMLElement && (target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+          return;
+        }
+        event.preventDefault();
+        undoStep();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   useLayoutEffect(() => {
     if (focus.current === null) return;
@@ -200,7 +209,7 @@ export function Home({
         clearCard();
         return;
       }
-      const target = event.target instanceof Element ? event.target.closest<HTMLElement>('.home-widget') : null;
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>('.home-widget:not([data-card="false"])') : null;
       if (!target || !container!.contains(target)) {
         clearCard();
         return;
@@ -252,16 +261,31 @@ export function Home({
     };
   }, []);
 
+  function commit(next: HomeLayout, message?: string) {
+    if (!draft || JSON.stringify(next) === JSON.stringify(draft)) return;
+    setHistory(prev => [...prev.slice(-(maxUndoHistory - 1)), draft]);
+    if (message !== undefined) announce(message);
+    setDraft(next);
+  }
+
+  function undoStep() {
+    if (saving || drag.current || history.length === 0) return;
+    const previous = history[history.length - 1];
+    setHistory(prev => prev.slice(0, -1));
+    setDraft(previous);
+  }
+
   function apply(next: HomeLayout, id: string) {
     const entry = next.widgets.find(widget => widget.id === id)!;
-    announce(homeText.position(byId.get(id)!.title, entry));
-    setDraft(next);
+    commit(next, homeText.position(byId.get(id)!.title, entry));
   }
 
   function handleKey(event: KeyboardEvent<HTMLButtonElement>, id: string, mode: Handle) {
     if (!draft || !wide || saving || drag.current) return;
-    const dx = Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft');
-    const dy = Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp');
+    const stepX = event.shiftKey ? 1 : homeColumnScale;
+    const stepY = event.shiftKey ? 1 : homeRowScale;
+    const dx = (Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft')) * stepX;
+    const dy = (Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp')) * stepY;
     if (!dx && !dy) return;
     event.preventDefault();
     focus.current = id + mode;
@@ -269,7 +293,11 @@ export function Home({
     apply(changeHomeWidget(draft, ids, id, mode, direction * dx, dy), id);
   }
 
-  function startDrag(event: PointerEvent<HTMLElement>, id: string, mode: Handle) {
+  function startPointerOp(
+    event: PointerEvent<HTMLElement>,
+    id: string,
+    op: { kind: 'move' } | { kind: 'resize'; edge: ResizeEdge },
+  ) {
     if (!draft || !wide || saving || drag.current || !grid.current || event.button !== 0 || !event.isPrimary) return;
     const surface = grid.current;
     const start = draft;
@@ -279,29 +307,66 @@ export function Home({
     const initial = surface.getBoundingClientRect();
     const direction = getComputedStyle(surface).direction === 'rtl' ? -1 : 1;
     const gap = parseFloat(getComputedStyle(surface).columnGap);
-    const row = rowOffset(1) * parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const rowPx = rowOffset(1) * parseFloat(getComputedStyle(document.documentElement).fontSize);
     const origin = { x: event.clientX - initial.left, y: event.clientY - initial.top };
     let point = { x: event.clientX, y: event.clientY };
+    let altOff = event.altKey;
     const listeners = new AbortController();
     let frame = 0;
-    let dx: number | undefined;
-    let dy: number | undefined;
+    let lastKey = '';
     let next = start;
+    const others = start.widgets.filter(entry => entry.id !== id && ids.has(entry.id) && !entry.hidden);
 
-    function update() {
+    function compute() {
       const rect = surface.getBoundingClientRect();
-      const columns = direction * Math.round((point.x - rect.left - origin.x) / ((rect.width + gap) / homeColumns));
-      const rows = Math.round((point.y - rect.top - origin.y) / row);
-      if (columns === dx && rows === dy) return;
-      dx = columns;
-      dy = rows;
-      next = changeHomeWidget(start, ids, id, mode, dx, dy);
+      const colPx = (rect.width + gap) / homeFineColumns;
+      const dx = direction * Math.round((point.x - rect.left - origin.x) / colPx);
+      const dy = Math.round((point.y - rect.top - origin.y) / rowPx);
+      const key = `${dx},${dy},${altOff ? 1 : 0}`;
+      if (key === lastKey) return;
+      lastKey = key;
+
+      let candidateLayout: HomeLayout;
+      let snapMode: 'move' | { left?: boolean; right?: boolean; top?: boolean; bottom?: boolean };
+      if (op.kind === 'move') {
+        candidateLayout = moveHomeWidget(start, ids, id, dx, dy);
+        snapMode = 'move';
+      } else {
+        const edges: ResizeEdges = {};
+        if (op.edge.includes('start')) edges.left = dx;
+        if (op.edge.includes('end')) edges.right = dx;
+        if (op.edge.includes('top')) edges.top = dy;
+        if (op.edge.includes('bottom')) edges.bottom = dy;
+        candidateLayout = resizeHomeWidget(start, ids, id, edges);
+        snapMode = {
+          left: op.edge.includes('start'),
+          right: op.edge.includes('end'),
+          top: op.edge.includes('top'),
+          bottom: op.edge.includes('bottom'),
+        };
+      }
+
+      const rawEntry = candidateLayout.widgets.find(widget => widget.id === id)!;
+      let finalEntry = rawEntry;
+      let guides: SnapGuide[] = [];
+      if (!altOff) {
+        const thresholdX = 8 / colPx;
+        const thresholdY = 8 / rowPx;
+        const snapped = snapHomeRect(rawEntry, others, snapMode, thresholdX, thresholdY);
+        finalEntry = { ...rawEntry, ...snapped.rect };
+        guides = snapped.guides;
+      }
+
+      next = {
+        version: 3,
+        widgets: candidateLayout.widgets.map(entry => entry.id === id ? finalEntry : entry),
+      };
       setPreview({
         id,
-        entry: next.widgets.find(widget => widget.id === id)!,
+        entry: finalEntry,
         layout: next,
-        rows: Math.max(...next.widgets.filter(widget => ids.has(widget.id) && !widget.hidden)
-          .map(({ y, h }) => y + h)),
+        rows: Math.max(...next.widgets.filter(widget => ids.has(widget.id) && !widget.hidden).map(({ y, h }) => y + h)),
+        guides,
       });
     }
 
@@ -312,31 +377,38 @@ export function Home({
         const delta = Math.max(0, point.y - bottom + edge) - Math.max(0, top + edge - point.y);
         if (delta) scroller.scrollTop += Math.sign(delta) * Math.min(20, Math.abs(delta) / 3);
       }
-      update();
+      compute();
       frame = requestAnimationFrame(tick);
     }
 
     function track(event: globalThis.PointerEvent) {
       if (event.pointerId !== pointer) return;
       point = { x: event.clientX, y: event.clientY };
-      update();
+      altOff = event.altKey;
+      compute();
+    }
+
+    function onKey(event: globalThis.KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        stop();
+        return;
+      }
+      if (event.key === 'Alt') {
+        altOff = event.type === 'keydown';
+        compute();
+      }
     }
 
     function finish(event: globalThis.PointerEvent) {
       if (event.pointerId !== pointer) return;
       track(event);
       stop();
-      if (dx || dy) {
-        focus.current = id + mode;
+      if (JSON.stringify(next) !== JSON.stringify(start)) {
+        focus.current = id + (op.kind === 'move' ? 'move' : 'resize');
         apply(next, id);
       }
-    }
-
-    function escape(event: globalThis.KeyboardEvent) {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      stop();
     }
 
     function cancel(event: globalThis.PointerEvent) {
@@ -352,13 +424,15 @@ export function Home({
     }
 
     drag.current = stop;
+    setSelectedId(id);
     handle.setPointerCapture(pointer);
     const options = { signal: listeners.signal };
     handle.addEventListener('pointermove', track, options);
     handle.addEventListener('pointerup', finish, options);
     handle.addEventListener('pointercancel', cancel, options);
     handle.addEventListener('lostpointercapture', cancel, options);
-    window.addEventListener('keydown', escape, { ...options, capture: true });
+    window.addEventListener('keydown', onKey, { ...options, capture: true });
+    window.addEventListener('keyup', onKey, { ...options, capture: true });
     tick();
   }
 
@@ -367,8 +441,8 @@ export function Home({
     const next = setHomeWidgetHidden(layout, ids, id, hide);
     focus.current = id + (hide ? 'add' : 'hide');
     if (hide) {
-      announce(homeText.hiddenStatus(byId.get(id)!.title));
-      setDraft(next);
+      if (selectedId === id) setSelectedId(null);
+      commit(next, homeText.hiddenStatus(byId.get(id)!.title));
     } else {
       apply(next, id);
     }
@@ -378,10 +452,11 @@ export function Home({
     if (!saved || !widgetsReady || saving || drag.current) return;
     const readyModules = new Set(readyLiveModules);
     const cleaned: HomeLayout = {
-      version: 2,
+      version: 3,
       widgets: next.widgets.filter(entry => {
         if (ids.has(entry.id)) return true;
         const moduleId = entry.id.split('.')[0];
+        if (moduleId === 'home') return true;
         return !readyModules.has(moduleId);
       }),
     };
@@ -400,6 +475,8 @@ export function Home({
     setUndo(undoing ? undefined : saved);
     setSaved(cleaned);
     setDraft(undefined);
+    setHistory([]);
+    setSelectedId(null);
     focus.current = '';
   }
 
@@ -412,38 +489,39 @@ export function Home({
   }
 
   return (
-    <div className="home" ref={home}>
-      <header className="home-header">
-        <h1 className="home-greeting">
+    <div className="home" ref={home} data-customizing={draft ? 'true' : undefined}>
+      {!greetingVisible && (
+        <h1 className="home-sr-only">
           {greeting}, <bdi>{name}</bdi>
         </h1>
-        <p className="home-date">
-          <time dateTime={now.toISOString()}>{formattedDate}</time>
-        </p>
-        <div className="home-widget-controls" ref={toolbar}>
-          {draft ? <>
-            <button className="button-primary" disabled={saving || !dirty} onClick={() => void save(draft)}>{homeText.save}</button>
-            <button disabled={saving} onClick={() => {
-              drag.current?.();
-              focus.current = '';
-              setError('');
-              setDraft(undefined);
-            }}>{homeText.cancel}</button>
-            <button disabled={saving} onClick={() => {
-              drag.current?.();
-              setDraft(mergeHomeLayout({ version: 2, widgets: draft.widgets.filter(({ id }) => !ids.has(id)) }, widgets));
-            }}>{homeText.reset}</button>
-          </> : <>
-            <button disabled={!saved || !widgetsReady || saving} onClick={() => {
-              focus.current = '';
-              announce('');
-              setEntering(false);
-              setDraft(layout);
-            }}>{homeText.customize}</button>
-            {undo && <button disabled={saving} onClick={() => void save(undo, true)}>{homeText.undo}</button>}
-          </>}
-        </div>
-      </header>
+      )}
+      <div className="home-bar" ref={toolbar}>
+        {draft ? <>
+          <button className="button-primary" disabled={saving || !dirty} onClick={() => void save(draft)}>{homeText.save}</button>
+          <button disabled={saving || history.length === 0} onClick={undoStep}>{homeText.undoStep}</button>
+          <button disabled={saving} onClick={() => {
+            drag.current?.();
+            focus.current = '';
+            setError('');
+            setDraft(undefined);
+            setHistory([]);
+            setSelectedId(null);
+          }}>{homeText.cancel}</button>
+          <button disabled={saving} onClick={() => {
+            drag.current?.();
+            commit(mergeHomeLayout({ version: 3, widgets: draft.widgets.filter(({ id }) => !ids.has(id)) }, offered));
+          }}>{homeText.reset}</button>
+        </> : <>
+          <button disabled={!saved || !widgetsReady || saving} onClick={() => {
+            focus.current = '';
+            announce('');
+            setEntering(false);
+            setHistory([]);
+            setDraft(layout);
+          }}>{homeText.customize}</button>
+          {undo && <button disabled={saving} onClick={() => void save(undo, true)}>{homeText.undo}</button>}
+        </>}
+      </div>
       {!!error && <p role="alert">{error}</p>}
       {widgetsFailed && (
         <p role="alert" className="home-widget-controls">
@@ -460,41 +538,154 @@ export function Home({
           <p className="home-empty-body">{homeText.emptyBody}</p>
         </section>
       ) : (
-        <div ref={grid} className="home-grid" data-wide={wide} role="group" aria-label={homeText.widgetsLabel}
-          style={wide ? { minBlockSize: gridHeight(rows + (preview ? 8 : 0)) } : undefined}>
+        <div
+          ref={grid}
+          className="home-grid"
+          data-wide={wide}
+          data-dragging={preview ? 'true' : undefined}
+          role="group"
+          aria-label={homeText.widgetsLabel}
+          style={wide ? { minBlockSize: gridHeight(rows + (preview ? 64 : 0)) } : undefined}
+          onPointerDown={event => {
+            if (event.target === grid.current) setSelectedId(null);
+          }}
+        >
           {visible.map((entry, index) => {
             const { id } = entry;
             const widget = byId.get(id)!;
-            function handle(mode: Handle, icon: string) {
-              return <button ref={buttonRef(id, mode)} className={`home-handle home-handle-${mode}`} disabled={saving}
-                aria-label={homeText[mode](widget.title)} title={homeText[mode](widget.title)} aria-describedby="home-grid-keys"
-                onKeyDown={event => handleKey(event, id, mode)}
-                onPointerDown={mode === 'resize' ? event => startDrag(event, id, mode) : undefined}>{icon}</button>;
+            const hasCard = entry.card !== false;
+            const hasTitle = entry.title !== false;
+            function handle(mode: Handle, icon: ReactNode) {
+              return (
+                <button
+                  ref={buttonRef(id, mode)}
+                  className={`home-handle home-handle-${mode}`}
+                  disabled={saving}
+                  aria-label={homeText[mode](widget.title)}
+                  title={homeText[mode](widget.title)}
+                  aria-describedby="home-grid-keys"
+                  onKeyDown={event => handleKey(event, id, mode)}
+                  onPointerDown={event => {
+                    event.stopPropagation();
+                    startPointerOp(event, id, mode === 'move' ? { kind: 'move' } : { kind: 'resize', edge: 'bottom-end' });
+                  }}
+                >
+                  {icon}
+                </button>
+              );
             }
-            return <WidgetCard key={id} widget={widget} position={positionFor(entry)} wide={wide}
-              stagger={entering ? Math.min(index, 5) : undefined}
-              onMove={draft && wide && !saving ? event => startDrag(event, id, 'move') : undefined}
-              resize={draft && wide && handle('resize', '⤡')}
-              actions={draft && <>
-                {wide && handle('move', '✥')}
-                <button ref={buttonRef(id, 'hide')} disabled={saving} aria-label={homeText.hideWidget(widget.title)}
-                  title={homeText.hideWidget(widget.title)} onPointerDown={event => event.stopPropagation()}
-                  onClick={() => setHidden(id, true)}>{wide ? '×' : homeText.hide}</button>
-              </>} />;
+            return (
+              <WidgetCard
+                key={id}
+                widget={widget}
+                position={positionFor(entry)}
+                wide={wide}
+                customizing={!!draft}
+                selected={selectedId === id}
+                zIndex={wide ? layerById.get(id) : undefined}
+                stagger={entering ? Math.min(index, 5) : undefined}
+                onSelect={() => setSelectedId(id)}
+                onMove={draft && wide && !saving ? event => startPointerOp(event, id, { kind: 'move' }) : undefined}
+                onResizeEdge={draft && wide && !saving ? (event, edge) => startPointerOp(event, id, { kind: 'resize', edge }) : undefined}
+                resize={draft && wide && handle('resize', '⤡')}
+                toolbar={draft && <>
+                  {wide && handle('move', <Icon name="move" />)}
+                  <button
+                    ref={buttonRef(id, 'card')}
+                    disabled={saving}
+                    aria-label={homeText.cardWidget(widget.title)}
+                    title={homeText.cardWidget(widget.title)}
+                    aria-pressed={hasCard}
+                    onClick={() => {
+                      focus.current = id + 'card';
+                      commit(setHomeWidgetStyle(draft, ids, id, { card: !hasCard }));
+                    }}
+                  >
+                    <Icon name="card" />
+                  </button>
+                  <button
+                    ref={buttonRef(id, 'title')}
+                    disabled={saving}
+                    aria-label={homeText.titleWidget(widget.title)}
+                    title={homeText.titleWidget(widget.title)}
+                    aria-pressed={hasTitle}
+                    onClick={() => {
+                      focus.current = id + 'title';
+                      commit(setHomeWidgetStyle(draft, ids, id, { title: !hasTitle }));
+                    }}
+                  >
+                    <Icon name="heading" />
+                  </button>
+                  {wide && <>
+                    <button
+                      ref={buttonRef(id, 'front')}
+                      disabled={saving}
+                      aria-label={homeText.toFrontWidget(widget.title)}
+                      title={homeText.toFrontWidget(widget.title)}
+                      onClick={() => {
+                        focus.current = id + 'front';
+                        commit(reorderHomeWidget(draft, ids, id, 'front'));
+                      }}
+                    >
+                      <Icon name="bring-front" />
+                    </button>
+                    <button
+                      ref={buttonRef(id, 'back')}
+                      disabled={saving}
+                      aria-label={homeText.toBackWidget(widget.title)}
+                      title={homeText.toBackWidget(widget.title)}
+                      onClick={() => {
+                        focus.current = id + 'back';
+                        commit(reorderHomeWidget(draft, ids, id, 'back'));
+                      }}
+                    >
+                      <Icon name="send-back" />
+                    </button>
+                  </>}
+                  <button
+                    ref={buttonRef(id, 'hide')}
+                    disabled={saving}
+                    aria-label={homeText.hideWidget(widget.title)}
+                    title={homeText.hideWidget(widget.title)}
+                    onClick={() => setHidden(id, true)}
+                  >
+                    <Icon name="close" />
+                  </button>
+                </>}
+              />
+            );
           })}
-          {wide && preview && <div className="home-drop-outline" aria-hidden="true" style={widgetPosition(preview.entry)} />}
+          {wide && preview && (
+            <>
+              <div className="home-drop-outline" aria-hidden="true" style={widgetPosition(preview.entry)} />
+              {preview.guides.map((guide, i) => (
+                <div
+                  key={`${guide.axis}-${guide.value}-${i}`}
+                  className={`home-snap-guide home-snap-guide-${guide.axis}`}
+                  aria-hidden="true"
+                  style={guidePosition(guide)}
+                />
+              ))}
+            </>
+          )}
         </div>
       ))}
       {draft && wide && <span id="home-grid-keys" hidden>{homeText.keys}</span>}
-      {draft && hidden.length > 0 && <section aria-labelledby="home-hidden-widgets">
-        <h2 id="home-hidden-widgets">{homeText.hidden}</h2>
-        <ul className="plain-list">
-          {hidden.map(({ id }) => <li key={id} className="home-widget-controls">
-            <span>{byId.get(id)!.title}</span>
-            <button ref={buttonRef(id, 'add')} disabled={saving} onClick={() => setHidden(id, false)}>{homeText.add}</button>
-          </li>)}
-        </ul>
-      </section>}
+      {draft && hidden.length > 0 && (
+        <section aria-labelledby="home-hidden-widgets">
+          <h2 id="home-hidden-widgets">{homeText.hidden}</h2>
+          <ul className="plain-list">
+            {hidden.map(({ id }) => (
+              <li key={id} className="home-widget-controls">
+                <span>{byId.get(id)!.title}</span>
+                <button ref={buttonRef(id, 'add')} disabled={saving} onClick={() => setHidden(id, false)}>
+                  {homeText.add}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
@@ -507,4 +698,3 @@ export function WisdomCard({ text, source }: WisdomCardProps) {
     </figure>
   );
 }
-

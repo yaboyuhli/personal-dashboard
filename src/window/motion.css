@@ -38,6 +38,7 @@
 }
 
 /* Dragging measures the grid, so nothing around it may still be moving. */
+.page-view:has(.home[data-customizing='true']),
 .page-view:has(.home-widget-header[data-movable='true']) {
   animation: none;
 }
@@ -331,6 +332,7 @@ input[type='checkbox']:checked::after {
 
 :root[data-motion='off'] .nav-highlight,
 :root[data-motion='off'] .nav-menu,
+:root[data-motion='off'] .home-widget-toolbar,
 :root[data-motion='off'] dialog,
 :root[data-motion='off'] dialog::backdrop,
 :root[data-motion='off'] .chat-panel,

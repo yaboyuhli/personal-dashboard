@@ -674,7 +674,16 @@ export class Profiles {
     const session = this.session(token);
     if (!session) return changed;
     if (typeof name !== 'string' || !this.tools.permissionLabels.has(name) || typeof granted !== 'boolean') return invalid;
+    const had = Boolean(session.core.prepare('SELECT 1 FROM core_permissions WHERE name = ?').get(name));
     session.gateway.setPermission(name, granted);
+    if (had && !granted) {
+      // What the assistant read with this permission is part of the conversation and would be sent again.
+      try {
+        session.chat?.reset();
+      } catch {
+        // Signing in or out starts a new conversation by itself.
+      }
+    }
     return { ok: true, value: null };
   }
 

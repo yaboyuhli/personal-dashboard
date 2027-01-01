@@ -26,11 +26,12 @@ test('the assistant knows its name, style, the local time and what it may not do
 test('assistant settings are checked, stay with their profile and reach the next reply', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-assistant-'));
   const offered = [];
+  let resets = 0;
   const profiles = new Profiles(root, [], {
     operations: {}, permissionLabels: new Map([['notes.read', 'Read notes']]), operationLabels: new Map(),
     createProvider: (_folder, _signal, tools) => {
       offered.push(tools);
-      return { status: async () => ({}), cancel() {}, reset() {}, signOut: async () => {}, signIn: async () => {}, send: async () => {} };
+      return { status: async () => ({}), cancel() {}, reset() { resets++; }, signOut: async () => {}, signIn: async () => {}, send: async () => {} };
     },
   });
   t.after(async () => {
@@ -48,6 +49,13 @@ test('assistant settings are checked, stay with their profile and reach the next
   profiles.setPermission(first.token, 'notes.read', true);
   assert.match(offered[0].instructions(), /You are Alfred[\s\S]*Use metric units\./);
   assert.doesNotMatch(offered[0].instructions(), /not allowed this yet/);
+
+  // A withdrawn permission takes what was read with it out of the conversation.
+  assert.equal(resets, 0);
+  profiles.setPermission(first.token, 'notes.read', false);
+  assert.equal(resets, 1);
+  profiles.setPermission(first.token, 'notes.read', false);
+  assert.equal(resets, 1);
 
   const second = (await profiles.create(first.token, 'Second')).value;
   assert.deepEqual(profiles.readAssistant(second.token).value, defaultAssistant);

@@ -8,8 +8,8 @@ import test from 'node:test';
 import { z } from 'zod';
 import { moduleDatabase } from '../src/core/database.ts';
 import { Profiles } from '../src/core/profiles.ts';
+import { changeHomeWidget, defaultHomeLayout, mergeHomeLayout, setHomeWidgetHidden } from '../src/shared/home-layout.ts';
 import { builtInThemes, checkReadability, contrast, defaultThemes, suggestColor } from '../src/shared/themes.ts';
-import { mergeHomeLayout } from '../src/shared/home-layout.ts';
 
 test('profile preferences upgrade, validate, and stay with their profile', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
@@ -170,21 +170,51 @@ test('Home layouts upgrade, validate, merge, and stay with their profile', async
   const opened = await profiles.switch(null, created.value.id);
   assert.equal(opened.ok, true);
   const { token } = opened.value;
-  const defaults = { ok: true, value: [] };
+  const defaults = { ok: true, value: defaultHomeLayout };
   assert.deepEqual(profiles.readHomeLayout(token), defaults);
-  const removed = { id: 'old.widget', size: 'large', hidden: false };
-  const existing = { id: 'alpha.widget', size: 'small', hidden: true };
+  const legacy = [
+    { id: 'old.widget', size: 'medium', hidden: false },
+    { id: 'alpha.widget', size: 'small', hidden: true },
+  ];
+  const stored = new DatabaseSync(file);
+  stored.prepare('INSERT INTO core_home_layout VALUES (1, ?)').run(JSON.stringify(legacy));
+  const removed = { id: 'old.widget', x: 0, y: 0, w: 6, h: 12, hidden: false };
+  const existing = { id: 'alpha.widget', x: 6, y: 0, w: 4, h: 8, hidden: true };
   const added = { id: 'new.widget', size: 'medium' };
   const offered = [{ id: existing.id, size: 'large' }, added];
-  const layout = [removed, existing];
+  const layout = { version: 2, widgets: [removed, existing] };
+  assert.deepEqual(profiles.readHomeLayout(token), { ok: true, value: layout });
   assert.deepEqual(profiles.saveHomeLayout(token, layout), { ok: true, value: null });
+  assert.deepEqual(JSON.parse(stored.prepare('SELECT layout FROM core_home_layout').get().layout), layout);
+  stored.close();
+
   for (const invalid of [
-    [existing, existing], [{ ...existing, size: 'huge' }], [{ ...existing, hidden: 1 }],
-    [{ ...existing, extra: true }], [{ ...existing, id: ' ' }],
-    Array.from({ length: 201 }, (_, index) => ({ ...existing, id: `alpha.widget${index}` })),
+    legacy, { ...layout, extra: true }, { ...layout, version: 1 },
+    ...[
+      [existing, existing], [{ ...existing, hidden: 1 }], [{ ...existing, extra: true }],
+      [{ ...existing, id: ' ' }], [{ ...existing, x: 9 }], [{ ...existing, y: -1 }],
+      [{ ...existing, h: 1.5 }], [removed, { ...existing, hidden: false, x: 5 }],
+      Array.from({ length: 201 }, (_, index) => ({ ...existing, id: `alpha.widget${index}` })),
+    ].map(widgets => ({ version: 2, widgets })),
   ]) assert.deepEqual(profiles.saveHomeLayout(token, invalid), { ok: false, code: 'INVALID_INPUT' });
   assert.deepEqual(profiles.readHomeLayout(token), { ok: true, value: layout });
-  assert.deepEqual(mergeHomeLayout(layout, offered), [removed, existing, { ...added, hidden: false }]);
+
+  const merged = mergeHomeLayout(layout, offered);
+  const placed = { id: added.id, x: 0, y: 0, w: 6, h: 12, hidden: false };
+  assert.deepEqual(merged.widgets, [{ ...removed, x: 6 }, existing, placed]);
+  const returned = mergeHomeLayout(merged, [...offered, legacy[0]]);
+  assert.deepEqual(returned, merged);
+  const ids = new Set(returned.widgets.map(({ id }) => id));
+  const shown = setHomeWidgetHidden(returned, ids, existing.id, false);
+  assert.deepEqual(shown.widgets[1], { ...existing, x: 0, y: 12, hidden: false });
+  const moved = changeHomeWidget(shown, ids, placed.id, 'move', 1, 0);
+  assert.deepEqual(moved.widgets, [
+    { ...removed, x: 6, y: 12 }, shown.widgets[1], { ...placed, x: 1 },
+  ]);
+  const resized = changeHomeWidget(moved, ids, placed.id, 'resize', 1, 1);
+  assert.deepEqual(resized.widgets, [
+    { ...removed, x: 6, y: 13 }, { ...shown.widgets[1], y: 13 }, { ...placed, x: 1, w: 7, h: 13 },
+  ]);
 
   const other = await profiles.create(token, 'Work');
   assert.equal(other.ok, true);
@@ -192,12 +222,11 @@ test('Home layouts upgrade, validate, merge, and stay with their profile', async
   assert.deepEqual(profiles.saveHomeLayout(token, []), { ok: false, code: 'PROFILE_CHANGED' });
   const damage = new DatabaseSync(file);
   assert.equal(damage.prepare('SELECT value FROM alpha_items').get().value, 'kept');
-  damage.prepare('UPDATE core_home_layout SET layout = ?').run(JSON.stringify([existing, existing]));
+  damage.prepare('UPDATE core_home_layout SET layout = ?').run(JSON.stringify({ version: 2, widgets: [existing, existing] }));
   damage.close();
   const reopened = await profiles.switch(other.value.token, created.value.id);
   assert.equal(reopened.ok, true);
   assert.deepEqual(profiles.readHomeLayout(reopened.value.token), defaults);
-  assert.deepEqual(mergeHomeLayout([], offered), offered.map(widget => ({ ...widget, hidden: false })));
 });
 
 test('module SQL stays inside its namespace', () => {

@@ -37,28 +37,44 @@
   color: var(--text-secondary);
 }
 
-/* Responsive widget grid: works from 360px to 4K */
 .home-grid {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
-  align-items: start;
 }
 
 .home-widget {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
   min-inline-size: 0;
-  padding-block: var(--space-5);
-  padding-inline: var(--space-5);
   background-color: var(--surface-card);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
 }
 
+.home-grid[data-wide='true'] .home-widget {
+  position: absolute;
+}
+
+.home-widget-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-5);
+}
+
+.home-widget-header[data-movable='true'] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
 .home-widget-title {
+  flex: 1;
+  min-inline-size: 0;
   margin: 0;
   font-size: var(--text-base);
   font-weight: 600;
@@ -66,8 +82,33 @@
   overflow-wrap: anywhere;
 }
 
-.home-widget-body {
+.home-widget-scroll {
+  min-block-size: 0;
   min-inline-size: 0;
+  overflow: auto;
+  margin-inline: var(--space-2);
+  margin-block-end: var(--space-2);
+  padding-inline: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.home-widget-scroll,
+.home-widget[data-short='true'] {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) var(--surface-card);
+}
+
+.home-widget[data-short='true'] {
+  overflow: auto;
+  clip-path: inset(0 round var(--radius-lg));
+}
+
+.home-widget[data-short='true'] .home-widget-scroll {
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.home-widget-body {
   color: var(--text-primary);
 }
 
@@ -79,24 +120,63 @@
   min-inline-size: 0;
 }
 
-.home-widget-controls select {
-  font: inherit;
-  color: var(--text-primary);
-  background-color: var(--surface-card);
-  max-inline-size: 100%;
+.home-widget-footer {
+  display: flex;
+  justify-content: end;
+  margin-block-start: auto;
+  padding: 0 var(--space-1) var(--space-1);
 }
 
-.home-widget-controls button[aria-disabled='true'] {
-  opacity: 0.55;
-  cursor: not-allowed;
+.home-grid[data-wide='true'] .home-widget-header {
+  padding-inline: calc(var(--space-2) + var(--space-3)) var(--space-2);
 }
 
-.home-widget[draggable='true'] {
+.home-grid[data-wide='true'] .home-widget[data-narrow='true'] .home-widget-header {
+  flex-wrap: wrap;
+  justify-content: end;
+  padding-inline-start: 0;
+}
+
+.home-widget[data-narrow='true'] .home-widget-title {
+  flex-basis: 100%;
+  text-indent: calc(var(--space-2) + var(--space-3));
+}
+
+.home-grid[data-wide='true'] .home-widget-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-grid[data-wide='true'] :is(.home-widget-header, .home-widget-footer) button {
+  flex: none;
+  min-inline-size: max(24px, 1.5rem);
+  min-block-size: max(24px, 1.5rem);
+  padding: 0;
+}
+
+.home-handle {
+  touch-action: none;
+}
+
+.home-handle-move {
   cursor: grab;
 }
 
-.home-widget-body[inert] {
-  opacity: 0.55;
+.home-handle-resize {
+  cursor: nwse-resize;
+}
+
+.home-drop-outline {
+  position: absolute;
+  z-index: 1;
+  outline: 2px dashed currentColor;
+  outline-offset: -3px;
+  pointer-events: none;
+}
+
+.home-grid-note {
+  margin: 0;
 }
 
 .home-announcement {
@@ -107,41 +187,9 @@
   clip-path: inset(50%);
 }
 
-@container (min-inline-size: 56rem) {
-  .home-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-
-  .home-widget[data-size='small'] {
-    grid-column: span 2;
-  }
-
-  .home-widget[data-size='medium'] {
-    grid-column: span 3;
-  }
-}
-
-@container (min-inline-size: 38rem) {
-  .home-widget[data-size='large'] {
-    grid-column: 1 / -1;
-  }
-}
-
-@container (38rem <= inline-size < 56rem) {
-  .home-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (width < 40rem) {
   .home {
     padding-inline: var(--space-2);
-  }
-}
-
-@container (max-inline-size: 24rem) {
-  .home-widget {
-    padding-inline: var(--space-3);
   }
 }
 

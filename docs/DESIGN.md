@@ -93,8 +93,8 @@ Creation happens on the dashboard, not in a separate Playground. The user clicks
 - Widgets with code written by an AI are a later step and need their own design review.
 
 ## 7. Home
-- Customize previews widget order, size and visibility in place. Mouse dragging and keyboard controls can reorder widgets. Save keeps the layout per profile, and the latest save can be undone until Home is left.
-- Core checks the ordered layout on read and save through the window bridge. Home keeps entries for unavailable widgets in the layout and appends newly offered widgets with their default sizes.
+- Home uses a 12-column grid with 2rem rows. In Customize, pointer and keyboard controls move or resize widgets in cells, pushing collisions down and preserving gaps. Under 56rem, widgets stack in row and column order at natural height, with move and resize disabled.
+- Core checks the version 2 layout on read and save, and converts older ordered lists on read. Unavailable widgets stay in the layout without blocking placement, and new or displaced returning widgets use the first free place. Save keeps the layout per profile, and the latest save can be undone until Home is left.
 - Welcome: a spinning circle and "Hi <profile name>". It plays on the first open of the day for about two seconds, can be skipped, and respects the system's reduced-motion setting.
 - Words of wisdom with a source.
 - Optional, later: a hadith, saying or short story from the Imams. The translation is shown exactly, with its source and grading, and no added summary. Entries come from a collection chosen by a trusted person, with permission to reuse the translation. AI never writes, rewords or grades them.

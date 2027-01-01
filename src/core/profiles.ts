@@ -13,7 +13,7 @@ import { moduleDatabase, openDatabase } from './database.ts';
 import { gateway } from './gateway.ts';
 import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
 import { shouldWelcome } from '../shared/welcome-day.ts';
-import { homeLayoutLimit, widgetSizes, type HomeLayout } from '../shared/home-layout.ts';
+import { defaultHomeLayout, homeLayoutSchema, readHomeLayout, type HomeLayout } from '../shared/home-layout.ts';
 import { defaultThemes, themeCollectionSchema, type ThemeCollection } from '../shared/themes.ts';
 import { appearances, defaultPreferences, type ProfilePreferences } from '../shared/profile-preferences.ts';
 
@@ -36,12 +36,6 @@ const dueItems = z.array(z.strictObject({
   due_at: dueAt,
 })).refine(items => new Set(items.map(({ id }) => id)).size === items.length);
 const completionInput = z.json();
-const homeLayout = z.array(z.strictObject({
-  id: z.string().regex(/^[a-z][a-z0-9]*\.[\s\S]*\S[\s\S]*$/),
-  size: z.enum(widgetSizes),
-  hidden: z.boolean(),
-})).max(homeLayoutLimit).refine(entries => new Set(entries.map(({ id }) => id)).size === entries.length);
-
 const preferences = z.strictObject({
   appearance: z.enum(appearances),
   startPage: z.string().regex(/^(?:home|module:[a-z][a-z0-9]*)$/),
@@ -437,19 +431,19 @@ export class Profiles {
     const stored = session.core.prepare('SELECT layout FROM core_home_layout WHERE id = 1').get()?.layout;
     if (typeof stored === 'string') {
       try {
-        const parsed = homeLayout.safeParse(JSON.parse(stored));
-        if (parsed.success) return { ok: true, value: parsed.data };
+        const parsed = readHomeLayout(JSON.parse(stored));
+        if (parsed) return { ok: true, value: parsed };
       } catch {
         // An unreadable layout uses the widget defaults.
       }
     }
-    return { ok: true, value: [] };
+    return { ok: true, value: defaultHomeLayout };
   }
 
   saveHomeLayout(token: unknown, input: unknown): CallResult<null> {
     const session = this.session(token);
     if (!session) return changed;
-    const parsed = homeLayout.safeParse(input);
+    const parsed = homeLayoutSchema.safeParse(input);
     if (!parsed.success) return invalid;
     session.core.prepare(
       'INSERT INTO core_home_layout VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET layout = excluded.layout',

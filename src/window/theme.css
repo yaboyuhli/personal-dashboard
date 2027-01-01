@@ -1,7 +1,7 @@
 /* Design tokens and calm base styles — logical CSS only, system fonts only. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   /* Surfaces */
   --surface-canvas: #f6f7fb;
@@ -85,46 +85,46 @@
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --surface-canvas: #0e1018;
-    --surface-card: #161925;
-    --surface-subtle: #1e2233;
-    --surface-hover: #262b40;
-    --surface-backdrop: rgb(6 8 14 / 0.68);
+:root:has([data-preview="dark"]),
+:root:has([data-appearance="dark"]):not(:has([data-preview])) {
+  color-scheme: dark;
+  --surface-canvas: #0e1018;
+  --surface-card: #161925;
+  --surface-subtle: #1e2233;
+  --surface-hover: #262b40;
+  --surface-backdrop: rgb(6 8 14 / 0.68);
 
-    --text-primary: #eef0f8;
-    --text-secondary: #a9b0c7;
-    --text-on-accent: #0e1018;
-    --text-on-danger: #0e1018;
+  --text-primary: #eef0f8;
+  --text-secondary: #a9b0c7;
+  --text-on-accent: #0e1018;
+  --text-on-danger: #0e1018;
 
-    --border-subtle: rgb(238 240 248 / 0.08);
-    --border-default: rgb(238 240 248 / 0.14);
-    --border-strong: rgb(238 240 248 / 0.24);
+  --border-subtle: rgb(238 240 248 / 0.08);
+  --border-default: rgb(238 240 248 / 0.14);
+  --border-strong: rgb(238 240 248 / 0.24);
 
-    --accent: #8fa2ff;
-    --accent-hover: #a7b6ff;
-    --accent-violet: #b79cff;
-    --accent-soft: rgb(143 162 255 / 0.14);
-    --accent-glow: rgb(183 156 255 / 0.16);
+  --accent: #8fa2ff;
+  --accent-hover: #a7b6ff;
+  --accent-violet: #b79cff;
+  --accent-soft: rgb(143 162 255 / 0.14);
+  --accent-glow: rgb(183 156 255 / 0.16);
 
-    --danger: #f28b96;
-    --danger-hover: #f7a6af;
-    --danger-soft: rgb(242 139 150 / 0.14);
+  --danger: #f28b96;
+  --danger-hover: #f7a6af;
+  --danger-soft: rgb(242 139 150 / 0.14);
 
-    --focus-ring-color: #8fa2ff;
+  --focus-ring-color: #8fa2ff;
 
-    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.28);
-    --shadow-md:
-      0 6px 20px rgb(0 0 0 / 0.34),
-      0 1px 4px rgb(143 162 255 / 0.08);
-    --shadow-lg:
-      0 16px 40px rgb(0 0 0 / 0.48),
-      0 2px 10px rgb(183 156 255 / 0.1);
-    --shadow-ring:
-      0 0 0 1px rgb(143 162 255 / 0.2),
-      0 10px 32px rgb(183 156 255 / 0.14);
-  }
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.28);
+  --shadow-md:
+    0 6px 20px rgb(0 0 0 / 0.34),
+    0 1px 4px rgb(143 162 255 / 0.08);
+  --shadow-lg:
+    0 16px 40px rgb(0 0 0 / 0.48),
+    0 2px 10px rgb(183 156 255 / 0.1);
+  --shadow-ring:
+    0 0 0 1px rgb(143 162 255 / 0.2),
+    0 10px 32px rgb(183 156 255 / 0.14);
 }
 
 *,
@@ -251,6 +251,7 @@ input[type='password'],
 input[type='url'],
 input[type='number'],
 input:not([type]),
+select,
 textarea {
   display: block;
   inline-size: 100%;
@@ -286,6 +287,7 @@ input[type='password']:hover:not(:disabled),
 input[type='url']:hover:not(:disabled),
 input[type='number']:hover:not(:disabled),
 input:not([type]):hover:not(:disabled),
+select:hover:not(:disabled),
 textarea:hover:not(:disabled) {
   border-color: var(--border-strong);
 }
@@ -464,6 +466,7 @@ nav a[aria-current='page'] {
 
   button,
   input,
+  select,
   textarea,
   dialog {
     border: 1px solid CanvasText;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { createRoot } from 'react-dom/client';
 import { modules } from '../generated/window.ts';
 import type { ActiveProfile, CallResult, PendingApproval, Permission, ProfileList } from '../shared/bridge.ts';
+import { appearances, defaultPreferences, type ProfilePreferences } from '../shared/profile-preferences.ts';
 import { leaveText } from '../shared/leave-text.ts';
 import en from './en.ts';
 import { Home } from './home.tsx';
@@ -12,6 +13,40 @@ import './theme.css';
 import './shell.css';
 
 document.title = en.title;
+
+const startPages = [
+  { id: 'home', label: en.home },
+  ...modules.filter(({ Page }) => Page)
+    .map(({ manifest }) => ({ id: 'module:' + manifest.id, label: manifest.translations.en.navigation })),
+];
+const systemScheme = window.matchMedia('(prefers-color-scheme: dark)');
+
+function PreferenceFields({ value, change, disabled, preview }: {
+  value: ProfilePreferences;
+  change: (next: ProfilePreferences) => void;
+  disabled: boolean;
+  preview?: 'light' | 'dark';
+}) {
+  return <>
+    <label>{en.appearance}
+      <select value={value.appearance} disabled={disabled} data-preview={preview}
+        onChange={event => {
+          const appearance = appearances.find(option => option === event.target.value);
+          if (appearance) change({ ...value, appearance });
+        }}>
+        {appearances.map(option => <option key={option} value={option}>{en.appearances[option]}</option>)}
+      </select>
+    </label>
+    <label>{en.startPage}
+      <select value={value.startPage} disabled={disabled}
+        onChange={event => change({ ...value, startPage: event.target.value })}>
+        {!startPages.some(({ id }) => id === value.startPage) &&
+          <option value={value.startPage} disabled>{en.unavailableStartPage}</option>}
+        {startPages.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </label>
+  </>;
+}
 
 function ApprovalDialog({ approval, decide }: {
   approval: PendingApproval;
@@ -175,6 +210,7 @@ function DashboardHome({ token, name }: { token: string; name: string }) {
 }
 
 type ProfileControls = {
+  resolveAppearance: (appearance: ProfilePreferences['appearance']) => 'light' | 'dark';
   list: ProfileList | null;
   busy: boolean;
   error: string;
@@ -182,14 +218,16 @@ type ProfileControls = {
 };
 type Guard = (action: () => void) => void;
 
-function ProfilePicker({ list, busy, error, activate, guard }: ProfileControls & { guard: Guard }) {
+function ProfilePicker({ list, busy, error, activate, guard, resolveAppearance }: ProfileControls & { guard: Guard }) {
   const [name, setName] = useState('');
+  const [setup, setSetup] = useState(defaultPreferences);
+  const [preview, setPreview] = useState(false);
   const active = list?.active;
   const bridge = window.dashboard;
 
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    guard(() => void activate(() => bridge.createProfile(active?.token ?? null, name)));
+    guard(() => void activate(() => bridge.createProfile(active?.token ?? null, name, setup)));
   }
 
   return (
@@ -208,9 +246,19 @@ function ProfilePicker({ list, busy, error, activate, guard }: ProfileControls &
           ))}
         </ul>
       )}
-      {list && <form onSubmit={create}>
+      {list?.profiles.length === 0 && <p>{en.firstSetup}</p>}
+      {list && <form onSubmit={create} onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setPreview(false);
+      }} aria-labelledby={active ? 'new-profile-heading' : undefined}>
+        {active && <h3 id="new-profile-heading">{en.newProfile}</h3>}
         <label>{en.name} <input required maxLength={60} disabled={busy} value={name}
           onChange={event => setName(event.target.value)} /></label>
+        <PreferenceFields value={setup} disabled={busy}
+          preview={preview ? resolveAppearance(setup.appearance) : undefined}
+          change={next => {
+            if (next.appearance !== setup.appearance) setPreview(true);
+            setSetup(next);
+          }} />
         <button className="button-primary" disabled={busy}>{en.add}</button>
       </form>}
       {busy && <p role="status">{en.loading}</p>}
@@ -219,8 +267,16 @@ function ProfilePicker({ list, busy, error, activate, guard }: ProfileControls &
   );
 }
 
-function Workspace({ token, name, controls }: { token: string; name: string; controls: ProfileControls }) {
+function Workspace({ token, name, controls, loadingAppearance }: {
+  token: string;
+  name: string;
+  controls: ProfileControls;
+  loadingAppearance: string;
+}) {
   const [selected, select] = useState('home');
+  const [preferences, setPreferences] = useState(defaultPreferences);
+  const [savingPreferences, setSavingPreferences] = useState(false);
+  const [preferenceError, setPreferenceError] = useState('');
   const [target, setTarget] = useState<{ itemId: string; visit: number }>();
   const [searching, setSearching] = useState(false);
   const [welcome, setWelcome] = useState<'loading' | 'show' | 'done'>('loading');
@@ -236,8 +292,16 @@ function Workspace({ token, name, controls }: { token: string; name: string; con
 
   useEffect(() => {
     let active = true;
-    void window.dashboard.welcome(token).then(result => {
-      if (active) setWelcome(result.ok && result.value ? 'show' : 'done');
+    const bridge = window.dashboard;
+    void Promise.all([bridge.readPreferences(token), bridge.welcome(token)]).then(([stored, result]) => {
+      if (!active) return;
+      if (stored.ok) {
+        setPreferences(stored.value);
+        select(startPages.some(({ id }) => id === stored.value.startPage) ? stored.value.startPage : 'home');
+      } else {
+        setPreferenceError(en.preferenceReadError);
+      }
+      setWelcome(result.ok && result.value ? 'show' : 'done');
     });
     return () => { active = false; };
   }, [token]);
@@ -264,15 +328,20 @@ function Workspace({ token, name, controls }: { token: string; name: string; con
     else action();
   }
 
-  const links = [
-    { id: 'home', label: en.home },
-    ...modules.map(({ manifest }) => ({ id: 'module:' + manifest.id, label: manifest.translations.en.navigation })),
-    { id: 'settings', label: en.settings },
-  ];
+  async function savePreferences(next: ProfilePreferences) {
+    setSavingPreferences(true);
+    setPreferenceError('');
+    const result = await window.dashboard.savePreferences(token, next);
+    if (result.ok) setPreferences(next);
+    else setPreferenceError(en.preferenceSaveError);
+    setSavingPreferences(false);
+  }
+
+  const links = [...startPages, { id: 'settings', label: en.settings }];
 
   return (
     <UnsavedContext.Provider value={report}>
-      <div className="workspace" inert={welcome !== 'done'} data-starting={welcome === 'loading' || undefined}>
+      <div className="workspace" data-appearance={welcome === 'loading' ? loadingAppearance : controls.resolveAppearance(preferences.appearance)} inert={welcome !== 'done'} data-starting={welcome === 'loading' || undefined}>
         <nav aria-label={en.navigation}>
           <button type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"
             disabled={controls.busy} onClick={event => {
@@ -297,10 +366,16 @@ function Workspace({ token, name, controls }: { token: string; name: string; con
           </ul>
         </nav>
         <main ref={main} tabIndex={-1}>
-          {selected === 'home' && <DashboardHome token={token} name={name} />}
-          {Page && <Page key={target?.visit ?? 0} token={token} itemId={target?.itemId} />}
+          {welcome === 'done' && selected === 'home' && <DashboardHome token={token} name={name} />}
+          {welcome === 'done' && Page && <Page key={target?.visit ?? 0} token={token} itemId={target?.itemId} />}
           {selected === 'settings' && <>
             <h1>{en.settings}</h1>
+            <section className="preference-fields" aria-labelledby="profile-preferences-heading">
+              <h2 id="profile-preferences-heading">{en.profilePreferences}</h2>
+              <PreferenceFields value={preferences} change={next => void savePreferences(next)}
+                disabled={savingPreferences || controls.busy} />
+              {preferenceError && <p role="alert">{preferenceError}</p>}
+            </section>
             <ProfilePicker {...controls} guard={guard} />
             <Permissions token={token} />
           </>}
@@ -324,14 +399,34 @@ function Workspace({ token, name, controls }: { token: string; name: string; con
 }
 
 function Shell() {
+  const [systemDark, setSystemDark] = useState(systemScheme.matches);
+  const [loadingAppearance, setLoadingAppearance] = useState(() => systemScheme.matches ? 'dark' : 'light');
   const [list, setList] = useState<ProfileList | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const bridge = window.dashboard;
 
-  async function refresh() {
+  useEffect(() => {
+    const update = () => setSystemDark(systemScheme.matches);
+    systemScheme.addEventListener('change', update);
+    update();
+    return () => systemScheme.removeEventListener('change', update);
+  }, []);
+
+  function resolveAppearance(appearance: ProfilePreferences['appearance']) {
+    return appearance === 'system' ? (systemDark ? 'dark' : 'light') : appearance;
+  }
+
+  function visibleAppearance() {
+    return getComputedStyle(document.documentElement).colorScheme === 'dark' ? 'dark' : 'light';
+  }
+
+  async function refresh(appearance = visibleAppearance()) {
     const result = await bridge.listProfiles();
-    if (result.ok) setList(result.value);
+    if (result.ok) {
+      setLoadingAppearance(appearance);
+      setList(result.value);
+    }
     else setError(en.errors[result.code]);
     return result;
   }
@@ -350,21 +445,22 @@ function Shell() {
   }, []);
 
   async function activate(action: () => Promise<CallResult<ActiveProfile>>) {
+    const appearance = visibleAppearance();
     setBusy(true);
     setError('');
     const result = await action();
     if (!result.ok) setError(en.errors[result.code]);
-    await refresh();
+    await refresh(appearance);
     setBusy(false);
   }
 
   const active = list?.active;
-  const controls = { list, busy, error, activate };
-  if (active) return <Workspace key={active.token} token={active.token}
+  const controls = { list, busy, error, activate, resolveAppearance };
+  if (active) return <Workspace key={active.token} token={active.token} loadingAppearance={loadingAppearance}
     name={list.profiles.find(profile => profile.id === active.id)?.name ?? ''} controls={controls} />;
 
   return (
-    <main className="profile-screen">
+    <main className="profile-screen" data-appearance={resolveAppearance('system')}>
       <ProfilePicker {...controls} guard={action => action()} />
     </main>
   );

@@ -35,27 +35,25 @@
   transition: opacity 350ms ease;
 }
 
-@media (prefers-color-scheme: dark) {
-  .welcome-overlay {
-    --welcome-bg: #0c0f17;
-    --welcome-bg-accent: radial-gradient(
-      circle at 50% 42%,
-      rgba(110, 142, 255, 0.16) 0%,
-      rgba(168, 125, 255, 0.08) 35%,
-      transparent 70%
-    );
-    --welcome-fg: #f3f5fa;
-    --welcome-skip-fg: #c7cedf;
-    --welcome-skip-bg: rgba(243, 245, 250, 0.06);
-    --welcome-skip-bg-hover: rgba(243, 245, 250, 0.12);
-    --welcome-skip-border: rgba(243, 245, 250, 0.18);
-    --welcome-focus: #8fa8ff;
-    --welcome-ring-a: #7c96ff;
-    --welcome-ring-b: #b38cff;
-    --welcome-ring-c: #67d4ff;
-    --welcome-ring-track: rgba(243, 245, 250, 0.1);
-    --welcome-glow: rgba(124, 150, 255, 0.34);
-  }
+:root:is(:root:has([data-preview="dark"]), :root:has([data-appearance="dark"]):not(:has([data-preview]))) .welcome-overlay {
+  --welcome-bg: #0c0f17;
+  --welcome-bg-accent: radial-gradient(
+    circle at 50% 42%,
+    rgba(110, 142, 255, 0.16) 0%,
+    rgba(168, 125, 255, 0.08) 35%,
+    transparent 70%
+  );
+  --welcome-fg: #f3f5fa;
+  --welcome-skip-fg: #c7cedf;
+  --welcome-skip-bg: rgba(243, 245, 250, 0.06);
+  --welcome-skip-bg-hover: rgba(243, 245, 250, 0.12);
+  --welcome-skip-border: rgba(243, 245, 250, 0.18);
+  --welcome-focus: #8fa8ff;
+  --welcome-ring-a: #7c96ff;
+  --welcome-ring-b: #b38cff;
+  --welcome-ring-c: #67d4ff;
+  --welcome-ring-track: rgba(243, 245, 250, 0.1);
+  --welcome-glow: rgba(124, 150, 255, 0.34);
 }
 
 .welcome-overlay.welcome-fading {

@@ -57,11 +57,15 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     const nav = page.getByRole('navigation');
     const welcome = page.getByRole('region', { name: 'Welcome' });
     await page.getByLabel('Profile name').fill('Personal');
+    await page.getByLabel('Appearance').selectOption('dark');
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+    await page.getByLabel('First page').selectOption('module:tasks');
     await page.getByRole('button', { name: 'Create profile' }).click();
     await expect(welcome.getByText('Hi Personal')).toBeVisible();
     await expect(welcome.getByRole('button', { name: 'Skip' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(welcome).toHaveCount(0);
+    await expect(nav.getByRole('button', { name: 'Tasks', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByText('There are no tasks yet.')).toBeVisible();
     const result = await page.evaluate(async () => {
       const profiles = await window.dashboard.listProfiles();
@@ -191,8 +195,10 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     const page = await restarted.firstWindow();
     const nav = page.getByRole('navigation');
     const welcome = page.getByRole('region', { name: 'Welcome' });
-    await expect(nav).toBeVisible();
+    await expect(nav.getByRole('button', { name: 'Tasks', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
     await expect(welcome).toHaveCount(0);
+    await nav.getByRole('button', { name: 'Home', exact: true }).click();
     const widgets = page.getByRole('group', { name: 'Widgets', exact: true });
     await expect(widgets.getByRole('heading')).toHaveText(['Latest notes']);
     await page.getByRole('button', { name: 'Customize', exact: true }).press('Enter');
@@ -211,8 +217,13 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
 
     await nav.getByRole('button', { name: 'Settings' }).click();
     await expect(permission).toBeChecked();
-    await page.getByLabel('Profile name').fill('Work');
-    await page.getByRole('button', { name: 'Create profile' }).click();
+    const create = page.getByRole('form', { name: 'New profile', exact: true });
+    await create.getByLabel('Profile name').fill('Work');
+    await create.getByLabel('Appearance').selectOption('light');
+    await create.getByRole('button', { name: 'Create profile' }).click();
+    await welcome.getByRole('button', { name: 'Skip' }).click();
+    await expect(nav.getByRole('button', { name: 'Home', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
     await expect(page.getByText('There are no tasks yet.')).toBeVisible();
     await expect(task).toHaveCount(0);
     await nav.getByRole('button', { name: 'Settings' }).click();
@@ -221,9 +232,9 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
       .toEqual({ ok: false, code: 'PROFILE_CHANGED' });
 
     await page.getByRole('button', { name: 'Personal', exact: true }).click();
-    await expect(nav.getByRole('button', { name: 'Home', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('button', { name: 'Tasks', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
     await expect(welcome).toHaveCount(0);
-    await nav.getByRole('button', { name: 'Tasks', exact: true }).click();
     await expect(task).toBeChecked();
   } finally {
     await restarted.close();

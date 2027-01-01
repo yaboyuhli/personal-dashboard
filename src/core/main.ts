@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, session, type IpcMainInvokeEvent } from 'electron';
 import { migrations, operations, operationLabels, permissionLabels, searches } from '../generated/core.ts';
 import {
-  accessChannels, approvalChanged, callChannel, dataChanged, homeLayoutChannels, profileChannels, searchChannel,
+  accessChannels, approvalChanged, callChannel, dataChanged, homeLayoutChannels, preferenceChannels, profileChannels, searchChannel,
   unsavedChannel, welcomeChannel,
   type CallResult,
 } from '../shared/bridge.ts';
@@ -77,7 +77,7 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       register(callChannel, (token, name, input) => profiles.call(operations, token, name, input));
       register(searchChannel, (token, query) => profiles.search(searches, token, query));
       register(profileChannels.list, () => ({ ok: true, value: profiles.list() }));
-      register(profileChannels.create, (token, name) => profiles.create(token, name));
+      register(profileChannels.create, (token, name, preferences) => profiles.create(token, name, preferences));
       register(profileChannels.switch, (token, id) => profiles.switch(token, id));
       register(accessChannels.list, token => profiles.listPermissions(token));
       register(accessChannels.set, (token, name, granted) => profiles.setPermission(token, name, granted));
@@ -86,6 +86,8 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       register(welcomeChannel, token => profiles.welcome(token));
       register(homeLayoutChannels.read, token => profiles.readHomeLayout(token));
       register(homeLayoutChannels.save, (token, layout) => profiles.saveHomeLayout(token, layout));
+      register(preferenceChannels.read, token => profiles.readPreferences(token));
+      register(preferenceChannels.save, (token, preferences) => profiles.savePreferences(token, preferences));
       register(unsavedChannel, (token, dirty) => profiles.setUnsaved(token, dirty));
 
       let quitting = false;

@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import type { CalendarActions } from '../../shared/calendar.ts';
 import { dueFormat, localMinute, readDue } from '../../shared/dates.ts';
 import { useLive } from '../../shared/useLive.ts';
 import { motionOff, useGlide } from '../../window/useGlide.ts';
@@ -22,6 +23,12 @@ function isDueTodayOrOverdue(dueAt: string | null, nowMs: number): boolean {
 }
 
 export const calendarAdd = en.add;
+export const calendarActions = {
+  add: (title, due_at) => ({ operation: 'tasks.add', input: { title, due_at } }),
+  move: ({ id }, due_at) => ({ operation: 'tasks.setDue', input: { id, due_at } }),
+  complete: ({ id }) => ({ operation: 'tasks.setDone', input: { id, done: true } }),
+  reopen: ({ id }) => ({ operation: 'tasks.setDone', input: { id, done: false } }),
+} satisfies CalendarActions;
 
 export default function TasksPage({ token, itemId, initialDue }: { token: string; itemId?: string; initialDue?: string }) {
   return <><h1>{en.navigation}</h1><TaskList token={token} itemId={itemId} initialDue={initialDue} /></>;

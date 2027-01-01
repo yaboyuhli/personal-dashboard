@@ -25,3 +25,11 @@ export function readDue(value: string, setError: (message: string) => void, text
   }
   return date.toISOString();
 }
+
+export function onLocalDay(at: string, day: Date) {
+  const time = new Date(at);
+  const moved = new Date(day);
+  moved.setHours(time.getHours(), time.getMinutes(), time.getSeconds(), time.getMilliseconds());
+  return moved.getHours() === time.getHours() && moved.getMinutes() === time.getMinutes()
+    ? moved.toISOString() : undefined;
+}

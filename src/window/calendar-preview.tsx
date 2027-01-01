@@ -1,0 +1,86 @@
+﻿import { useLayoutEffect, useRef, useState } from 'react';
+import type { CalendarItem } from '../shared/calendar.ts';
+import { localMinute, readDue } from '../shared/dates.ts';
+import { actions, date, names, relativeDay, time } from './calendar-data.tsx';
+import text from './calendar-text.ts';
+
+export type Preview = { item: CalendarItem; anchor: HTMLButtonElement; focus?: boolean };
+
+export function EventPreview({ item, anchor, focus, busy, close, hold, leave, open, move, complete }: Preview & {
+  busy: boolean;
+  close: (restore?: boolean) => void;
+  hold: () => void;
+  leave: () => void;
+  open: () => void;
+  move: (at: string) => void;
+  complete: () => void;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState('');
+  const commands = actions.get(item.moduleId);
+  const at = new Date(item.at);
+
+  useLayoutEffect(() => {
+    const element = panel.current!;
+    element.showPopover();
+    return () => element.hidePopover();
+  }, []);
+
+  useLayoutEffect(() => {
+    const element = panel.current!;
+    function position() {
+      const rect = anchor.getBoundingClientRect();
+      const gap = 6;
+      const width = document.documentElement.clientWidth;
+      const height = document.documentElement.clientHeight;
+      element.style.maxHeight = height - gap * 2 + 'px';
+      element.style.maxWidth = width - gap * 2 + 'px';
+      const spaces = [height - rect.bottom, rect.top, width - rect.right, rect.left];
+      const bounds = element.getBoundingClientRect();
+      const fits = spaces.findIndex((space, index) => space >= (index < 2 ? bounds.height : bounds.width) + gap * 2);
+      const side = fits < 0 ? spaces.indexOf(Math.max(...spaces)) : fits;
+      const clamp = (value: number, limit: number) => Math.max(gap, Math.min(value, limit - gap));
+      element.style.maxHeight = Math.max(0, side < 2 ? spaces[side] - gap * 2 : height - gap * 2) + 'px';
+      element.style.maxWidth = Math.max(0, side >= 2 ? spaces[side] - gap * 2 : width - gap * 2) + 'px';
+      element.style.left = (side === 2 ? rect.right + gap : side === 3 ? rect.left - element.offsetWidth - gap :
+        clamp(rect.left, width - element.offsetWidth)) + 'px';
+      element.style.top = (side === 0 ? rect.bottom + gap : side === 1 ? rect.top - element.offsetHeight - gap :
+        clamp(rect.top, height - element.offsetHeight)) + 'px';
+    }
+    position();
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position, true);
+    return () => {
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+    };
+  }, [anchor, editing, error]);
+
+  useLayoutEffect(() => {
+    if (editing || focus) panel.current?.querySelector<HTMLElement>(editing ? 'input' : 'button')?.focus();
+  }, [editing, focus]);
+
+  return <div className="calendar-popover" popover="manual" ref={panel} role="dialog" aria-label={item.title}
+    onPointerEnter={hold} onPointerLeave={leave} onFocus={hold}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) leave(); }}>
+    <strong dir="auto">{item.title}</strong>
+    <p><time dateTime={item.at}>{date.format(at)} · {time.format(at)}</time> · {relativeDay(item.at)}</p>
+    <p>{names.get(item.moduleId)}{item.done && <> · {text.completed}</>}</p>
+    {editing ? <form onSubmit={event => {
+      event.preventDefault();
+      const value = readDue(String(new FormData(event.currentTarget).get('at') ?? ''), setError, text);
+      if (value) move(value);
+    }}>
+      <label>{text.dateTime}<input required type="datetime-local" name="at"
+        defaultValue={localMinute(new Date(item.at))} /></label>
+      <button disabled={busy}>{text.save}</button>
+      {error && <p role="alert">{error}</p>}
+    </form> : <div className="calendar-preview-actions">
+      {!item.done && commands?.complete && <button disabled={busy} onClick={complete}>{text.done}</button>}
+      {!item.done && commands?.move && <button disabled={busy} onClick={() => setEditing(true)}>{text.move}</button>}
+      <button onClick={open}>{text.open}</button>
+      <button onClick={() => close(true)}>{text.close}</button>
+    </div>}
+  </div>;
+}

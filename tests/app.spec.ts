@@ -338,15 +338,20 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
       return {
         input: `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}T14:30`,
         label: new Intl.DateTimeFormat(undefined, { dateStyle: 'full', calendar: 'gregory' }).format(day),
+        month: new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', calendar: 'gregory' }).format(day),
       };
     }));
     const calendar = nav.getByRole('button', { name: 'Calendar', exact: true });
     async function chooseDay(index: number) {
-      const { label } = calendarDays[index];
+      const { label, month } = calendarDays[index];
       const grid = page.getByRole('grid');
       const cell = grid.getByRole('button', { name: label, exact: true });
       await expect(grid).toBeVisible();
-      if (!await cell.count()) await page.getByRole('button', { name: 'Next', exact: true }).click();
+      if (!await cell.count()) {
+        const previous = index === 0 && await page.getByRole('heading', { name: calendarDays[1].month, exact: true }).count();
+        await page.getByRole('button', { name: previous ? 'Previous month' : 'Next month', exact: true }).click();
+        await expect(page.getByRole('heading', { name: month, exact: true })).toBeVisible();
+      }
       await cell.click();
       return page.getByRole('region', { name: label, exact: true });
     }
@@ -355,8 +360,9 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await existing.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(due).toHaveCount(0);
     await calendar.click();
-    await (await chooseDay(0)).getByRole('button', { name: 'Add reminder', exact: true }).click().then(() => calendar.click());
+    await (await chooseDay(0)).getByRole('button', { name: 'Add reminder · full form', exact: true }).click().then(() => calendar.click());
     await (await chooseDay(0)).getByRole('button', { name: 'Existing task', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Existing task' }).getByRole('button', { name: 'Open', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
     await expect(existing.getByRole('checkbox')).toBeFocused();
     await existing.getByRole('button', { name: 'Change date Existing task', exact: true }).click();
@@ -366,6 +372,24 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await calendar.click();
     await expect((await chooseDay(0)).getByText('There are no calendar items for this day.')).toBeVisible();
     await expect((await chooseDay(1)).getByRole('button', { name: 'Existing task', exact: true })).toBeVisible();
+
+    const quickDay = await chooseDay(0);
+    await quickDay.getByRole('button', { name: 'Quick add', exact: true }).click();
+    const quickAdd = quickDay.getByRole('form', { name: 'Quick add' });
+    await quickAdd.getByLabel('Module').selectOption('tasks');
+    await quickAdd.getByLabel('Time', { exact: true }).fill('14:30');
+    await quickAdd.getByLabel('Title').fill('Quick calendar task');
+    await quickAdd.getByLabel('Title').press('Enter');
+    await quickDay.getByRole('button', { name: 'Quick calendar task', exact: true }).press('Enter');
+    const preview = page.getByRole('dialog', { name: 'Quick calendar task' });
+    await preview.getByRole('button', { name: 'Move', exact: true }).click();
+    await preview.getByLabel('Date and time').fill(calendarDays[1].input);
+    await preview.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('region', { name: calendarDays[1].label, exact: true })
+      .getByRole('button', { name: 'Quick calendar task', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(quickDay.getByRole('button', { name: 'Quick calendar task', exact: true })).toBeVisible();
+
     await nav.getByRole('button', { name: 'Tasks', exact: true }).click();
     await existing.getByRole('button', { name: 'Change date Existing task', exact: true }).click();
     await existing.getByRole('button', { name: 'Remove date', exact: true }).press('Enter');

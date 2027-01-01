@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import type { CalendarActions } from '../../shared/calendar.ts';
 import { dueFormat, localMinute, readDue } from '../../shared/dates.ts';
 import { useLive } from '../../shared/useLive.ts';
 import { useUnsaved } from '../../window/unsaved.ts';
@@ -8,6 +9,12 @@ import manifest from './manifest.ts';
 import './reminders.css';
 
 export const calendarAdd = en.add;
+export const calendarActions = {
+  add: (title, due_at) => ({ operation: 'reminders.add', input: { title, due_at } }),
+  move: ({ id, title }, due_at) => ({ operation: 'reminders.edit', input: { id, title, due_at } }),
+  complete: ({ id }) => ({ operation: 'reminders.complete', input: { id } }),
+
+} satisfies CalendarActions;
 
 export default function RemindersPage({ token, itemId, initialDue }: { token: string; itemId?: string; initialDue?: string }) {
   const { data, error: loadError } = useLive<Reminder[]>(token, manifest.id, 'reminders.list');

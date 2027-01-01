@@ -6,3 +6,11 @@ export type CalendarItem = CalendarEntry & { moduleId: string };
 export type CalendarResults = { items: CalendarItem[]; count: number; incomplete: boolean };
 export type CalendarContribution = (range: CalendarRange, database: Database) =>
   CalendarEntry[] | Promise<CalendarEntry[]>;
+
+export type CalendarCommand = { operation: string; input: unknown };
+export type CalendarActions = {
+  add?: (title: string, at: string) => CalendarCommand;
+  move?: (item: CalendarItem, at: string) => CalendarCommand;
+  complete?: (item: CalendarItem) => CalendarCommand;
+  reopen?: (item: CalendarItem) => CalendarCommand;
+};

@@ -409,6 +409,37 @@ function renderAuroraField(field: FlameField) {
   field.ctx.putImageData(image, 0, 0);
 }
 
+// Waves behind each other, far to near: the far ones are higher, smaller and slower. Drawn as curves, so
+// that the crests stay sharp.
+function drawWaves(ctx: CanvasRenderingContext2D, { layer, time }: FlameField, width: number, height: number) {
+  const count = Math.max(2, Math.min(8, layer.amount));
+  const [low, high] = layer.size;
+  const step = Math.max(8, width / 240); // a very wide window costs no more
+  const swing = time * Math.min(1, layer.speed / 20);
+  for (let wave = 0; wave < count; wave++) {
+    const near = wave / (count - 1);
+    const top = height * (1 - (high + (low - high) * near) / 100);
+    const crest = (5 + layer.sway * 0.32) * (0.6 + near * 0.6);
+    const long = (Math.PI * 2) / (300 + near * 320);
+    const roll = time * layer.speed * (0.5 + near * 0.7) * (wave % 2 ? -1 : 1);
+    const swell = Math.sin(swing * 0.35 + wave * 1.9) * crest * 0.3;
+    const [r, g, b] = sampleRgb(layer.colors, near);
+    const fill = ctx.createLinearGradient(0, top - crest, 0, height);
+    fill.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.75)`);
+    fill.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0.4)`);
+    ctx.beginPath();
+    for (let x = 0; x < width + step; x += step) {
+      const at = (x + roll) * long + wave * 2.1;
+      ctx.lineTo(x, top + swell + (Math.sin(at) * 0.65 + Math.sin(at * 2.3 + swing * 0.4 + wave) * 0.25) * crest);
+    }
+    ctx.lineTo(width + step, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+}
+
 function spawnPiece(
   layer: BackdropLayer,
   width: number,
@@ -573,6 +604,12 @@ function drawLayers(
   for (const state of states) {
     const blendOp = state.layer.blend === 'light' && mode === 'dark' ? 'lighter' : 'source-over';
     if (state.kind === 'flame') {
+      if (state.layer.shape === 'wave') {
+        ctx.globalCompositeOperation = blendOp;
+        ctx.globalAlpha = 1;
+        drawWaves(ctx, state, width, height);
+        continue;
+      }
       (state.layer.shape === 'aurora' ? renderAuroraField : renderFlameField)(state);
       ctx.globalCompositeOperation = blendOp;
       ctx.globalAlpha = 1;

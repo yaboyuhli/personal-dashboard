@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { moduleDatabase } from '../src/core/database.ts';
 import { Profiles } from '../src/core/profiles.ts';
 import { changeHomeWidget, defaultHomeLayout, mergeHomeLayout, setHomeWidgetHidden } from '../src/shared/home-layout.ts';
-import { backdropPresets, backdropSchema } from '../src/shared/backdrop.ts';
+import { backdropPresets, scaleBackdrop, backdropSchema } from '../src/shared/backdrop.ts';
 import { builtInThemes, checkReadability, contrast, defaultThemes, pageGlow, suggestColor, themeSchema } from '../src/shared/themes.ts';
 
 test('profile preferences upgrade, validate, and stay with their profile', async t => {
@@ -165,6 +165,7 @@ test('themes upgrade, validate, stay with their profile, and check readability',
   for (const preset of Object.values(backdropPresets)) {
     assert.equal(backdropSchema.safeParse(preset).success, true);
   }
+  assert.deepEqual([0.1, 1, 5].map(scale => scaleBackdrop(backdropPresets.waves, 1, scale).layers[0].amount), [2, 5, 8]);
   const baseLayer = backdropPresets.fire.layers[0];
   const flameLayer = backdropPresets.fire.layers[1];
   for (const invalidBackdrop of [
@@ -173,6 +174,7 @@ test('themes upgrade, validate, stay with their profile, and check readability',
     { strength: 50, layers: [baseLayer, baseLayer, baseLayer, baseLayer] },
     { strength: 50, layers: [flameLayer, flameLayer] },
     { strength: 50, layers: [flameLayer, { ...flameLayer, shape: 'aurora' }] },
+    { strength: 50, layers: [flameLayer, { ...flameLayer, shape: 'wave' }] },
     { strength: 50, layers: [{ ...flameLayer, size: [4, 40] }] },
     { strength: 50, layers: [{ ...flameLayer, size: [10, 101] }] },
     { strength: 50, layers: [{ ...baseLayer, amount: 150 }, { ...baseLayer, amount: 101 }] },

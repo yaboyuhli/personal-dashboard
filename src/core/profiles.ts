@@ -19,7 +19,8 @@ import { gateway } from './gateway.ts';
 import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
 import { shouldWelcome } from '../shared/welcome-day.ts';
 import { defaultHomeLayout, homeLayoutSchema, readHomeLayout, type HomeLayout } from '../shared/home-layout.ts';
-import { defaultThemes, themeCollectionSchema, type ThemeCollection } from '../shared/themes.ts';
+import { defaultThemes, themeCollectionSchema, themeSchema, type Theme, type ThemeCollection } from '../shared/themes.ts';
+import { readThemeDraft, removeThemeDraft, type themeTools } from './theme-tools.ts';
 import { appearances, defaultPreferences, motions, type ProfilePreferences } from '../shared/profile-preferences.ts';
 
 const uuid = z.uuid();
@@ -73,6 +74,7 @@ const coreMigrations: Migrations = {
     'CREATE TABLE core_home_layout (id INTEGER PRIMARY KEY CHECK (id = 1), layout TEXT NOT NULL) STRICT',
     'CREATE TABLE core_preferences (id INTEGER PRIMARY KEY CHECK (id = 1), preferences TEXT NOT NULL) STRICT',
     'CREATE TABLE core_themes (id INTEGER PRIMARY KEY CHECK (id = 1), themes TEXT NOT NULL) STRICT',
+    'CREATE TABLE core_theme_draft (id INTEGER PRIMARY KEY CHECK (id = 1), theme TEXT NOT NULL) STRICT',
   ],
 };
 
@@ -82,6 +84,7 @@ type Tools = {
   createProvider?: (folder: string, signal: AbortSignal, tools: ChatTools) => Provider;
   onChatEvent?: (event: ChatEvent) => void;
   operations: Record<string, RegisteredOperation>;
+  themes?: typeof themeTools;
   permissionLabels: ReadonlyMap<string, string>;
   operationLabels: ReadonlyMap<string, string>;
   onApprovalChange?: () => void;
@@ -347,15 +350,15 @@ export class Profiles {
       };
       let approvalListener: ((waiting: boolean) => void) | undefined;
       const toolGateway = gateway({
-        operations: Object.values(this.tools.operations).map(operation => ({
+        operations: [...(this.tools.themes?.(connection, () => this.tools.onDataChange?.('themes')) ?? []), ...Object.values(this.tools.operations).map(operation => ({
           ...operation,
           onSaved: () => operationSucceeded(operation),
-          run(input, signal) {
+          run(input: unknown, signal: AbortSignal) {
             const database = databases.get(operation.moduleId);
             if (!database) throw new Error('Module database unavailable');
             return operation.run(input, { database, signal });
           },
-        })),
+        }))],
         permissions: {
           isGranted: name => this.tools.permissionLabels.has(name) &&
             Boolean(connection.prepare('SELECT 1 FROM core_permissions WHERE name = ?').get(name)),
@@ -577,6 +580,34 @@ export class Profiles {
       'INSERT INTO core_themes VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET themes = excluded.themes',
     ).run(JSON.stringify(parsed.data));
     return { ok: true, value: null };
+  }
+
+  readThemeDraft(token: unknown): CallResult<Theme | null> {
+    const session = this.session(token);
+    return session ? { ok: true, value: readThemeDraft(session.core) } : changed;
+  }
+
+  // Only the window can call this. Keeping takes the theme the user saw, so a draft that
+  // changed meanwhile is not kept unseen; it stays and is shown next.
+  decideThemeDraft(token: unknown, seen: unknown, keep: unknown): CallResult<ThemeCollection> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const theme = themeSchema.safeParse(seen);
+    if (!theme.success || typeof keep !== 'boolean') return invalid;
+    const collection = this.readThemes(token);
+    if (!collection.ok) return collection;
+    const draft = readThemeDraft(session.core);
+    if (JSON.stringify(draft) !== JSON.stringify(theme.data)) return { ok: false, code: 'FAILED' };
+    if (!keep) {
+      removeThemeDraft(session.core);
+      return collection;
+    }
+    const id = randomUUID();
+    const next = { active: id, themes: [...collection.value.themes, { id, theme: theme.data }] };
+    const saved = this.saveThemes(token, next);
+    if (!saved.ok) return saved;
+    removeThemeDraft(session.core);
+    return { ok: true, value: next };
   }
 
   setUnsaved(token: unknown, dirty: unknown): CallResult<null> {

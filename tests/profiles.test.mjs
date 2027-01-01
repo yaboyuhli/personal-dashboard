@@ -31,7 +31,7 @@ test('profile preferences upgrade, validate, and stay with their profile', async
   const folder = join(root, 'profiles');
   const file = join(folder, created.value.id, 'data.sqlite');
   const db = new DatabaseSync(file);
-  db.exec("DROP TABLE core_themes; DROP TABLE core_preferences; UPDATE core_migrations SET count = 3 WHERE id = 'core'");
+  db.exec("DROP TABLE core_theme_draft; DROP TABLE core_themes; DROP TABLE core_preferences; UPDATE core_migrations SET count = 3 WHERE id = 'core'");
   db.close();
 
   const opened = await profiles.switch(null, created.value.id);
@@ -114,7 +114,7 @@ test('themes upgrade, validate, stay with their profile, and check readability',
   await original.close();
   const file = join(root, 'profiles', created.value.id, 'data.sqlite');
   const db = new DatabaseSync(file);
-  db.exec("DROP TABLE core_themes; UPDATE core_migrations SET count = 4 WHERE id = 'core'");
+  db.exec("DROP TABLE core_theme_draft; DROP TABLE core_themes; UPDATE core_migrations SET count = 4 WHERE id = 'core'");
   db.close();
 
   const opened = await profiles.switch(null, created.value.id);
@@ -198,7 +198,7 @@ test('Home layouts upgrade, validate, merge, and stay with their profile', async
   await original.close();
   const file = join(root, 'profiles', created.value.id, 'data.sqlite');
   const db = new DatabaseSync(file);
-  db.exec("DROP TABLE core_themes; DROP TABLE core_preferences; DROP TABLE core_home_layout; UPDATE core_migrations SET count = 2 WHERE id = 'core'");
+  db.exec("DROP TABLE core_theme_draft; DROP TABLE core_themes; DROP TABLE core_preferences; DROP TABLE core_home_layout; UPDATE core_migrations SET count = 2 WHERE id = 'core'");
   db.close();
 
   const opened = await profiles.switch(null, created.value.id);

@@ -9,6 +9,7 @@ import {
 import { chatgptProvider } from './ai/chatgpt.ts';
 import { ChatError } from './ai/provider.ts';
 import { Profiles } from './profiles.ts';
+import { themeOperationLabels, themePermissions, themeTools } from './theme-tools.ts';
 import { leaveText } from '../shared/leave-text.ts';
 
 export function startDashboard(directory: URL, onReady?: (profiles: Profiles) => void) {
@@ -52,7 +53,9 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
 
     void app.whenReady().then(() => {
       const profiles = new Profiles(app.getPath('userData'), migrations, {
-        operations, permissionLabels, operationLabels,
+        operations, themes: themeTools,
+        permissionLabels: new Map([...permissionLabels, ...themePermissions]),
+        operationLabels: new Map([...operationLabels, ...themeOperationLabels]),
         createProvider: chatgptProvider({
           packaged: app.isPackaged,
           openBrowser: url => shell.openExternal(url),
@@ -120,6 +123,8 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       register(homeLayoutChannels.save, (token, layout) => profiles.saveHomeLayout(token, layout));
       register(themeChannels.read, token => profiles.readThemes(token));
       register(themeChannels.save, (token, themes) => profiles.saveThemes(token, themes));
+      register(themeChannels.draft, token => profiles.readThemeDraft(token));
+      register(themeChannels.decide, (token, seen, keep) => profiles.decideThemeDraft(token, seen, keep));
       register(preferenceChannels.read, token => profiles.readPreferences(token));
       register(preferenceChannels.save, (token, preferences) => profiles.savePreferences(token, preferences));
       register(unsavedChannel, (token, dirty) => profiles.setUnsaved(token, dirty));

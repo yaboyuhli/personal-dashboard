@@ -1,9 +1,20 @@
+import type { ChatCode, ChatEvent, ChatReply, ChatSessionStatus } from './chat.ts';
 import type { CalendarRange, CalendarResults } from './calendar.ts';
 import type { DueResults } from './notifications.ts';
 import type { SearchResults } from './search.ts';
 import type { ThemeCollection } from './themes.ts';
 import type { ProfilePreferences } from './profile-preferences.ts';
 import type { HomeLayout } from './home-layout.ts';
+
+export const chatChannels = {
+  status: 'dashboard:chat:status',
+  signIn: 'dashboard:chat:sign-in',
+  signOut: 'dashboard:chat:sign-out',
+  send: 'dashboard:chat:send',
+  cancel: 'dashboard:chat:cancel',
+  reset: 'dashboard:chat:new-conversation',
+  event: 'dashboard:chat:event',
+} as const;
 
 export const callChannel = 'dashboard:call';
 export const calendarChannel = 'dashboard:calendar';
@@ -44,7 +55,7 @@ export type PendingApproval = {
   input: unknown;
 };
 
-export type ErrorCode = 'FORBIDDEN' | 'UNKNOWN_OPERATION' | 'INVALID_INPUT' | 'FAILED' |
+export type ErrorCode = ChatCode | 'FORBIDDEN' | 'UNKNOWN_OPERATION' | 'INVALID_INPUT' | 'FAILED' |
   'PROFILE_CHANGED' | 'PROFILE_UNAVAILABLE' | 'NEWER_DATA' |
   'DAMAGED_DATA' | 'BACKUP_FAILED' | 'UPGRADE_FAILED' | 'RESTORE_FAILED';
 
@@ -54,6 +65,13 @@ export type ActiveProfile = { id: string; token: string };
 export type ProfileList = { profiles: Profile[]; active: ActiveProfile | null; last: string | null };
 
 export interface Dashboard {
+  chatStatus(token: string): Promise<CallResult<ChatSessionStatus>>;
+  chatSignIn(token: string, consent: boolean): Promise<CallResult<null>>;
+  chatSignOut(token: string): Promise<CallResult<null>>;
+  chatSend(token: string, message: string): Promise<CallResult<ChatReply>>;
+  chatCancel(token: string): Promise<CallResult<null>>;
+  chatNewConversation(token: string): Promise<CallResult<string>>;
+  onChatEvent(listener: (event: ChatEvent) => void): () => void;
   calendar(token: string, range: CalendarRange): Promise<CallResult<CalendarResults>>;
   due(token: string): Promise<CallResult<DueResults>>;
   search(token: string, query: string): Promise<CallResult<SearchResults>>;

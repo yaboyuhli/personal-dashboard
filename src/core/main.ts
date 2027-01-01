@@ -1,11 +1,13 @@
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, session, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron';
 import { calendars, migrations, notifications, operations, operationLabels, permissionLabels, searches } from '../generated/core.ts';
 import {
-  accessChannels, approvalChanged, calendarChannel, callChannel, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, themeChannels, profileChannels, searchChannel,
+  accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, themeChannels, profileChannels, searchChannel,
   unsavedChannel, welcomeChannel,
   type CallResult,
 } from '../shared/bridge.ts';
+import { chatgptProvider } from './ai/chatgpt.ts';
+import { ChatError } from './ai/provider.ts';
 import { Profiles } from './profiles.ts';
 import { leaveText } from '../shared/leave-text.ts';
 
@@ -51,6 +53,20 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
     void app.whenReady().then(() => {
       const profiles = new Profiles(app.getPath('userData'), migrations, {
         operations, permissionLabels, operationLabels,
+        createProvider: chatgptProvider({
+          packaged: app.isPackaged,
+          openBrowser: url => shell.openExternal(url),
+          encryption: {
+            available: async () => await safeStorage.isAsyncEncryptionAvailable() &&
+              !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'),
+            encrypt: value => safeStorage.encryptStringAsync(value),
+            decrypt: async bytes => (await safeStorage.decryptStringAsync(bytes)).result,
+          },
+        }),
+        onChatEvent(event) {
+          const contents = window?.webContents;
+          if (contents && !contents.isDestroyed()) contents.send(chatChannels.event, event);
+        },
         onApprovalChange: () => window?.webContents.send(approvalChanged),
         onDataChange(moduleId) {
           const contents = window?.webContents;
@@ -74,6 +90,20 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
         });
       }
 
+      register(chatChannels.status, token => profiles.chat(token, chat => chat.status()));
+      register(chatChannels.signIn, (token, consent) => profiles.chat(token, chat => {
+        if (typeof consent !== 'boolean') throw new ChatError('CHAT_SIGN_IN_FAILED');
+        return chat.signIn(consent);
+      }));
+      register(chatChannels.signOut, token => profiles.chat(token, chat => chat.signOut()));
+      register(chatChannels.send, (token, message) => profiles.chat(token, chat => {
+        if (typeof message !== 'string' || message.length > 20_000 || !message.trim()) {
+          throw new ChatError('CHAT_MESSAGE_INVALID');
+        }
+        return chat.send(message);
+      }));
+      register(chatChannels.cancel, token => profiles.chat(token, chat => chat.cancel()));
+      register(chatChannels.reset, token => profiles.chat(token, chat => chat.reset()));
       register(callChannel, (token, name, input) => profiles.call(operations, token, name, input));
       register(calendarChannel, (token, range) => profiles.calendar(calendars, token, range));
       register(dueChannel, token => profiles.due(notifications, token));

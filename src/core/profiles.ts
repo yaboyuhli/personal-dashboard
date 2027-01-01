@@ -11,6 +11,10 @@ import type { CalendarContribution, CalendarResults } from '../shared/calendar.t
 import { dueAt } from '../shared/dates.ts';
 import type { DueResults, NotificationContribution } from '../shared/notifications.ts';
 import { moduleDatabase, openDatabase } from './database.ts';
+import type { ChatEvent } from '../shared/chat.ts';
+import type { ChatTools, Provider } from './ai/provider.ts';
+import { ChatError } from './ai/provider.ts';
+import { chatSession } from './ai/session.ts';
 import { gateway } from './gateway.ts';
 import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
 import { shouldWelcome } from '../shared/welcome-day.ts';
@@ -71,7 +75,11 @@ const coreMigrations: Migrations = {
   ],
 };
 
+type Chat = ReturnType<typeof chatSession>;
+
 type Tools = {
+  createProvider?: (folder: string, signal: AbortSignal, tools: ChatTools) => Provider;
+  onChatEvent?: (event: ChatEvent) => void;
   operations: Record<string, RegisteredOperation>;
   permissionLabels: ReadonlyMap<string, string>;
   operationLabels: ReadonlyMap<string, string>;
@@ -86,6 +94,7 @@ type Session = ActiveProfile & {
   gateway: ReturnType<typeof gateway>;
   operationSucceeded(operation: RegisteredOperation): void;
   dirty: boolean;
+  chat?: Chat;
 };
 
 function writeJson(file: string, value: unknown) {
@@ -265,13 +274,14 @@ export class Profiles {
     const previous = this.active;
     this.active = null;
     if (!previous) return;
-    previous.gateway.close();
     previous.controller.abort();
+    previous.gateway.close();
     previous.core.close();
   }
 
   async close() {
     this.closing = true;
+    this.active?.controller.abort();
     await this.queue;
     this.closeSession();
   }
@@ -334,6 +344,7 @@ export class Profiles {
         }
         changedModules.add(moduleId);
       };
+      let approvalListener: ((waiting: boolean) => void) | undefined;
       const toolGateway = gateway({
         operations: Object.values(this.tools.operations).map(operation => ({
           ...operation,
@@ -355,11 +366,27 @@ export class Profiles {
           },
         },
         profile: controller,
-        onChange: this.tools.onApprovalChange,
+        onChange: () => {
+          approvalListener?.(Boolean(toolGateway.pending()));
+          this.tools.onApprovalChange?.();
+        },
       });
       const identity = { id, token: randomUUID() };
+      const toolLabels = new Map([...this.tools.operationLabels].map(([name, label]) =>
+        [name.replaceAll('.', '_'), label]));
+      const provider = this.tools.createProvider?.(folder, controller.signal, {
+        tools: () => toolGateway.tools().map(tool => ({ ...tool, description: toolLabels.get(tool.name) ?? tool.name })),
+        call: toolGateway.call,
+        watchApproval(listener) {
+          approvalListener = listener;
+          return () => { approvalListener = undefined; };
+        },
+      });
+      const chat = provider && chatSession(provider, controller.signal, event => {
+        if (this.active?.controller === controller && !this.closing) this.tools.onChatEvent?.(event);
+      });
       if (creating) this.closeSession();
-      this.active = { ...identity, controller, core, databases, gateway: toolGateway, operationSucceeded, dirty: false };
+      this.active = { ...identity, controller, core, databases, gateway: toolGateway, operationSucceeded, dirty: false, chat };
       this.remember(id, false);
       return { ok: true, value: identity };
     } catch (error) {
@@ -396,6 +423,19 @@ export class Profiles {
       hits: groups.flatMap(group => group ?? []),
       incomplete: groups.some(group => group === null),
     } };
+  }
+
+  async chat<T>(token: unknown, action: (chat: Chat) => T | Promise<T>): Promise<CallResult<T>> {
+    const session = this.session(token);
+    if (!session) return changed;
+    if (!session.chat) return { ok: false, code: 'CHAT_UNAVAILABLE' };
+    try {
+      const value = await action(session.chat);
+      return this.session(token) === session ? { ok: true, value } : changed;
+    } catch (error) {
+      if (this.session(token) !== session) return changed;
+      return { ok: false, code: error instanceof ChatError ? error.code : 'CHAT_FAILED' };
+    }
   }
 
   async calendar(contributions: readonly { id: string; contribution: CalendarContribution }[],

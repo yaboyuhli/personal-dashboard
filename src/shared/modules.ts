@@ -4,7 +4,7 @@ import type { Database } from './database.ts';
 export const manifestSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9]*$/),
   navigation: z.number().int(),
-  permissions: z.array(z.string()),
+  permissions: z.record(z.string(), z.string().trim().min(1)),
   translations: z.object({
     en: z.record(z.string(), z.string().trim().min(1)),
   }).catchall(z.record(z.string(), z.string().trim().min(1))),

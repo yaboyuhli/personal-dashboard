@@ -166,9 +166,12 @@ export async function checkModules(root = project) {
       fail(module.manifest, `folder name ${module.folder} differs from module id ${id}`);
     }
     if (!manifest.translations.en.navigation) fail(module.manifest, 'missing en navigation text');
-    for (const permission of manifest.permissions) {
+    for (const [permission, label] of Object.entries(manifest.permissions)) {
       if (!permission.startsWith(`${id}.`) || !permission.slice(id.length + 1).trim()) {
         fail(module.manifest, `permission must use the ${id}. prefix and a name: ${permission}`);
+      }
+      if (!Object.hasOwn(manifest.translations.en, label)) {
+        fail(module.manifest, `missing English label for permission: ${permission}`);
       }
     }
 
@@ -181,13 +184,16 @@ export async function checkModules(root = project) {
       if (!name.startsWith(`${id}.`) || name.length <= id.length + 1) {
         fail(module.contracts, `operation must use the ${id}. prefix and a name: ${name}`);
       }
-      if (!manifest.permissions.includes(permission)) {
+      if (!Object.hasOwn(manifest.permissions, permission)) {
         fail(module.contracts, `operation ${name} uses undeclared permission: ${permission}`);
       }
       const tool = name.replaceAll('.', '_');
       if (!/^[A-Za-z0-9_-]{1,48}$/.test(tool)) fail(module.contracts, `invalid AI tool name: ${tool}`);
       if (toolNames.has(tool)) fail(module.contracts, `AI tool name collision: ${tool}`);
       toolNames.add(tool);
+      if (!Object.hasOwn(manifest.translations.en, name)) {
+        fail(module.contracts, `missing English label for operation: ${name}`);
+      }
     }
   }
   return modules;

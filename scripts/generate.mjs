@@ -29,6 +29,15 @@ modules.sort((a, b) => a.manifest.navigation - b.manifest.navigation);
 import { register } from '../shared/modules.ts';
 import type { Migrations } from '../core/profiles.ts';
 
+export const permissionLabels: ReadonlyMap<string, string> = new Map(${JSON.stringify(
+  modules.flatMap(({ data }) => Object.entries(data.permissions)
+    .map(([name, key]) => [name, data.translations.en[key]])),
+)});
+export const operationLabels: ReadonlyMap<string, string> = new Map(${JSON.stringify(
+  modules.flatMap(({ data }) => Object.entries(data.translations.en)
+    .filter(([name]) => name.startsWith(data.id + '.'))),
+)});
+
 const coreEntries: { default: unknown; migrations?: readonly string[] }[] = [${modules.map((_, index) => `core${index}`).join(', ')}];
 export const migrations: Migrations[] = [${modules.map(module => JSON.stringify(module.data.id)).join(', ')}]
   .map((id, index) => ({ id, migrations: coreEntries[index].migrations ?? [] }));

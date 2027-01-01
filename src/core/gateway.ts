@@ -2,8 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Operation } from '../shared/modules.ts';
 
-type Context = { profileId: string; signal: AbortSignal };
-type Executable = Operation & { run(input: never, context: Context): unknown };
+type Executable = Operation & { run(input: unknown, signal: AbortSignal): unknown };
 type Permissions = {
   isGranted(name: string): boolean;
   set(name: string, granted: boolean): void;
@@ -45,7 +44,7 @@ function freezeInput(value: unknown, ancestors = new WeakSet<object>()): void {
 export function gateway({ operations, permissions, profile, onChange, approvalMs = 30_000 }: {
   operations: readonly Executable[];
   permissions: Permissions;
-  profile: { id: string; signal: AbortSignal };
+  profile: { signal: AbortSignal };
   onChange?: () => void;
   approvalMs?: number;
 }) {
@@ -58,7 +57,6 @@ export function gateway({ operations, permissions, profile, onChange, approvalMs
     entries.set(name, { ...operation });
   }
 
-  const profileId = profile.id;
   const lifecycle = new AbortController();
   const active = AbortSignal.any([profile.signal, lifecycle.signal]);
   let open: {
@@ -130,7 +128,7 @@ export function gateway({ operations, permissions, profile, onChange, approvalMs
 
     let result: unknown;
     try {
-      result = await operation.run(parsed as never, { profileId, signal });
+      result = await operation.run(parsed, signal);
     } catch {
       throw new GatewayError(signal.aborted ? 'CANCELLED' : 'FAILED');
     }
@@ -159,7 +157,6 @@ export function gateway({ operations, permissions, profile, onChange, approvalMs
     setPermission(name: string, granted: boolean) {
       permissions.set(name, granted);
       if (!granted && open?.permission === name) open.finish('FORBIDDEN');
-      else notify();
     },
     close: () => lifecycle.abort(),
   };

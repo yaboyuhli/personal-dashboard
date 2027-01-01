@@ -1,3 +1,4 @@
+import { muscleChoices } from './body.ts';
 import type { Recipe } from './recipe.ts';
 
 // Sent to the assistant with the format, so that it can build a widget without seeing any code.
@@ -12,6 +13,7 @@ How to work
 Recipe
 - size: Home has 12 columns; one row is 2 rem high. A small widget is about 4 by 8, one with a drawing and a form about 5 by 18. A drawing shrinks when there is not enough room for everything, so give a widget with many parts more rows.
 - data: kinds of entries the widget saves. Give 2 to 5 realistic samples: the Playground shows them until the widget is on Home.
+- Use "keep_samples": true for plans and other content the user agreed on. Home saves those samples once for new data. Use real dates and never use it for logs of what was done.
 - Keep the ids of data and fields when you change a widget, otherwise its saved entries no longer show. Nothing saved is deleted when a field is left out. A field that should hold another type needs a new id.
 - state: values that change while the widget is used, such as the picked item. With "keep": true the value is still there after a restart.
 - view: one part, usually a column with other parts in it.
@@ -36,6 +38,8 @@ Charts
 - Never draw a chart by hand from fixed shapes: it would not follow the numbers.
 
 Drawings
+- Use "body" for anything about muscles. Never draw a body by hand. Give 1 to 4 "marks", each with "of", "muscle" (a text or choice field), "color" and optional "where". The first matching mark wins. Optional "pick" names a text state to set or clear on press.
+- Allowed muscle names and groups (case-insensitive): ${muscleChoices.join(', ')}.
 - A drawing has its own width and height; shapes use those coordinates and later shapes lie on top.
 - In a row, a drawing is as wide in pixels as its own width; elsewhere it fills the widget.
 - A shape with "press" works as a button and needs a name that says what it is. Use colour rules so that the picked or active shape looks different.

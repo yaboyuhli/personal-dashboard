@@ -182,6 +182,7 @@ export const recipeSchema = z.strictObject({
   version: z.literal(1),
   title: z.string().trim().min(1).max(40),
   icon: z.enum(iconNames),
+  frame: z.literal('none').optional(),
   size: z.strictObject({ w: z.number().int().min(2).max(12), h: z.number().int().min(2).max(40) }),
   data: z.array(collection).max(6),
   state: z.array(state).max(20),

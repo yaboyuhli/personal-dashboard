@@ -109,6 +109,8 @@ The Playground lets users start from built-in examples or work with the assistan
 
 Recipe values can use local weekdays and measure days since a saved date, and a week part groups editable entries from Monday to Sunday.
 
+A Playground recipe with `frame: "none"` previews without a card or title and starts that way on Home when it has no saved layout entry.
+
 Sliders save kept state after interaction, and boards move cards through the existing entry edit operation while displaying saved values. Clocks pause while hidden, and interactive effects follow the app's motion setting.
 
 Data with `keep_samples` saves its samples in order when it first reaches Home, in the same transaction as the recipe. This is for agreed content such as plans. Saved samples need real dates, and data that has already been on Home stays empty if the user clears it. A body part uses the drawing renderer to show front and back and colour muscles from matching entries, with optional muscle selection.

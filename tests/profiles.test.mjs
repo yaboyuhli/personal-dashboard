@@ -356,6 +356,17 @@ test('Home layouts upgrade, validate, merge, and stay with their profile', async
   const placed = { id: added.id, x: 0, y: homeGreetingHeight, w: 60, h: 96, hidden: false };
   assert.deepEqual(merged.widgets, [greeting, removed, existing, placed]);
 
+  const frameless = { card: false, title: false };
+  const withFrameDefaults = mergeHomeLayout(merged, [
+    ...offered.slice(0, -1),
+    { ...added, ...frameless },
+    { id: 'playground.picture', size: { w: 4, h: 8 }, ...frameless },
+  ]);
+  assert.deepEqual(withFrameDefaults.widgets, [
+    ...merged.widgets,
+    { id: 'playground.picture', x: 60, y: homeGreetingHeight, w: 40, h: 64, hidden: false, ...frameless },
+  ]);
+
   // Moving and resizing allow overlap without pushing other widgets, and layers follow array order.
   const ids = new Set([homeGreetingId, removed.id, existing.id, placed.id]);
   const shown = setHomeWidgetHidden(merged, ids, existing.id, false);

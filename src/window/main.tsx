@@ -261,8 +261,8 @@ function DashboardHome({ token, name, due }: { token: string; name: string; due:
         id, title: manifest.translations.en[titleKey], size, content: <Widget key={id} token={token} />,
       })),
     ),
-    ...liveWidgets.map(({ id, title, size, Widget }) => ({
-      id, title, size, content: <Widget key={id} token={token} />,
+    ...liveWidgets.map(({ id, title, size, card, titleDefault, Widget }) => ({
+      id, title, size, card, titleDefault, content: <Widget key={id} token={token} />,
     })),
   ]} />;
 }

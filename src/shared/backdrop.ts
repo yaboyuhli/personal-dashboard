@@ -20,7 +20,7 @@ const range = (min: number, max: number) =>
 // For shape 'flame' and 'aurora' (a continuous noise field, not discrete pieces):
 // amount controls how closed/dense the fire is, size is height in percent of the window (5..100),
 // speed controls upward rise, sway controls how much tongues lean and wander, direction stays 0,
-// and life, fade, grow and from are ignored. For 'wave', amount sets how many waves lie behind each other,
+// and life, fade, grow and from are ignored. For 'wave', amount is the number of waves behind each other (2..8),
 // speed how fast they roll and sway how high the crests are.
 export const backdropLayerSchema = z.strictObject({
   shape: z.enum(backdropShapes),
@@ -126,7 +126,7 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
     strength: 75,
     layers: [
       {
-        shape: 'wave', colors: ['#7cc7e8', '#3d9fd3', '#1f6fb2', '#124a86'], amount: 100, size: [12, 34], speed: 40, direction: 0,
+        shape: 'wave', colors: ['#7cc7e8', '#3d9fd3', '#1f6fb2', '#124a86'], amount: 5, size: [12, 34], speed: 40, direction: 0,
         sway: 45, spin: 0, from: 'bottom', life: [5, 10], fade: 'in_out', grow: 0, blend: 'normal',
       },
       {

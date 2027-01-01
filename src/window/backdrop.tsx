@@ -412,7 +412,7 @@ function renderAuroraField(field: FlameField) {
 // Waves behind each other, far to near: the far ones are higher, smaller and slower. Drawn as curves, so
 // that the crests stay sharp.
 function drawWaves(ctx: CanvasRenderingContext2D, { layer, time }: FlameField, width: number, height: number) {
-  const count = 2 + Math.round(layer.amount / 150 * 4);
+  const count = Math.max(2, Math.min(8, layer.amount));
   const [low, high] = layer.size;
   for (let wave = 0; wave < count; wave++) {
     const near = wave / (count - 1);

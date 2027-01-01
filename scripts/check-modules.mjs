@@ -121,13 +121,13 @@ function validate(schema, value, file) {
   return result.data;
 }
 
-function checkWidgets(file, { id, translations }, ids) {
+function checkWindowExports(file, { id, translations }, ids) {
   // Read metadata without executing renderer code or importing TSX.
   const source = ts.createSourceFile(file, ts.sys.readFile(file), ts.ScriptTarget.Latest, true);
-  const couldExportWidgets = source.statements.some(node => ts.isExportDeclaration(node) ||
+  const couldExportMetadata = source.statements.some(node => ts.isExportDeclaration(node) ||
     node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword) &&
-    (ts.isVariableStatement(node) || node.name?.getText(source) === 'widgets'));
-  if (!couldExportWidgets) return;
+    (ts.isVariableStatement(node) || ['widgets', 'calendarActions'].includes(node.name?.getText(source))));
+  if (!couldExportMetadata) return;
 
   const program = ts.createProgram([file], {
     module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -135,7 +135,17 @@ function checkWidgets(file, { id, translations }, ids) {
   });
   const checker = program.getTypeChecker();
   const entry = checker.getSymbolAtLocation(program.getSourceFile(file));
-  const exported = entry && checker.getExportsOfModule(entry).find(symbol => symbol.name === 'widgets');
+  const exports = entry ? checker.getExportsOfModule(entry) : [];
+  const actions = exports.find(symbol => symbol.name === 'calendarActions');
+  if (actions) {
+    const type = checker.getTypeOfSymbolAtLocation(actions, source);
+    if (!(type.flags & ts.TypeFlags.Object) || type.getCallSignatures().length || checker.getPropertiesOfType(type).some(property =>
+      !['add', 'move', 'complete', 'reopen'].includes(property.name) ||
+      !checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(property, source)).getCallSignatures().length)) {
+      fail(file, 'calendarActions must export calendar action functions');
+    }
+  }
+  const exported = exports.find(symbol => symbol.name === 'widgets');
   if (!exported) return;
   const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
   const declaration = symbol.valueDeclaration;
@@ -216,7 +226,7 @@ export async function checkModules(root = project) {
       fail(module.manifest, `folder name ${module.folder} differs from module id ${id}`);
     }
     if (!manifest.translations.en.navigation) fail(module.manifest, 'missing en navigation text');
-    checkWidgets(module.ui, manifest, widgetIds);
+    checkWindowExports(module.ui, manifest, widgetIds);
     for (const [permission, label] of Object.entries(manifest.permissions)) {
       if (!permission.startsWith(`${id}.`) || !permission.slice(id.length + 1).trim()) {
         fail(module.manifest, `permission must use the ${id}. prefix and a name: ${permission}`);

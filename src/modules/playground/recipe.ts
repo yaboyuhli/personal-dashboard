@@ -72,6 +72,8 @@ const action = z.discriminatedUnion('do', [
   z.strictObject({ do: z.literal('add_to'), state: id, amount: z.number() }),
   z.strictObject({ do: z.literal('toggle'), state: id }),
   z.strictObject({ do: z.literal('add_entry'), to: id, values: z.record(id, value) }),
+  z.strictObject({ do: z.literal('pick_random'), from: id, field: id, state: id, where }),
+  z.strictObject({ do: z.literal('celebrate') }),
 ]);
 export type Action = z.infer<typeof action>;
 const actions = z.array(action).min(1).max(20);
@@ -111,6 +113,16 @@ const leaf = [
   z.strictObject({ part: z.literal('progress'), name: label, value, goal: value, style: z.enum(['bar', 'ring']), unit: z.string().max(12).optional(), color: color.optional() }),
   z.strictObject({ part: z.literal('button'), name: label, icon: z.enum(iconNames).optional(), strong: z.boolean().optional(), press: actions }),
   z.strictObject({ part: z.literal('input'), name: label, state: id }),
+  z.strictObject({
+    part: z.literal('slider'), name: label, state: id, min: z.number(), max: z.number(),
+    step: z.number().positive().optional(), unit: z.string().max(12).optional(), style: z.enum(['line', 'dial']), color: color.optional(),
+  }),
+  z.strictObject({ part: z.literal('choice'), name: label, state: id, options: z.array(label).min(2).max(6) }),
+  z.strictObject({ part: z.literal('clock'), name: label, style: z.enum(['digital', 'rings']), seconds: z.boolean().optional() }),
+  z.strictObject({
+    part: z.literal('board'), name: label, of: id, column: id, title: id,
+    details: z.array(id).max(2).optional(), where, can_remove: z.boolean().optional(),
+  }),
   z.strictObject({ part: z.literal('form'), to: id, fields: z.array(id).min(1).max(12), also: z.record(id, value).optional(), button: label }),
   z.strictObject({
     part: z.literal('list'), of: id, title: id, details: z.array(id).max(4).optional(), check: id.optional(), days_left: id.optional(),
@@ -170,6 +182,7 @@ export const recipeSchema = z.strictObject({
   version: z.literal(1),
   title: z.string().trim().min(1).max(40),
   icon: z.enum(iconNames),
+  frame: z.literal('none').optional(),
   size: z.strictObject({ w: z.number().int().min(2).max(12), h: z.number().int().min(2).max(40) }),
   data: z.array(collection).max(6),
   state: z.array(state).max(20),
@@ -295,6 +308,13 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
         case 'set': needState(item.state); checkValue(item.to); break;
         case 'add_to': needState(item.state, 'number'); break;
         case 'toggle': needState(item.state, 'yesno'); break;
+        case 'pick_random': {
+          needState(item.state, 'text');
+          const field = needField(item.from, item.field);
+          if (field && field.type !== 'text' && field.type !== 'choice') found.push('pick_random needs a text or choice field');
+          checkWhere(item.from, item.where);
+          break;
+        }
         case 'add_entry':
           if (!collections.has(item.to)) found.push(`There is no data "${item.to}"`);
           for (const [name, entry] of Object.entries(item.values)) checkEntryValue(item.to, name, entry);
@@ -321,6 +341,28 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
       case 'progress': checkValue(item.value); checkValue(item.goal); break;
       case 'button': checkActions(item.press); break;
       case 'input': needState(item.state); break;
+      case 'slider': {
+        needState(item.state, 'number');
+        const steps = (item.max - item.min) / (item.step ?? 1);
+        const whole = Math.round(steps);
+        if (!(whole >= 1 && whole <= 1000 && Math.abs(steps - whole) < 1e-9)) {
+          found.push(`"${item.name}" needs min below max and 1 to 1000 whole steps`);
+        }
+        const start = states.get(item.state)?.start;
+        if (typeof start === 'number' && (start < item.min || start > item.max)) {
+          found.push(`"${item.name}" must start inside its range`);
+        }
+        break;
+      }
+      case 'choice': {
+        needState(item.state, 'text');
+        const start = states.get(item.state)?.start;
+        if (new Set(item.options).size !== item.options.length) found.push(`"${item.name}" needs distinct options`);
+        if (typeof start === 'string' && start !== '' && !item.options.includes(start)) {
+          found.push(`"${item.name}" must start empty or with one of its options`);
+        }
+        break;
+      }
       case 'form': {
         item.fields.forEach(name => needField(item.to, name));
         for (const [name, entry] of Object.entries(item.also ?? {})) {
@@ -333,6 +375,7 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
         break;
       }
       case 'week':
+      case 'board':
       case 'list': {
         needField(item.of, item.title);
         item.details?.forEach(name => needField(item.of, name));
@@ -342,6 +385,12 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
             found.push(`"${item.weekday}" in "${item.of}" must be a choice field with exactly the seven English weekday names`);
           }
           if (weekday && !weekday.required) found.push(`"${item.weekday}" in "${item.of}" must be required for a week part`);
+        } else if (item.part === 'board') {
+          const column = needField(item.of, item.column, 'choice');
+          const choices = column?.choices ?? [];
+          if (column && (choices.length < 2 || choices.length > 5 || new Set(choices).size !== choices.length)) {
+            found.push(`"${item.column}" in "${item.of}" needs 2 to 5 distinct choices for a board`);
+          }
         } else {
           if (item.check) needField(item.of, item.check, 'yesno');
           if (item.days_left) needField(item.of, item.days_left, 'date');

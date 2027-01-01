@@ -46,7 +46,7 @@ Modules can export a core search contribution, which the generated registry disc
 
 Modules may contribute dated open items and name a write operation to complete them. The active profile's window reads up to 100 due items in time order, their full count, and the next due time, with an indication if a module's results are missing. Home and the Due dialog show the list, and reminders appear only while the app is open.
 
-Modules may export a calendar range read and a window label for opening their add form with a proposed local date and time. The generated registries discover both. The checked window bridge reads only the active profile, returning at most 1,000 items from a range of at most 62 days in time order, with the full count and any partial failure. Calendar uses local days and opens module pages through the shell's unsaved-changes check. Calendar reads are outside the AI gateway.
+Modules may export a calendar range read and a window label for opening their add form with a proposed local date and time. The generated registries discover both. The checked window bridge reads only the active profile, returning at most 1,000 items from a range of at most 62 days in time order, with the full count and any partial failure. Calendar uses local days and opens module pages through the shell's unsaved-changes check. Calendar reads are outside the AI gateway. Optional window calendar actions translate quick add, move, completion and reopening into existing checked operations. Dragging between days preserves the local time, and reversible writes offer eight seconds to undo.
 
 A module's window entry may also export an optional `useWidgets(token)` hook that returns runtime widgets (`LiveWidget[]`) with their own cell sizes. The generated window registry passes it on, and Home calls each hook in a fixed order alongside fixed widgets without naming any module.
 
@@ -109,11 +109,15 @@ The Playground lets users start from built-in examples or work with the assistan
 
 Recipe values can use local weekdays and measure days since a saved date, and a week part groups editable entries from Monday to Sunday.
 
+A Playground recipe with `frame: "none"` previews without a card or title and starts that way on Home when it has no saved layout entry.
+
+Sliders save kept state after interaction, and boards move cards through the existing entry edit operation while displaying saved values. Clocks pause while hidden, and interactive effects follow the app's motion setting.
+
 Data with `keep_samples` saves its samples in order when it first reaches Home, in the same transaction as the recipe. This is for agreed content such as plans. Saved samples need real dates, and data that has already been on Home stays empty if the user clears it. A body part uses the drawing renderer to show front and back and colour muscles from matching entries, with optional muscle selection.
 
 ## 7. Home
-- Home uses a 12-column grid with 2rem rows. In Customize, pointer and keyboard controls move or resize widgets in cells, pushing collisions down and preserving gaps. Under 56rem, widgets stack in row and column order at natural height, with move and resize disabled.
-- Core checks the version 2 layout on read and save, and converts older ordered lists on read. Unavailable widgets stay in the layout without blocking placement, and new or displaced returning widgets use the first free place. Save keeps the layout per profile, and the latest save can be undone until Home is left.
+- Home uses a full-width 120-column canvas with 0.25rem rows (10×8 fine cells per legacy 12-column, 2rem cell). In Customize, widgets and the built-in `home.greeting` item can be freely placed, overlapped in array-order layers, resized from all sides/corners with snapping (Alt to bypass), styled without a card or title, and undone up to 50 steps before saving; under 56rem, widgets stack in reading order with Card, Title and Hide still available.
+- Core checks the version 3 layout on read and save, and upgrades version 2 and older ordered lists in memory on read (placing `home.greeting` at the top and shifting existing widgets down). Unavailable widgets stay in the layout without blocking placement, and new or returning hidden widgets use the first free place. Save keeps the layout per profile, and the latest save can be undone until Home is left.
 - Welcome: a spinning circle and "Hi <profile name>". It plays on the first open of the day for about two seconds, can be skipped, and respects the system's reduced-motion setting.
 - Words of wisdom with a source.
 - Optional, later: a hadith, saying or short story from the Imams. The translation is shown exactly, with its source and grading, and no added summary. Entries come from a collection chosen by a trusted person, with permission to reuse the translation. AI never writes, rewords or grades them.

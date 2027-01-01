@@ -30,7 +30,7 @@ const caches = new WeakMap<Context, Cache>();
 
 const themeColorVars: Record<PlainColor extends string ? Exclude<PlainColor, `#${string}`> : never, string> = {
   accent: 'var(--accent)',
-  glow: 'var(--accent-glow)',
+  glow: 'color-mix(in srgb, var(--accent) 50%, var(--surface-card))',
   text: 'var(--text-primary)',
   muted: 'var(--text-secondary)',
   card: 'var(--surface-card)',

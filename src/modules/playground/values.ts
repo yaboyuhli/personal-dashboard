@@ -333,13 +333,14 @@ export function groupsOf(
   { of, by, calculate, field, where }: Pick<Extract<Part, { part: 'groups' }>, 'of' | 'by' | 'calculate' | 'field' | 'where'>,
   blank: string,
 ) {
-  const byField = getCache(context).fields.get(of)?.get(by);
+  const { today, fields } = getCache(context);
+  const byField = fields.get(of)?.get(by);
   const groups = new Map<Scalar, { sum: number; count: number }>();
   for (const { values } of select(context, of, where)) {
     const amount = field === undefined ? 1 : values[field];
     if (typeof amount !== 'number' || !Number.isFinite(amount)) continue;
     const saved = fieldValue(byField, values[by]);
-    const key = saved === '' ? null : saved;
+    const key = saved === '' ? null : byField?.type === 'date' ? toLocalDay(saved, today) : saved;
     const group = groups.get(key) ?? { sum: 0, count: 0 };
     groups.set(key, { sum: group.sum + amount, count: group.count + 1 });
   }
@@ -355,6 +356,9 @@ export function fieldText(context: Context, of: string, name: string, value: Sca
   const { today, fields } = getCache(context);
   if (fields.get(of)?.get(name)?.type !== 'date') return textOf(context, [value]);
   const day = toLocalDay(value, today);
+  if (String(value).length > 10) { // with a time, shown as on the user's clock
+    return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(value)));
+  }
   return day === null ? '' : new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(day));
 }
 

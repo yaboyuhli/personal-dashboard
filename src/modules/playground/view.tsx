@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
 import { Icon } from '../../window/icons.tsx';
 import { motionOff } from '../../window/useGlide.ts';
-import type { Action, Collection, Field, Part, Recipe, Scalar, Shape } from './recipe.ts';
+import type { Action, Collection, Field, Part, PlainColor, Recipe, Scalar, Shape } from './recipe.ts';
 import { colorOf, compare, localDay, runActions, select, daysLeft, daysOf, fieldText, groupsOf, sharesOf, sorted, textOf, valueOf, type Context, type Entries } from './values.ts';
 import { viewText } from './view-text.ts';
 import './view.css';
@@ -820,15 +820,22 @@ function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; co
   );
 }
 
+// A colour that could not be told from the card would hide the result.
+function clearColor(context: Context, color: PlainColor = 'accent') {
+  return colorOf(context, ['card', 'subtle', 'none'].includes(color) ? 'accent' : color);
+}
+
 function Groups({ part, context }: { part: Extract<Part, { part: 'groups' }>; context: Context }) {
-  const groups = groupsOf(context, part, viewText.shareNames.blank).slice(0, 30);
-  const most = Math.max(...groups.map(({ value }) => value));
+  const [shown, setShown] = useState(30);
+  const groups = groupsOf(context, part, viewText.shareNames.blank);
+  const most = Math.max(...groups.map(({ value }) => Math.abs(value)));
+  const color = clearColor(context, part.color);
   return (
     <div className="rv-chart">
       <span className="rv-number-label" dir="auto">{part.name}</span>
       {!groups.length && <p className="rv-empty">{viewText.noData}</p>}
       <ul className="rv-groups">
-        {groups.map(({ key, label, value }) => (
+        {groups.slice(0, shown).map(({ key, label, value }) => (
           <li key={key} className="rv-progress">
             <div className="rv-progress-head">
               <span className="rv-share-name" dir="auto">{label}</span>
@@ -836,12 +843,13 @@ function Groups({ part, context }: { part: Extract<Part, { part: 'groups' }>; co
             </div>
             <div className="rv-progress-track">
               <div className="rv-progress-fill" style={{
-                inlineSize: `${most > 0 ? Math.max(0, value / most) * 100 : 0}%`, background: colorOf(context, part.color ?? 'accent'),
+                inlineSize: `${most > 0 ? Math.abs(value) / most * 100 : 0}%`, backgroundColor: value < 0 ? 'var(--danger)' : color,
               }} />
             </div>
           </li>
         ))}
       </ul>
+      {groups.length > shown && <button type="button" onClick={() => setShown(count => count + 30)}>{viewText.showMore}</button>}
     </div>
   );
 }
@@ -849,8 +857,7 @@ function Groups({ part, context }: { part: Extract<Part, { part: 'groups' }>; co
 function Days({ part, context }: { part: Extract<Part, { part: 'days' }>; context: Context }) {
   const days = daysOf(context, part);
   const long = part.weeks > 6; // many weeks run from left to right, a few are read like a calendar
-  const faint = ['card', 'subtle', 'none'].includes(part.color ?? 'none'); // would hide how full a day was
-  const color = colorOf(context, faint ? 'accent' : part.color!);
+  const color = clearColor(context, part.color);
   const amount = (value: number) => textOf(context, [value]) + (part.unit ? ' ' + part.unit : '');
   const past = days.filter(({ future }) => !future);
   const summary = viewText.daysSummary(part.name, past.filter(({ value }) => value).length, past.length);

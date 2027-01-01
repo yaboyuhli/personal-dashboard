@@ -204,6 +204,10 @@ test('groups have their own average, and dates are written in words', () => {
   assert.deepEqual(groups({ calculate: 'average', field: 'glasses' }), [['Jan 1, 2026', 6], ['Blank', 3], ['Jan 2, 2026', -1]]);
   assert.deepEqual(groups({ calculate: 'count' })[0], ['Jan 1, 2026', 3]);
   assert.equal(fieldText(context, 'drinks', 'glasses', 1234.5), '1,234.5');
+  const timed = [9, 17].map(hour => new Date(2026, 0, 2, hour).toISOString());
+  const sameDay = makeContext(example, timed.map((day, index) => ({ ...entries[0], id: String(index), values: { glasses: 1, day } })), undefined, now);
+  assert.deepEqual(groupsOf(sameDay, { of: 'drinks', by: 'day', calculate: 'count' }, 'Blank').map(({ value }) => value), [2]);
+  assert.match(fieldText(context, 'drinks', 'day', timed[0]), /^Jan 2, 2026, 9:00/);
   const part = rest => checkRecipe({ ...example, view: { part: 'groups', name: 'A', of: 'drinks', by: 'day', ...rest } }).ok;
   assert.deepEqual([part({ calculate: 'count' }), part({ calculate: 'average' }), part({ calculate: 'count', field: 'glasses' })], [true, false, false]);
 });

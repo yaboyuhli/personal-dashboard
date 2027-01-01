@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { moduleDatabase } from '../src/core/database.ts';
+import { gateway } from '../src/core/gateway.ts';
+import { register } from '../src/shared/modules.ts';
+import contracts from '../src/modules/playground/contracts.ts';
+import handlers, { migrations } from '../src/modules/playground/core.ts';
+import { example } from '../src/modules/playground/guide.ts';
+import { checkRecipe } from '../src/modules/playground/recipe.ts';
+
+function setup(t) {
+  const connection = new DatabaseSync(':memory:');
+  t.after(() => connection.close());
+  connection.exec('PRAGMA foreign_keys = ON');
+  const database = moduleDatabase(connection, 'playground');
+  for (const migration of migrations) database.exec(migration);
+  const operations = register('playground', contracts, handlers);
+  const signal = new AbortController().signal;
+  function run(name, input = null) {
+    const operation = operations.find(item => item.name === `playground.${name}`);
+    return operation.output.parse(operation.run(operation.input.parse(input), { database, signal }));
+  }
+  return { run, operations, database, signal, connection };
+}
+
+const change = edit => { const recipe = structuredClone(example); edit(recipe); return recipe; };
+const draftOf = (run, recipe, id = null) => {
+  const result = run('draft', { id, recipe });
+  assert.equal(result.saved, true, JSON.stringify(result));
+  return result.id;
+};
+const drink = { glasses: 1, day: '2026-12-31' };
+
+test('the example follows its own format', () => {
+  assert.deepEqual(checkRecipe(example), { ok: true, recipe: example });
+});
+
+test('a recipe with mistakes is refused in words and never stored', t => {
+  const { run } = setup(t);
+  for (const [recipe, problem] of [
+    [change(recipe => { recipe.view = { part: 'script', code: 'alert(1)' }; }), /discriminator/],
+    [change(recipe => { recipe.view.parts[0].shapes[0].d = 'url(https://example.com)'; }), /view\.parts\.0/],
+    [change(recipe => { recipe.view.parts[0].shapes[0].fill = 'url(#x)'; }), /fill/],
+    [change(recipe => { recipe.view.parts[0].shapes[0].onclick = 'x'; }), /onclick/],
+    [change(recipe => { recipe.view.parts[2].state = 'missing'; }), /no state "missing"/],
+    [change(recipe => { recipe.data[0].samples[0].glasses = 'two'; }), /must be a number/],
+  ]) {
+    const result = run('draft', { id: null, recipe });
+    assert.equal(result.saved, false);
+    assert.match(result.problems.join('\n'), problem);
+  }
+  let nested = { part: 'text', text: 'x' };
+  for (let level = 0; level < 3_000; level++) nested = { part: 'row', parts: [nested] };
+  assert.match(checkRecipe({ ...example, view: nested }).problems[0], /deeper/);
+  assert.deepEqual(run('list'), []);
+});
+
+test('a draft reaches Home only as the user saw it, and can be undone', t => {
+  const { run } = setup(t);
+  const id = draftOf(run, example);
+  assert.deepEqual(run('home'), []);
+  const second = change(recipe => { recipe.title = 'Water'; });
+  draftOf(run, second, id);
+  assert.throws(() => run('add_to_home', { id, recipe: example }), /draft has changed/);
+  run('add_to_home', { id, recipe: second });
+  draftOf(run, change(recipe => { recipe.title = 'Worse'; }), id);
+  assert.equal(run('home')[0].recipe.title, 'Water');
+  assert.equal(run('list')[0].changed, true);
+  assert.equal(run('undo', { id }), true);
+  assert.equal(run('undo', { id }), true);
+  assert.equal(run('undo', { id }), false);
+  assert.equal(run('read', { id }).recipe.title, 'Water today');
+});
+
+test('saved values survive a removed field and go only when deleted for good', t => {
+  const { run, connection } = setup(t);
+  const other = draftOf(run, example);
+  const id = draftOf(run, change(recipe => { recipe.data[0].fields.push({ id: 'note', name: 'Note', type: 'text' }); }));
+  run('add_to_home', { id, recipe: run('read', { id }).recipe });
+  run('add_entry', { id, collection: 'drinks', values: { ...drink, note: 'tea' } });
+  draftOf(run, example, id);
+  run('add_to_home', { id, recipe: example });
+  const [entry] = run('entries', { id });
+  assert.equal(entry.values.note, 'tea');
+  run('edit_entry', { id, entry: entry.id, values: { glasses: 3 } });
+  assert.deepEqual(run('entries', { id })[0].values, { ...drink, glasses: 3, note: 'tea' });
+  assert.throws(() => run('add_entry', { id, collection: 'drinks', values: { ...drink, note: 'x' } }), /no field/);
+  assert.throws(() => run('add_entry', { id, collection: 'drinks', values: { glasses: 1, day: 'today' } }), /real date/);
+  assert.throws(() => run('add_entry', { id, collection: 'drinks', values: { day: '2026-12-31' } }), /required/);
+  assert.throws(() => run('edit_entry', { id: other, entry: entry.id, values: { glasses: 9 } }), /does not exist/);
+  assert.throws(() => run('remove_entry', { id: other, entry: entry.id }), /does not exist/);
+  run('delete_forever', { id });
+  assert.deepEqual(run('list').map(item => item.id), [other]);
+  for (const table of ['entries', 'undo']) {
+    assert.equal(connection.prepare(`SELECT count(*) AS count FROM playground_${table}`).get().count, 0);
+  }
+});
+
+test('a damaged recipe does not hide the other widgets', t => {
+  const { run, connection } = setup(t);
+  const ids = [draftOf(run, example), draftOf(run, example)];
+  for (const id of ids) run('add_to_home', { id, recipe: example });
+  connection.prepare("UPDATE playground_widgets SET recipe = '{' WHERE id = ?").run(ids[0]);
+  assert.deepEqual(run('home').map(item => item.id), [ids[1]]);
+});
+
+test('an assistant with every permission cannot add to Home, undo or delete for good', async t => {
+  const { run, operations, database, signal } = setup(t);
+  const tools = gateway({
+    operations: operations.map(operation => ({ ...operation, run: input => operation.run(input, { database, signal }) })),
+    permissions: { isGranted: () => true, set() {} },
+    profile: { signal },
+  });
+  assert.deepEqual(tools.tools().map(({ name }) => name).sort(), [
+    'playground_add_entry', 'playground_draft', 'playground_edit_entry', 'playground_entries', 'playground_format',
+    'playground_list', 'playground_read', 'playground_remove_entry',
+  ]);
+  const { id } = await tools.call('playground_draft', { id: null, recipe: example }, signal);
+  for (const [name, input] of [['add_to_home', { id, recipe: example }], ['delete_forever', { id }], ['undo', { id }], ['keep_state', { id, state: {} }]]) {
+    await assert.rejects(tools.call(`playground_${name}`, input, signal), { code: 'UNKNOWN_TOOL' });
+    await assert.rejects(tools.call(`playground.${name}`, input, signal), { code: 'UNKNOWN_TOOL' });
+  }
+  assert.deepEqual(run('home'), []);
+});

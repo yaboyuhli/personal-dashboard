@@ -1,0 +1,318 @@
+import { z } from 'zod';
+import { iconNames } from '../../shared/icons.ts';
+
+// A widget is data, never code: everything it can show or do is named here and checked.
+export const recipeSizeLimit = 64 * 1024;
+export const entryLimit = 5_000;
+const nodeLimit = 200;
+const depthLimit = 8;
+
+const id = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/);
+const label = z.string().trim().min(1).max(80);
+const words = z.string().max(500);
+const scalar = z.union([z.string().max(2_000), z.number(), z.boolean(), z.null()]);
+export type Scalar = z.infer<typeof scalar>;
+
+const field = z.strictObject({
+  id,
+  name: label,
+  type: z.enum(['text', 'number', 'yesno', 'date', 'choice']),
+  choices: z.array(label).min(1).max(30).optional(),
+  unit: z.string().max(12).optional(),
+  required: z.boolean().optional(),
+}).refine(({ type, choices }) => (type === 'choice') === (choices !== undefined), 'Only a choice field has choices, and it needs them');
+export type Field = z.infer<typeof field>;
+
+const condition = z.strictObject({
+  field: id,
+  is: z.enum(['equal', 'not_equal', 'more', 'less', 'contains', 'today', 'this_week']),
+  value: z.union([scalar, z.strictObject({ state: id })]).optional(),
+}).refine(({ is, value }) => (is === 'today' || is === 'this_week') === (value === undefined), 'today and this_week take no value, the others need one');
+export type Condition = z.infer<typeof condition>;
+const where = z.array(condition).max(6).optional();
+
+// A value is a fixed one, one kept in the widget's state, or one worked out from its entries.
+const value = z.union([
+  scalar,
+  z.strictObject({ state: id }),
+  z.strictObject({ count: id, where }),
+  z.strictObject({ calculate: z.enum(['sum', 'average', 'lowest', 'highest', 'latest']), of: id, field: id, where }),
+]);
+export type Value = z.infer<typeof value>;
+const text = z.union([words, z.array(value).min(1).max(12)]);
+export type Text = z.infer<typeof text>;
+
+const themeColors = ['accent', 'glow', 'text', 'muted', 'card', 'subtle', 'danger', 'none'] as const;
+const plainColor = z.union([z.enum(themeColors), z.string().regex(/^#[0-9a-f]{6}$/i)]);
+export type PlainColor = z.infer<typeof plainColor>;
+// The first rule that fits wins, otherwise "otherwise" is used.
+const color = z.union([plainColor, z.strictObject({
+  rules: z.array(z.strictObject({
+    if: value,
+    is: z.enum(['equal', 'not_equal', 'more', 'less']),
+    than: value,
+    color: plainColor,
+  })).min(1).max(8),
+  otherwise: plainColor,
+})]);
+export type Color = z.infer<typeof color>;
+
+const action = z.discriminatedUnion('do', [
+  z.strictObject({ do: z.literal('set'), state: id, to: value }),
+  z.strictObject({ do: z.literal('add_to'), state: id, amount: z.number() }),
+  z.strictObject({ do: z.literal('toggle'), state: id }),
+  z.strictObject({ do: z.literal('add_entry'), to: id, values: z.record(id, value) }),
+]);
+export type Action = z.infer<typeof action>;
+const actions = z.array(action).min(1).max(5);
+
+const coordinate = z.number().min(-2_000).max(2_000);
+const length = z.number().min(0).max(2_000);
+const look = {
+  id: id.optional(),
+  fill: color.optional(),
+  stroke: color.optional(),
+  width: z.number().min(0).max(40).optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  name: label.optional(), // read aloud, and needed when the shape can be clicked
+  press: actions.optional(),
+  motion: z.enum(['breathe', 'turn', 'sway', 'float', 'flicker']).optional(),
+};
+const shape = z.discriminatedUnion('shape', [
+  z.strictObject({ shape: z.literal('path'), d: z.string().min(1).max(4_000).regex(/^[MmLlHhVvCcSsQqTtAaZz0-9eE+\-.,\s]+$/), ...look }),
+  z.strictObject({ shape: z.literal('circle'), x: coordinate, y: coordinate, r: length, ...look }),
+  z.strictObject({ shape: z.literal('ellipse'), x: coordinate, y: coordinate, rx: length, ry: length, ...look }),
+  z.strictObject({ shape: z.literal('box'), x: coordinate, y: coordinate, w: length, h: length, round: length.optional(), ...look }),
+  z.strictObject({ shape: z.literal('line'), x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate, ...look }),
+  z.strictObject({ shape: z.literal('words'), x: coordinate, y: coordinate, text, size: z.number().min(2).max(200), ...look }),
+]).refine(({ press, name }) => !press || name, 'A shape that can be pressed needs a name');
+export type Shape = z.infer<typeof shape>;
+
+const gap = z.enum(['none', 'small', 'normal', 'large']).optional();
+const align = z.enum(['start', 'center', 'end', 'spread']).optional();
+const leaf = [
+  z.strictObject({ part: z.literal('text'), text, style: z.enum(['title', 'body', 'small', 'big_number']).optional(), color: color.optional() }),
+  z.strictObject({ part: z.literal('icon'), icon: z.enum(iconNames), color: color.optional() }),
+  z.strictObject({ part: z.literal('number'), name: label, value, unit: z.string().max(12).optional(), color: color.optional() }),
+  z.strictObject({ part: z.literal('progress'), name: label, value, goal: value, style: z.enum(['bar', 'ring']), unit: z.string().max(12).optional(), color: color.optional() }),
+  z.strictObject({ part: z.literal('button'), name: label, icon: z.enum(iconNames).optional(), strong: z.boolean().optional(), press: actions }),
+  z.strictObject({ part: z.literal('input'), name: label, state: id }),
+  z.strictObject({ part: z.literal('form'), to: id, fields: z.array(id).min(1).max(12), button: label }),
+  z.strictObject({
+    part: z.literal('list'), of: id, title: id, details: z.array(id).max(4).optional(), check: id.optional(),
+    where, newest_first: z.boolean().optional(), limit: z.number().int().min(1).max(50).optional(), empty: words.optional(), can_remove: z.boolean().optional(),
+  }),
+  z.strictObject({
+    part: z.literal('chart'), name: label, of: id, along: id, field: id, style: z.enum(['line', 'bars']),
+    where, limit: z.number().int().min(2).max(100).optional(), color: color.optional(),
+  }),
+  z.strictObject({ part: z.literal('timer'), name: label, seconds: z.number().int().min(1).max(86_400), done: actions.optional() }),
+  z.strictObject({
+    part: z.literal('drawing'), name: label, width: z.number().min(1).max(2_000), height: z.number().min(1).max(2_000),
+    shapes: z.array(shape).min(1).max(150),
+  }),
+] as const;
+type Leaf = z.infer<typeof leaf[number]>;
+export type Part = Leaf | {
+  part: 'row' | 'column'; parts: Part[]; gap?: z.infer<typeof gap>; align?: z.infer<typeof align>; show_if?: z.infer<typeof shown>;
+};
+const shown = z.strictObject({ state: id, is: z.enum(['equal', 'not_equal', 'more', 'less']), than: scalar }).optional();
+const part: z.ZodType<Part> = z.lazy(() => z.discriminatedUnion('part', [
+  ...leaf,
+  z.strictObject({ part: z.literal('row'), parts: z.array(part).min(1).max(30), gap, align, show_if: shown }),
+  z.strictObject({ part: z.literal('column'), parts: z.array(part).min(1).max(30), gap, align, show_if: shown }),
+]));
+
+const fields = z.array(field).min(1).max(12);
+const collection = z.strictObject({ id, name: label, fields, samples: z.array(z.record(id, scalar)).max(20).optional() });
+export type Collection = z.infer<typeof collection>;
+const state = z.strictObject({ id, name: label, type: z.enum(['text', 'number', 'yesno']), start: scalar, keep: z.boolean().optional() });
+export type State = z.infer<typeof state>;
+
+export const recipeSchema = z.strictObject({
+  version: z.literal(1),
+  title: z.string().trim().min(1).max(40),
+  icon: z.enum(iconNames),
+  size: z.strictObject({ w: z.number().int().min(2).max(12), h: z.number().int().min(2).max(40) }),
+  data: z.array(collection).max(6),
+  state: z.array(state).max(20),
+  view: part,
+}).superRefine((recipe, context) => {
+  for (const message of problems(recipe)) context.addIssue({ code: 'custom', message });
+});
+export type Recipe = z.infer<typeof recipeSchema>;
+
+// "today" stands for the current day in samples and actions; saved entries hold the real day.
+export function matchesType({ type, choices }: Pick<Field, 'type' | 'choices'>, item: Scalar) {
+  if (item === null) return true;
+  switch (type) {
+    case 'number': return typeof item === 'number' && Number.isFinite(item);
+    case 'yesno': return typeof item === 'boolean';
+    case 'date': return item === 'today' || typeof item === 'string' && /^\d{4}-\d{2}-\d{2}/.test(item) && !Number.isNaN(Date.parse(item));
+    case 'choice': return typeof item === 'string' && choices!.includes(item);
+    case 'text': return typeof item === 'string';
+  }
+}
+
+// Each returns the problem in words, or nothing.
+export function entryProblem(collection: Collection, values: Record<string, Scalar>) {
+  return valuesProblem(collection, values) ?? missingField(collection, values);
+}
+
+export function valuesProblem({ fields, name }: Collection, values: Record<string, Scalar>) {
+  for (const key of Object.keys(values)) {
+    const known = fields.find(({ id }) => id === key);
+    if (!known) return `"${name}" has no field "${key}"`;
+    if (!matchesType(known, values[key])) return `"${key}" in "${name}" must be a ${known.type}`;
+  }
+}
+
+export function missingField({ fields, name }: Pick<Collection, 'fields' | 'name'>, values: Record<string, Scalar>) {
+  const missing = fields.find(({ id, required }) => required && (values[id] === undefined || values[id] === null || values[id] === ''));
+  return missing && `"${missing.id}" in "${name}" is required`;
+}
+
+// Everything a recipe names must exist, so that a widget never fails while it is used.
+function problems(recipe: { data: Collection[]; state: State[]; view: Part }): string[] {
+  const found: string[] = [];
+  const collections = new Map(recipe.data.map(item => [item.id, item]));
+  const states = new Map(recipe.state.map(item => [item.id, item]));
+  if (collections.size < recipe.data.length) found.push('Two kinds of data have the same id');
+  if (states.size < recipe.state.length) found.push('Two states have the same id');
+  for (const item of recipe.data) {
+    if (new Set(item.fields.map(({ id }) => id)).size < item.fields.length) found.push(`Two fields of "${item.id}" have the same id`);
+    for (const sample of item.samples ?? []) {
+      const problem = entryProblem(item, sample);
+      if (problem) found.push(`Sample: ${problem}`);
+    }
+  }
+  for (const item of recipe.state) {
+    if (item.start === null || !matchesType(item, item.start)) found.push(`State "${item.id}" must start with a ${item.type}`);
+  }
+
+  function needState(name: string, type?: State['type']) {
+    const item = states.get(name);
+    if (!item) found.push(`There is no state "${name}"`);
+    else if (type && item.type !== type) found.push(`State "${name}" must be a ${type}`);
+  }
+  function needField(from: string, name: string, type?: Field['type']) {
+    const item = collections.get(from);
+    if (!item) return void found.push(`There is no data "${from}"`);
+    const known = item.fields.find(({ id }) => id === name);
+    if (!known) found.push(`"${from}" has no field "${name}"`);
+    else if (type && known.type !== type) found.push(`"${name}" in "${from}" must be a ${type}`);
+  }
+  function checkWhere(from: string, list?: Condition[]) {
+    for (const { field, is, value } of list ?? []) {
+      needField(from, field, is === 'today' || is === 'this_week' ? 'date' : undefined);
+      if (value && typeof value === 'object') needState(value.state);
+    }
+  }
+  function checkValue(item: Value) {
+    if (item === null || typeof item !== 'object') return;
+    if ('state' in item) return needState(item.state);
+    if ('count' in item) {
+      if (!collections.has(item.count)) found.push(`There is no data "${item.count}"`);
+      return checkWhere(item.count, item.where);
+    }
+    needField(item.of, item.field, item.calculate === 'latest' ? undefined : 'number');
+    checkWhere(item.of, item.where);
+  }
+  function checkText(item: Text) {
+    if (typeof item !== 'string') item.forEach(checkValue);
+  }
+  function checkColor(item?: Color) {
+    if (item && typeof item === 'object') for (const rule of item.rules) { checkValue(rule.if); checkValue(rule.than); }
+  }
+  function checkActions(list?: Action[]) {
+    for (const item of list ?? []) {
+      switch (item.do) {
+        case 'set': needState(item.state); checkValue(item.to); break;
+        case 'add_to': needState(item.state, 'number'); break;
+        case 'toggle': needState(item.state, 'yesno'); break;
+        case 'add_entry':
+          if (!collections.has(item.to)) found.push(`There is no data "${item.to}"`);
+          for (const [name, entry] of Object.entries(item.values)) { needField(item.to, name); checkValue(entry); }
+      }
+    }
+  }
+
+  let count = 0;
+  function visit(item: Part, depth: number) {
+    count++;
+    if (depth > depthLimit) return void found.push(`Parts are nested deeper than ${depthLimit} levels`);
+    if ('color' in item) checkColor(item.color);
+    switch (item.part) {
+      case 'row':
+      case 'column':
+        if (item.show_if) needState(item.show_if.state);
+        item.parts.forEach(child => visit(child, depth + 1));
+        break;
+      case 'text': checkText(item.text); break;
+      case 'number': checkValue(item.value); break;
+      case 'progress': checkValue(item.value); checkValue(item.goal); break;
+      case 'button': checkActions(item.press); break;
+      case 'input': needState(item.state); break;
+      case 'form': {
+        item.fields.forEach(name => needField(item.to, name));
+        const missing = collections.get(item.to)?.fields.find(({ id, required }) => required && !item.fields.includes(id));
+        if (missing) found.push(`The form for "${item.to}" needs the required field "${missing.id}"`);
+        break;
+      }
+      case 'list':
+        needField(item.of, item.title);
+        item.details?.forEach(name => needField(item.of, name));
+        if (item.check) needField(item.of, item.check, 'yesno');
+        checkWhere(item.of, item.where);
+        break;
+      case 'chart':
+        needField(item.of, item.along);
+        needField(item.of, item.field, 'number');
+        checkWhere(item.of, item.where);
+        break;
+      case 'timer': checkActions(item.done); break;
+      case 'drawing':
+        for (const entry of item.shapes) {
+          checkColor(entry.fill);
+          checkColor(entry.stroke);
+          checkActions(entry.press);
+          if (entry.shape === 'words') checkText(entry.text);
+        }
+    }
+  }
+  visit(recipe.view, 1);
+  if (count > nodeLimit) found.push(`A widget can have at most ${nodeLimit} parts`);
+  return [...new Set(found)].slice(0, 20);
+}
+
+// Checked first, because writing and parsing follow the nesting and could run out of stack.
+function tooDeep(input: unknown) {
+  let level: unknown[] = [input];
+  for (let depth = 0; level.length; depth++) {
+    if (depth > 60 || level.length > recipeSizeLimit) return true;
+    level = level.flatMap(item => item && typeof item === 'object' ? Object.values(item) : []);
+  }
+  return false;
+}
+
+export type Checked = { ok: true; recipe: Recipe } | { ok: false; problems: string[] };
+
+// Says in words what is wrong, so the assistant can correct itself.
+export function checkRecipe(input: unknown): Checked {
+  if (tooDeep(input)) return { ok: false, problems: [`Parts are nested deeper than ${depthLimit} levels, or there are too many`] };
+  let size: number;
+  try {
+    size = JSON.stringify(input)?.length ?? 0;
+  } catch {
+    return { ok: false, problems: ['The recipe is not plain data'] };
+  }
+  if (size > recipeSizeLimit) return { ok: false, problems: [`The recipe is larger than ${recipeSizeLimit / 1024} KB`] };
+  const parsed = recipeSchema.safeParse(input);
+  if (parsed.success) return { ok: true, recipe: parsed.data };
+  return {
+    ok: false,
+    problems: parsed.error.issues.slice(0, 20).map(({ path, message }) => (path.length ? path.join('.') + ': ' : '') + message),
+  };
+}
+
+export const recipeFormat = () => z.toJSONSchema(recipeSchema, { io: 'input', reused: 'ref' });

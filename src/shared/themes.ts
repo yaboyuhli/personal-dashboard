@@ -1,0 +1,168 @@
+import { z } from 'zod';
+import { themeText } from './theme-text.ts';
+
+export const fontStacks = {
+  sans: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+  serif: 'Georgia, Cambria, "Times New Roman", serif',
+  rounded: 'ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif',
+  mono: 'ui-monospace, Consolas, monospace',
+};
+export const modes = ['light', 'dark'] as const;
+export type Mode = typeof modes[number];
+export const themeLimit = 50;
+export const radiusLimit = 24;
+export const glowLimit = 100;
+const color = z.string().length(7).regex(/^#[0-9a-f]{6}$/i);
+const palette = z.strictObject({ background: color, card: color, text: color, accent: color, glow: color });
+export const themeSchema = z.strictObject({
+  version: z.literal(1),
+  name: z.string().trim().min(1).max(40),
+  light: palette,
+  dark: palette,
+  headingFont: z.enum(['sans', 'serif', 'rounded', 'mono']),
+  textFont: z.enum(['sans', 'serif', 'rounded', 'mono']),
+  radius: z.number().int().min(0).max(radiusLimit),
+  glow: z.number().int().min(0).max(glowLimit),
+});
+export type Theme = z.infer<typeof themeSchema>;
+export type Palette = Theme['light'];
+const builtInIds = ['calm', 'plum', 'forest', 'sand'] as const;
+const ownId = z.uuid();
+export const themeCollectionSchema = z.strictObject({
+  active: z.union([z.enum(builtInIds), ownId]),
+  themes: z.array(z.strictObject({ id: ownId, theme: themeSchema })).max(themeLimit),
+}).refine(({ active, themes }) => new Set(themes.map(({ id }) => id)).size === themes.length &&
+  (builtInIds.some(id => id === active) || themes.some(({ id }) => id === active)));
+export type ThemeCollection = z.infer<typeof themeCollectionSchema>;
+export const defaultThemes: ThemeCollection = { active: 'plum', themes: [] };
+
+function colors(background: string, card: string, text: string, accent: string, glow: string): Palette {
+  return { background, card, text, accent, glow };
+}
+
+function preset(name: string, light: Palette, dark: Palette, headingFont: Theme['headingFont'],
+  textFont: Theme['textFont'], radius: number, glow: number): Theme {
+  return themeSchema.parse({ version: 1, name, light, dark, headingFont, textFont, radius, glow });
+}
+
+export const builtInThemes = [
+  { id: 'calm', theme: preset(themeText.presets.calm,
+    colors('#f6f7fb', '#ffffff', '#181b29', '#4353c8', '#6c47c2'),
+    colors('#0e1018', '#161925', '#eef0f8', '#8fa2ff', '#b79cff'), 'sans', 'sans', 10, 16) },
+  { id: 'plum', theme: preset(themeText.presets.plum,
+    colors('#faf1f7', '#fffaff', '#341b30', '#883868', '#b8539b'),
+    colors('#211020', '#321a31', '#faeaf5', '#f2a9d4', '#d36bb9'), 'serif', 'sans', 14, 14) },
+  { id: 'forest', theme: preset(themeText.presets.forest,
+    colors('#edf5ec', '#f8fdf6', '#183526', '#286243', '#439d60'),
+    colors('#10221b', '#1b3025', '#e3f4e8', '#8bdaa8', '#4daa75'), 'rounded', 'sans', 20, 8) },
+  { id: 'sand', theme: preset(themeText.presets.sand,
+    colors('#f7ecdb', '#fffaec', '#30251a', '#833f19', '#cf8741'),
+    colors('#241b13', '#35291b', '#fff1dc', '#ffc07e', '#ca8646'), 'mono', 'sans', 4, 5) },
+];
+
+export function activeTheme(value: ThemeCollection) {
+  return [...builtInThemes, ...value.themes].find(({ id }) => id === value.active) ?? builtInThemes[1];
+}
+
+function channels(hex: string) {
+  return [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
+}
+
+function mix(first: string, second: string, amount: number) {
+  const target = channels(second);
+  return '#' + channels(first).map((value, index) =>
+    Math.round(value + (target[index] - value) * amount).toString(16).padStart(2, '0')).join('');
+}
+
+function luminance(hex: string) {
+  const [r, g, b] = channels(hex).map(value => {
+    const srgb = value / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function contrast(first: string, second: string) {
+  const a = luminance(first);
+  const b = luminance(second);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+// Find the closest passing step toward black or white, with a neutral fallback
+// for palettes whose surfaces span both ends of the luminance range.
+export function suggestColor(color: string, surfaces: readonly string[], minimum = 4.5) {
+  const passes = (value: string) => surfaces.every(surface => contrast(value, surface) >= minimum);
+  for (let step = 0; step <= 255; step++) {
+    for (const end of ['#000000', '#ffffff']) {
+      const candidate = mix(color, end, step / 255);
+      if (passes(candidate)) return candidate;
+    }
+  }
+  for (let step = 0; step <= 255; step++) {
+    const neutral = mix('#000000', '#ffffff', step / 255);
+    if (passes(neutral)) return neutral;
+  }
+}
+
+export function deriveColors(p: Palette, mode: Mode, calm = false) {
+  const dark = mode === 'dark';
+  const canvas = p.background;
+  const card = p.card;
+  const subtle = calm ? (dark ? '#1e2233' : '#eef0f8') : mix(canvas, card, 0.5);
+  const hover = calm ? (dark ? '#262b40' : '#e5e8f5') : mix(card, p.text, 0.08);
+  const soft = calm
+    ? mix(subtle, p.accent, dark ? 0.14 : 0.1)
+    : mix(subtle, p.accent, 0.08);
+  const surfaces = [canvas, card, subtle, hover, soft];
+  const mutedSeed = calm ? (dark ? '#a9b0c7' : '#4d536a') : mix(p.text, card, 0.25);
+  const onAccentSeed = dark ? '#0e1018' : '#ffffff';
+  const onAccent = suggestColor(onAccentSeed, [p.accent])!;
+  const hoverSeed = calm ? (dark ? '#a7b6ff' : '#3644b0') : mix(p.accent, onAccent, 0.08);
+  const accentHover = suggestColor(onAccent, [p.accent, hoverSeed]) ? hoverSeed : p.accent;
+  const fieldSeed = mix(card, p.text, 0.35);
+  return {
+    subtle, hover, soft, surfaces, accentHover,
+    muted: suggestColor(mutedSeed, surfaces) ?? suggestColor(mutedSeed, [card])!,
+    link: suggestColor(p.accent, surfaces) ?? suggestColor(p.accent, [card])!,
+    ring: suggestColor(p.accent, surfaces, 3),
+    field: suggestColor(fieldSeed, surfaces, 3),
+    onAccent: suggestColor(onAccent, [p.accent, accentHover]) ?? onAccent,
+  };
+}
+
+// If a palette has no single readable foreground across its surfaces, first
+// remove derived tints, then use the canvas for the card until the palette is fixed.
+export function renderColors(p: Palette, mode: Mode, calm: boolean) {
+  const derived = deriveColors(p, mode, calm);
+  if (suggestColor(p.text, derived.surfaces)) return { ...derived, card: p.card };
+  const surfaces = [p.background, p.card];
+  const card = suggestColor(p.text, surfaces) ? p.card : p.background;
+  const against = [p.background, card];
+  return {
+    ...derived, card, subtle: p.background, hover: card, soft: card,
+    muted: suggestColor(derived.muted, against)!,
+    link: suggestColor(p.accent, against)!,
+    ring: suggestColor(p.accent, against, 3)!,
+    field: suggestColor(p.text, against, 3)!,
+  };
+}
+
+export function checkReadability(theme: Theme, calm = false) {
+  return modes.flatMap(mode => {
+    const p = theme[mode];
+    const { surfaces, accentHover, onAccent, muted, link, ring, field } = deriveColors(p, mode, calm);
+    const checks = [
+      { role: 'text', value: p.text, against: surfaces, minimum: 4.5, key: 'text' },
+      { role: 'muted', value: muted, against: surfaces, minimum: 4.5, key: 'text' },
+      { role: 'onAccent', value: onAccent, against: [p.accent, accentHover], minimum: 4.5, key: 'accent' },
+      { role: 'link', value: link, against: surfaces, minimum: 4.5, key: 'accent' },
+      { role: 'ring', value: ring, against: surfaces, minimum: 3, key: 'accent' },
+      { role: 'field', value: field, against: surfaces, minimum: 3, key: 'text' },
+    ] as const;
+    return checks.filter(({ value, against, minimum }) =>
+      !value || against.some(surface => contrast(value, surface) < minimum)
+    ).map(({ role, key, against, minimum }) => ({
+      mode, role, key, suggestion: suggestColor(p[key], against, minimum),
+    }));
+  });
+}

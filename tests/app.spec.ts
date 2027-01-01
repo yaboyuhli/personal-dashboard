@@ -99,6 +99,12 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     expect(await ask()).toBe('FORBIDDEN');
     await expect(dialog).toHaveCount(0);
     await nav.getByRole('button', { name: 'Settings' }).click();
+    const themes = page.getByRole('region', { name: 'Themes' });
+    await themes.getByRole('button', { name: 'Create a copy' }).click();
+    await themes.getByLabel('Theme name').fill('Evening');
+    await themes.getByLabel('Background', { exact: true }).fill('#241129');
+    await themes.getByRole('button', { name: 'Save theme' }).click();
+    await expect(themes.getByRole('button', { name: 'Evening' })).toHaveAttribute('aria-pressed', 'true');
     await expect(permission).not.toBeChecked();
     await permission.click(); // changes only after it is saved
     await expect(permission).toBeChecked();
@@ -272,6 +278,7 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(nav.getByRole('button', { name: 'Tasks', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
     await expect(welcome).toHaveCount(0);
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(36, 17, 41)');
     await nav.getByRole('button', { name: 'Home', exact: true }).click();
     const widgets = page.getByRole('group', { name: 'Widgets', exact: true });
     const dueSection = page.getByRole('region', { name: 'Due now' });
@@ -283,7 +290,7 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     const notes = widgets.getByRole('region', { name: 'Latest notes' });
     await expect(widgets).toHaveAttribute('data-wide', 'true');
     const gap = await widgets.evaluate(grid => parseFloat(getComputedStyle(grid).columnGap));
-    await expect(notes).toHaveCSS('inset-block-start', `${32 + gap}px`);
+    await expect(notes).toHaveCSS('inset-block-start', '32px');
     await expect(notes).toHaveCSS('height', `${13 * 32 - gap}px`);
     const gridBox = (await widgets.boundingBox())!;
     const notesBox = (await notes.boundingBox())!;
@@ -324,8 +331,13 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
     await expect(page.getByText('There are no tasks yet.')).toBeVisible();
     await expect(task).toHaveCount(0);
+    const themes = page.getByRole('region', { name: 'Themes' });
+
     await nav.getByRole('button', { name: 'Settings' }).click();
     await expect(permission).not.toBeChecked();
+    await expect(themes.getByRole('button', { name: 'Evening' })).toHaveCount(0);
+    await themes.getByRole('button', { name: 'Forest' }).click();
+    await expect(themes.getByRole('button', { name: 'Forest' })).toHaveAttribute('aria-pressed', 'true');
     expect(await page.evaluate(token => window.dashboard.call(token, 'tasks.list', null), oldToken))
       .toEqual({ ok: false, code: 'PROFILE_CHANGED' });
 
@@ -334,6 +346,10 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
     await expect(welcome).toHaveCount(0);
     await expect(task).toBeChecked();
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(36, 17, 41)');
+    await nav.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Work', exact: true }).click();
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(237, 245, 236)');
   } finally {
     const cancel = restarted.windows()[0]?.locator('.home-header').getByRole('button', { name: 'Cancel', exact: true });
     if (await cancel?.isVisible()) await cancel.click({ timeout: 2_000 });

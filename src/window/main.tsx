@@ -10,6 +10,10 @@ import { Home } from './home.tsx';
 import { Search } from './search.tsx';
 import { UnsavedContext } from './unsaved.ts';
 import { Welcome } from './welcome.tsx';
+import { activeTheme, defaultThemes, themeCollectionSchema, type Mode, type Theme } from '../shared/themes.ts';
+import { applyTheme } from './apply-theme.ts';
+import { Themes } from './themes.tsx';
+import { themeText } from '../shared/theme-text.ts';
 import './theme.css';
 import './shell.css';
 
@@ -219,10 +223,13 @@ type ProfileControls = {
 };
 type Guard = (action: () => void) => void;
 
-function ProfilePicker({ list, busy, error, activate, guard, resolveAppearance }: ProfileControls & { guard: Guard }) {
+function ProfilePicker({ list, busy, error, activate, guard, resolveAppearance, previewAppearance }: ProfileControls & { guard: Guard; previewAppearance: (mode?: Mode) => void }) {
   const [name, setName] = useState('');
   const [setup, setSetup] = useState(defaultPreferences);
   const [preview, setPreview] = useState(false);
+  useLayoutEffect(() => {
+    previewAppearance(preview ? resolveAppearance(setup.appearance) : undefined);
+  }, [preview, setup.appearance, resolveAppearance, previewAppearance]);
   const active = list?.active;
   const bridge = window.dashboard;
 
@@ -268,14 +275,18 @@ function ProfilePicker({ list, busy, error, activate, guard, resolveAppearance }
   );
 }
 
-function Workspace({ token, name, controls, loadingAppearance }: {
+function Workspace({ token, name, controls }: {
   token: string;
   name: string;
   controls: ProfileControls;
-  loadingAppearance: string;
 }) {
   const [selected, select] = useState('home');
   const [preferences, setPreferences] = useState(defaultPreferences);
+  const [themes, setThemes] = useState(defaultThemes);
+  const [themeReadError, setThemeReadError] = useState(false);
+  const [editorVisit, setEditorVisit] = useState(0);
+  const [draft, setDraft] = useState<{ theme: Theme; mode: Mode }>();
+  const [setupMode, setSetupMode] = useState<Mode>();
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [preferenceError, setPreferenceError] = useState('');
   const [target, setTarget] = useState<{ itemId: string; visit: number }>();
@@ -297,7 +308,7 @@ function Workspace({ token, name, controls, loadingAppearance }: {
   useEffect(() => {
     let active = true;
     const bridge = window.dashboard;
-    void Promise.all([bridge.readPreferences(token), bridge.welcome(token)]).then(([stored, result]) => {
+    void Promise.all([bridge.readPreferences(token), bridge.welcome(token), bridge.readThemes(token)]).then(([stored, result, collection]) => {
       if (!active) return;
       if (stored.ok) {
         setPreferences(stored.value);
@@ -305,10 +316,24 @@ function Workspace({ token, name, controls, loadingAppearance }: {
       } else {
         setPreferenceError(en.preferenceReadError);
       }
+      const checked = collection.ok && themeCollectionSchema.safeParse(collection.value);
+      if (checked && checked.success) setThemes(checked.data);
+      else setThemeReadError(true);
       setWelcome(result.ok && result.value ? 'show' : 'done');
     });
     return () => { active = false; };
   }, [token]);
+
+  const mode = controls.resolveAppearance(preferences.appearance);
+
+  useLayoutEffect(() => {
+    if (welcome === 'loading') return;
+    const chosen = activeTheme(themes);
+    const preview = selected === 'settings' ? draft : undefined;
+    applyTheme(preview?.theme ?? chosen.theme,
+      preview?.mode ?? (selected === 'settings' ? setupMode : undefined) ?? mode,
+      !preview && chosen.id === 'calm');
+  }, [draft, mode, selected, setupMode, themes, welcome]);
 
   useLayoutEffect(() => {
     if (welcome === 'done') main.current?.focus();
@@ -354,7 +379,7 @@ function Workspace({ token, name, controls, loadingAppearance }: {
   return (
     <UnsavedContext.Provider value={report}>
       <div className="workspace-frame">
-        <div className="workspace" data-appearance={welcome === 'loading' ? loadingAppearance : controls.resolveAppearance(preferences.appearance)} inert={welcome !== 'done'} data-starting={welcome === 'loading' || undefined}>
+        <div className="workspace" inert={welcome !== 'done'} data-starting={welcome === 'loading' || undefined}>
           <nav aria-label={en.navigation}>
             <button type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"
               disabled={controls.busy} onClick={event => {
@@ -397,7 +422,10 @@ function Workspace({ token, name, controls, loadingAppearance }: {
                   disabled={savingPreferences || controls.busy} />
                 {preferenceError && <p role="alert">{preferenceError}</p>}
               </section>
-              <ProfilePicker {...controls} guard={guard} />
+              <Themes key={editorVisit} token={token} value={themes} change={setThemes} preview={setDraft}
+                mode={mode} disabled={controls.busy || themeReadError} />
+              {themeReadError && <p role="alert">{themeText.readError}</p>}
+              <ProfilePicker {...controls} guard={guard} previewAppearance={setSetupMode} />
               <Permissions token={token} />
             </>}
           </main>
@@ -416,7 +444,12 @@ function Workspace({ token, name, controls, loadingAppearance }: {
       {welcome === 'show' && <Welcome name={name} onDone={() => setWelcome('done')} />}
       {pending && <LeaveDialog decide={leave => {
         setPending(null);
-        if (leave) pending();
+        if (leave) {
+          setDraft(undefined);
+          setEditorVisit(visit => visit + 1);
+          setSetupMode(undefined);
+          pending();
+        }
       }} />}
       <Approvals token={token} paused={welcome !== 'done' || !!pending || controls.busy || searching || dueOpen} />
     </UnsavedContext.Provider>
@@ -425,7 +458,8 @@ function Workspace({ token, name, controls, loadingAppearance }: {
 
 function Shell() {
   const [systemDark, setSystemDark] = useState(systemScheme.matches);
-  const [loadingAppearance, setLoadingAppearance] = useState(() => systemScheme.matches ? 'dark' : 'light');
+  const [setupMode, setSetupMode] = useState<Mode>();
+  const [starting, setStarting] = useState(true);
   const [list, setList] = useState<ProfileList | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -438,18 +472,16 @@ function Shell() {
     return () => systemScheme.removeEventListener('change', update);
   }, []);
 
-  function resolveAppearance(appearance: ProfilePreferences['appearance']) {
-    return appearance === 'system' ? (systemDark ? 'dark' : 'light') : appearance;
-  }
+  const resolveAppearance = useCallback((appearance: ProfilePreferences['appearance']) =>
+    appearance === 'system' ? (systemDark ? 'dark' : 'light') : appearance, [systemDark]);
 
-  function visibleAppearance() {
-    return getComputedStyle(document.documentElement).colorScheme === 'dark' ? 'dark' : 'light';
-  }
+  useLayoutEffect(() => {
+    if (!starting && !list?.active) applyTheme(activeTheme(defaultThemes).theme, setupMode ?? resolveAppearance('system'), false);
+  }, [starting, list?.active, resolveAppearance, setupMode]);
 
-  async function refresh(appearance = visibleAppearance()) {
+  async function refresh() {
     const result = await bridge.listProfiles();
     if (result.ok) {
-      setLoadingAppearance(appearance);
       setList(result.value);
     }
     else setError(en.errors[result.code]);
@@ -465,28 +497,29 @@ function Shell() {
         await refresh();
       }
       setBusy(false);
+      setStarting(false);
     }
     void start();
   }, []);
 
   async function activate(action: () => Promise<CallResult<ActiveProfile>>) {
-    const appearance = visibleAppearance();
     setBusy(true);
     setError('');
     const result = await action();
     if (!result.ok) setError(en.errors[result.code]);
-    await refresh(appearance);
+    await refresh();
     setBusy(false);
   }
 
   const active = list?.active;
   const controls = { list, busy, error, activate, resolveAppearance };
-  if (active) return <Workspace key={active.token} token={active.token} loadingAppearance={loadingAppearance}
+  if (starting) return null;
+  if (active) return <Workspace key={active.token} token={active.token}
     name={list.profiles.find(profile => profile.id === active.id)?.name ?? ''} controls={controls} />;
 
   return (
-    <main className="profile-screen" data-appearance={resolveAppearance('system')}>
-      <ProfilePicker {...controls} guard={action => action()} />
+    <main className="profile-screen">
+      <ProfilePicker {...controls} guard={action => action()} previewAppearance={setSetupMode} />
     </main>
   );
 }

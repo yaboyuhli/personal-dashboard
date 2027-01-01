@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
 import { Icon } from '../../window/icons.tsx';
 import { motionOff } from '../../window/useGlide.ts';
-import type { Action, Collection, Field, Part, Recipe, Scalar, Shape } from './recipe.ts';
-import { colorOf, compare, localDay, runActions, select, daysLeft, daysOf, sharesOf, sorted, textOf, valueOf, type Context, type Entries } from './values.ts';
+import type { Action, Collection, Field, Part, PlainColor, Recipe, Scalar, Shape } from './recipe.ts';
+import { colorOf, compare, localDay, runActions, select, daysLeft, daysOf, fieldText, groupsOf, sharesOf, sorted, textOf, valueOf, type Context, type Entries } from './values.ts';
 import { viewText } from './view-text.ts';
 import './view.css';
 
@@ -277,6 +277,9 @@ function PartView(props: PartProps) {
 
     case 'shares':
       return <Shares part={part} context={context} />;
+
+    case 'groups':
+      return <Groups part={part} context={context} />;
 
     case 'days':
       return <Days part={part} context={context} />;
@@ -582,7 +585,7 @@ function EntryList({
   const formatCell = (fieldId: string, raw: Scalar | undefined) => {
     if (raw === undefined || raw === null) return '';
     const field = fieldsById.get(fieldId);
-    const text = typeof raw === 'boolean' ? (raw ? viewText.yes : viewText.no) : textOf(context, [raw]);
+    const text = typeof raw === 'boolean' ? (raw ? viewText.yes : viewText.no) : fieldText(context, part.of, fieldId, raw);
     return field?.unit && text ? `${text} ${field.unit}` : text;
   };
 
@@ -673,7 +676,7 @@ function EntryChart({
     const val = row.values[part.field];
     if (typeof val === 'number' && Number.isFinite(val)) {
       const along = row.values[part.along];
-      points.push({ label: along === undefined || along === null ? '' : textOf(context, [along]), value: val });
+      points.push({ label: along === undefined || along === null ? '' : fieldText(context, part.of, part.along, along), value: val });
     }
   }
 
@@ -817,11 +820,44 @@ function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; co
   );
 }
 
+// A colour that could not be told from the card would hide the result.
+function clearColor(context: Context, color: PlainColor = 'accent') {
+  return colorOf(context, ['card', 'subtle', 'none'].includes(color) ? 'accent' : color);
+}
+
+function Groups({ part, context }: { part: Extract<Part, { part: 'groups' }>; context: Context }) {
+  const [shown, setShown] = useState(30);
+  const groups = groupsOf(context, part, viewText.shareNames.blank);
+  const most = Math.max(...groups.map(({ value }) => Math.abs(value)));
+  const color = clearColor(context, part.color);
+  return (
+    <div className="rv-chart">
+      <span className="rv-number-label" dir="auto">{part.name}</span>
+      {!groups.length && <p className="rv-empty">{viewText.noData}</p>}
+      <ul className="rv-groups">
+        {groups.slice(0, shown).map(({ key, label, value }) => (
+          <li key={key} className="rv-progress">
+            <div className="rv-progress-head">
+              <span className="rv-share-name" dir="auto">{label}</span>
+              <span className="rv-progress-value">{textOf(context, [value])}{part.unit ? ' ' + part.unit : ''}</span>
+            </div>
+            <div className="rv-progress-track">
+              <div className="rv-progress-fill" style={{
+                inlineSize: `${most > 0 ? Math.abs(value) / most * 100 : 0}%`, backgroundColor: value < 0 ? 'var(--danger)' : color,
+              }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+      {groups.length > shown && <button type="button" onClick={() => setShown(count => count + 30)}>{viewText.showMore}</button>}
+    </div>
+  );
+}
+
 function Days({ part, context }: { part: Extract<Part, { part: 'days' }>; context: Context }) {
   const days = daysOf(context, part);
   const long = part.weeks > 6; // many weeks run from left to right, a few are read like a calendar
-  const faint = ['card', 'subtle', 'none'].includes(part.color ?? 'none'); // would hide how full a day was
-  const color = colorOf(context, faint ? 'accent' : part.color!);
+  const color = clearColor(context, part.color);
   const amount = (value: number) => textOf(context, [value]) + (part.unit ? ' ' + part.unit : '');
   const past = days.filter(({ future }) => !future);
   const summary = viewText.daysSummary(part.name, past.filter(({ value }) => value).length, past.length);

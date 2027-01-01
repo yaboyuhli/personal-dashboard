@@ -119,6 +119,10 @@ const leaf = [
     unit: z.string().max(12).optional(), colors: z.array(plainColor).min(1).max(8).optional(),
   }),
   z.strictObject({
+    part: z.literal('groups'), name: label, of: id, by: id, calculate: z.enum(['average', 'sum', 'count']), field: id.optional(), where,
+    unit: z.string().max(12).optional(), color: plainColor.optional(),
+  }),
+  z.strictObject({
     part: z.literal('days'), name: label, of: id, day: id, field: id.optional(), where,
     weeks: z.number().int().min(1).max(26), unit: z.string().max(12).optional(), color: plainColor.optional(),
   }),
@@ -309,6 +313,12 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
       case 'shares':
         needField(item.of, item.by);
         if (item.field) needField(item.of, item.field, 'number');
+        checkWhere(item.of, item.where);
+        break;
+      case 'groups':
+        needField(item.of, item.by);
+        if (item.field) needField(item.of, item.field, 'number');
+        if ((item.calculate === 'count') !== (item.field === undefined)) found.push(`"${item.name}": average and sum need a number field, count takes none`);
         checkWhere(item.of, item.where);
         break;
       case 'days':

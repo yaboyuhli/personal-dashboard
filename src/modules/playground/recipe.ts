@@ -42,7 +42,7 @@ export type Value = z.infer<typeof value>;
 const text = z.union([words, z.array(value).min(1).max(12)]);
 export type Text = z.infer<typeof text>;
 
-const themeColors = ['accent', 'glow', 'text', 'muted', 'card', 'subtle', 'danger', 'none'] as const;
+const themeColors = ['accent', 'glow', 'text', 'muted', 'card', 'subtle', 'shade', 'danger', 'none'] as const;
 const plainColor = z.union([z.enum(themeColors), z.string().regex(/^#[0-9a-f]{6}$/i)]);
 export type PlainColor = z.infer<typeof plainColor>;
 // The first rule that fits wins, otherwise "otherwise" is used.
@@ -272,7 +272,10 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
       case 'input': needState(item.state); break;
       case 'form': {
         item.fields.forEach(name => needField(item.to, name));
-        for (const [name, entry] of Object.entries(item.also ?? {})) checkEntryValue(item.to, name, entry);
+        for (const [name, entry] of Object.entries(item.also ?? {})) {
+          checkEntryValue(item.to, name, entry);
+          if (item.fields.includes(name)) found.push(`The form for "${item.to}" asks for "${name}", so "also" cannot set it`);
+        }
         const missing = collections.get(item.to)?.fields
           .find(({ id, required }) => required && !item.fields.includes(id) && !Object.hasOwn(item.also ?? {}, id));
         if (missing) found.push(`The form for "${item.to}" needs the required field "${missing.id}"`);

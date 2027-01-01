@@ -16,6 +16,7 @@ export const migrations = [
     id TEXT PRIMARY KEY,
     draft TEXT NOT NULL,
     recipe TEXT,
+    field_types TEXT NOT NULL,
     state TEXT NOT NULL,
     updated_at TEXT NOT NULL
   ) STRICT`,
@@ -36,9 +37,12 @@ export const migrations = [
 ];
 
 function readWidget(database: Database, id: string) {
-  const row = database.prepare('SELECT draft, recipe, state FROM playground_widgets WHERE id = ?').get(id);
+  const row = database.prepare('SELECT draft, recipe, field_types FROM playground_widgets WHERE id = ?').get(id);
   if (!row) throw new Error('Widget does not exist');
-  return { draft: String(row.draft), recipe: row.recipe === null ? null : String(row.recipe), state: String(row.state) };
+  return {
+    draft: String(row.draft), recipe: row.recipe === null ? null : String(row.recipe),
+    types: JSON.parse(String(row.field_types)) as FieldTypes,
+  };
 }
 
 // A stored recipe that can no longer be read must not hide the other widgets.
@@ -51,24 +55,30 @@ function readRecipe(text: string): Recipe | undefined {
   }
 }
 
-// Entries are written against what the user sees on Home; before that, against the draft.
+// Entries belong to what is on Home. A draft only has sample data.
 function collectionOf(database: Database, id: string, name: string) {
-  const { draft, recipe } = readWidget(database, id);
-  const found = readRecipe(recipe ?? draft)?.data.find(item => item.id === name);
+  const { recipe } = readWidget(database, id);
+  const found = (recipe === null ? undefined : readRecipe(recipe))?.data.find(item => item.id === name);
   if (!found) throw new Error('This data does not exist');
   return found;
 }
 
-// Saved values of the old type would be overwritten by the next edit, so another type needs another field.
-function changedType(onHome: string | null, next: Recipe) {
-  for (const { id, fields } of (onHome === null ? undefined : readRecipe(onHome))?.data ?? []) {
-    for (const field of next.data.find(item => item.id === id)?.fields ?? []) {
-      const before = fields.find(item => item.id === field.id);
-      if (before && before.type !== field.type) {
-        return `"${field.id}" in "${id}" already holds saved values of the type ${before.type}: use a new field id for ${field.type}`;
+type FieldTypes = Record<string, string>;
+
+// Every field that was ever on Home keeps its type, because its saved values stay stored even when
+// a later recipe leaves it out. Another type would overwrite them, so it needs another field id.
+function fieldTypes(before: FieldTypes, { data }: Recipe): { types: FieldTypes } | { problem: string } {
+  const types = { ...before };
+  for (const { id, fields } of data) {
+    for (const field of fields) {
+      const key = `${id}.${field.id}`;
+      if (types[key] && types[key] !== field.type) {
+        return { problem: `"${field.id}" in "${id}" already holds saved values of the type ${types[key]}: use a new field id for ${field.type}` };
       }
+      types[key] = field.type;
     }
   }
+  return { types };
 }
 
 // The window turns "today" into the user's local day; the assistant must give a real date.
@@ -104,13 +114,13 @@ export default {
         const count = Number(database.prepare('SELECT count(id) AS count FROM playground_widgets').get()!.count);
         if (count >= widgetLimit) return { saved: false as const, problems: [`There can be at most ${widgetLimit} widgets`] };
         const created = randomUUID();
-        database.prepare('INSERT INTO playground_widgets (id, draft, recipe, state, updated_at) VALUES (?, ?, NULL, ?, ?)')
-          .run(created, draft, '{}', now);
+        database.prepare('INSERT INTO playground_widgets (id, draft, recipe, field_types, state, updated_at) VALUES (?, ?, NULL, ?, ?, ?)')
+          .run(created, draft, '{}', '{}', now);
         return { saved: true as const, id: created };
       }
-      const { draft: before, recipe: onHome } = readWidget(database, id);
-      const problem = changedType(onHome, checked.recipe);
-      if (problem) return { saved: false as const, problems: [problem] };
+      const { draft: before, types } = readWidget(database, id);
+      const next = fieldTypes(types, checked.recipe);
+      if ('problem' in next) return { saved: false as const, problems: [next.problem] };
       if (before !== draft) {
         database.prepare('INSERT INTO playground_undo (widget_id, draft) VALUES (?, ?)').run(id, before);
         const oldest = database.prepare('SELECT number FROM playground_undo WHERE widget_id = ? ORDER BY number DESC LIMIT 1 OFFSET ?')
@@ -135,10 +145,11 @@ export default {
     const widget = readWidget(database, id);
     const draft = readRecipe(widget.draft);
     if (!draft || JSON.stringify(draft) !== JSON.stringify(recipe)) throw new Error('The draft has changed');
-    const problem = changedType(widget.recipe, draft); // an undone draft may be older than the one on Home
-    if (problem) throw new Error(problem);
+    const next = fieldTypes(widget.types, draft); // an undone draft may be older than the one on Home
+    if ('problem' in next) throw new Error(next.problem);
     const text = JSON.stringify(draft);
-    database.prepare('UPDATE playground_widgets SET draft = ?, recipe = ? WHERE id = ?').run(text, text, id);
+    database.prepare('UPDATE playground_widgets SET draft = ?, recipe = ?, field_types = ? WHERE id = ?')
+      .run(text, text, JSON.stringify(next.types), id);
     return null;
   }),
   'playground.home': (_, { database }) => database

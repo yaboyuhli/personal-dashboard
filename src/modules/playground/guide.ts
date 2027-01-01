@@ -29,7 +29,8 @@ Drawings
 - Movement is calm and optional. The user can turn it off, so never use it as the only sign of something.
 
 Style
-- Prefer theme colours (accent, glow, text, muted, card, subtle, danger), so the widget fits every theme. Use fixed colours only when the colour itself matters.
+- Prefer theme colours (accent, glow, text, muted, card, subtle, shade, danger), so the widget fits every theme. Use fixed colours only when the colour itself matters.
+- "shade" is for shapes that are clearly visible but not active; "subtle" is hardly visible on a card.
 - Short names, no explanations inside the widget, and no more than one title.`;
 
 export const example: Recipe = {

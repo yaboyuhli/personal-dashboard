@@ -113,6 +113,11 @@ test('an undone draft cannot give saved values another type', t => {
   run('add_to_home', { id, recipe: typed('text') });
   run('undo', { id });
   assert.throws(() => run('add_to_home', { id, recipe: typed('yesno') }), /new field id/);
+  // Also when the field was away for a while.
+  draftOf(run, example, id);
+  run('add_to_home', { id, recipe: example });
+  assert.match(run('draft', { id, recipe: typed('number') }).problems[0], /new field id/);
+  assert.equal(run('draft', { id, recipe: typed('text') }).saved, true);
 });
 
 test('a damaged recipe does not hide the other widgets', t => {

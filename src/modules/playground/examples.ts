@@ -21,7 +21,7 @@ function muscleFill(muscle: string): Color {
         color: 'glow',
       },
     ],
-    otherwise: 'subtle',
+    otherwise: 'shade',
   };
 }
 
@@ -29,7 +29,7 @@ const workoutMuscles: Recipe = {
   version: 1,
   title: "Today's Workout",
   icon: 'barbell',
-  size: { w: 7, h: 20 },
+  size: { w: 5, h: 21 },
   data: [{
     id: 'sets',
     name: 'Workout sets',
@@ -60,7 +60,7 @@ const workoutMuscles: Recipe = {
           { shape: 'words', x: 55, y: 8, text: 'Front', size: 9, anchor: 'middle', fill: 'muted' },
           { shape: 'words', x: 165, y: 8, text: 'Back', size: 9, anchor: 'middle', fill: 'muted' },
           ...body.map<Shape>(part => passiveParts.has(part.muscle)
-            ? { shape: 'path', d: part.d, fill: 'subtle', stroke: 'card', width: 0.6 }
+            ? { shape: 'path', d: part.d, fill: 'shade', stroke: 'card', width: 0.6 }
             : {
                 shape: 'path',
                 d: part.d,
@@ -215,7 +215,7 @@ const moodGarden: Recipe = {
   version: 1,
   title: 'Mood Garden',
   icon: 'sun',
-  size: { w: 5, h: 13 },
+  size: { w: 5, h: 16 },
   data: [{
     id: 'moods',
     name: 'Mood entries',
@@ -241,8 +241,8 @@ const moodGarden: Recipe = {
         height: 118,
         shapes: [
           { shape: 'circle', x: 192, y: 24, r: 13, fill: 'glow', motion: 'breathe' },
-          { shape: 'path', d: 'M0 94 Q60 72 130 90 T224 84 L224 118 L0 118 Z', fill: 'subtle', opacity: 0.7 },
-          { shape: 'path', d: 'M0 100 Q112 80 224 100 L224 118 L0 118 Z', fill: 'subtle' },
+          { shape: 'path', d: 'M0 94 Q60 72 130 90 T224 84 L224 118 L0 118 Z', fill: '#7fae84', opacity: 0.45 },
+          { shape: 'path', d: 'M0 100 Q112 80 224 100 L224 118 L0 118 Z', fill: '#7fae84', opacity: 0.75 },
           ...gardenFlower(38, 66, 98, 1, '#7b9acc'),
           ...gardenFlower(82, 54, 94, 2, '#f2cc8f'),
           ...gardenFlower(124, 62, 95, 3, '#81b29a'),

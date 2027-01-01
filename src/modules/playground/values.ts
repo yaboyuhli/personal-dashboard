@@ -35,6 +35,7 @@ const themeColorVars: Record<PlainColor extends string ? Exclude<PlainColor, `#$
   muted: 'var(--text-secondary)',
   card: 'var(--surface-card)',
   subtle: 'var(--surface-subtle)',
+  shade: 'color-mix(in srgb, var(--text-primary) 18%, var(--surface-card))',
   danger: 'var(--danger)',
   none: 'transparent',
 };

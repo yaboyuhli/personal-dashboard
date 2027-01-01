@@ -7,6 +7,8 @@ export const viewText = {
   showMore: 'Show more',
   remove: 'Remove',
   removeItem: (title: string) => `Remove ${title}`,
+  move: 'Move',
+  moveItem: (title: string) => `Move ${title}`,
   noData: 'No data yet.',
   chartSummary: (name: string, count: number, min: string, max: string) =>
     `${name}: ${count} points, from ${min} to ${max}`,

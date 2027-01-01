@@ -1,11 +1,202 @@
 /* Widget recipe view styles — theme variables and logical CSS only. */
 
 .rv-root {
+  position: relative;
   display: flex;
   flex-direction: column;
   inline-size: 100%;
   min-inline-size: 0;
   color: var(--text-primary);
+}
+
+.rv-slider, .rv-choice, .rv-board-region {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  font-size: var(--text-sm);
+}
+
+.rv-slider-line, .rv-dial, .rv-clock {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+}
+
+.rv-slider input {
+  min-block-size: 28px;
+  inline-size: 100%;
+  margin: 0;
+  accent-color: var(--rv-instrument);
+}
+
+.rv-slider-line { min-inline-size: min(10rem, 100%); }
+
+.rv-dial, .rv-clock:has(svg) {
+  inline-size: min(100%, 11rem);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  place-items: center;
+}
+.rv-slider:has(.rv-dial) { display: flex; flex-direction: column-reverse; align-items: center; gap: var(--space-1); }
+.rv-row:has(> .rv-slider .rv-dial):has(> .rv-clock svg) { align-items: flex-start; gap: var(--space-2); }
+.rv-row:has(> .rv-slider .rv-dial):has(> .rv-clock svg) > :is(.rv-slider, .rv-clock) {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  max-inline-size: 11rem;
+  margin-inline: 0;
+}
+.rv-dial-handle { fill: var(--rv-instrument); stroke: var(--surface-card); }
+.rv-dial:hover .rv-dial-handle { stroke: var(--text-primary); }
+
+.rv-dial > *, .rv-clock > * { grid-area: 1 / 1; }
+.rv-dial svg, .rv-clock svg { inline-size: 100%; fill: none; stroke-width: 2; }
+.rv-dial input { align-self: stretch; opacity: 0; cursor: grab; touch-action: none; }
+.rv-dial input:active { cursor: grabbing; }
+.rv-dial:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 50%; }
+.rv-arc-track { stroke: var(--border-default); }
+.rv-arc-fill {
+  stroke: var(--rv-instrument, var(--accent));
+  transition: stroke-dasharray var(--motion-normal) var(--motion-ease);
+}
+.rv-arc-fill[data-zero], .rv-dial:has(:active) .rv-arc-fill { transition: none; }
+.rv-readout { font-size: var(--text-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rv-clock:has(svg) .rv-readout { font-size: var(--text-sm); }
+
+.rv-choice { margin: 0; padding: 0; border: 0; overflow-x: auto; }
+.rv-column > .rv-choice { align-self: stretch; }
+.rv-choice legend { padding: 0; }
+.rv-segments {
+  position: relative;
+  display: grid;
+  min-inline-size: calc(3rem * var(--rv-segments) + 2px);
+  grid-template-columns: repeat(var(--rv-segments), minmax(0, 1fr));
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+}
+.rv-marker {
+  position: absolute;
+  inset-block: 3px;
+  margin-inline-start: 3px;
+  inline-size: calc(100% / var(--rv-segments) - 6px);
+  border-radius: calc(var(--radius-md) - 2px);
+  background: var(--accent-soft);
+  border-block-end: 2px solid var(--accent);
+  transition: inset-inline-start var(--motion-normal) var(--motion-ease);
+}
+.rv-segments label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-block-size: 36px;
+  padding: 4px .75rem;
+  cursor: pointer;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.rv-segments label:hover { background: var(--accent-soft); border-radius: var(--radius-md); }
+.rv-segments input { position: absolute; inset: 0; margin: 0; inline-size: 100%; block-size: 100%; opacity: 0; cursor: inherit; }
+.rv-segments label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-md); }
+.rv-segments input:checked + span { font-weight: 700; }
+
+.rv-root:has(.rv-board), .pg-home-widget:has(.rv-board), .home-widget-body:has(.rv-board),
+.home-widget-scroll:has(.rv-board), .pg-preview-scroll:has(.rv-board), .rv-column:has(.rv-board), .rv-board-region {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  min-inline-size: 0;
+  flex: 1 1 auto;
+}
+.rv-column > .rv-board-region { align-self: stretch; }
+.rv-board {
+  display: grid;
+  grid-template-columns: repeat(var(--rv-columns), minmax(8rem, 1fr));
+  flex: 1 1 auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+  gap: var(--space-2);
+  padding: 2px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.rv-board > section {
+  min-block-size: 6rem;
+  padding: var(--space-2);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  overflow-wrap: anywhere;
+}
+.rv-board h4 { margin: 0 0 var(--space-2); }
+.rv-board h4 span { color: var(--text-secondary); font-weight: 400; margin-inline-start: .25rem; }
+.rv-board ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.rv-board [data-over] { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
+.rv-board-card {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  padding: var(--space-2);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-card);
+  cursor: grab;
+  user-select: none;
+}
+.rv-board-card:hover { background: var(--accent-soft); }
+.rv-board-card[data-dragging] { background: var(--surface-subtle); border-style: dashed; }
+.rv-board-card[data-dragging] > * { visibility: hidden; }
+.rv-board-copy { min-inline-size: 0; overflow-wrap: anywhere; }
+.rv-board-copy small { display: block; color: var(--text-secondary); }
+.rv-board-controls { display: flex; flex: none; }
+.rv-board-controls :is(.rv-board-move, button) {
+  display: grid;
+  place-items: center;
+  position: relative;
+  inline-size: 24px;
+  block-size: 24px;
+  min-block-size: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.rv-board-controls svg { inline-size: 14px; block-size: 14px; }
+.rv-board-move select { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; cursor: pointer; }
+.rv-board-move:focus-within { outline: 2px solid currentColor; border-radius: 3px; }
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .rv-board-card:not(:hover, :focus-within) .rv-board-controls { opacity: .38; }
+}
+.rv-board-ghost {
+  position: fixed;
+  z-index: 10000;
+  pointer-events: none;
+  box-sizing: border-box;
+  transform: scale(1.035);
+  box-shadow: 0 8px 22px rgb(0 0 0 / .28);
+}
+.rv-pick-reveal { display: inline-block; animation: rv-pick-in 240ms ease-out both; }
+@keyframes rv-pick-in {
+  from { opacity: .35; transform: translateY(3px); }
+}
+
+.rv-effects { position: absolute; inset: 0; overflow: clip; pointer-events: none; z-index: 1; }
+.rv-effects i { position: absolute; inline-size: 8px; block-size: 8px; border-radius: 2px; }
+
+:root[data-motion='off'] :is(.rv-arc-fill, .rv-marker) { transition: none; }
+:root[data-motion='off'] .rv-effects { display: none; }
+:root[data-motion='off'] .rv-pick-reveal { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .rv-arc-fill, .rv-marker { transition: none; }
+  .rv-effects { display: none; }
+  .rv-pick-reveal { animation: none; }
+}
+@media (forced-colors: active) {
+  .rv-dial:has(:focus-visible), .rv-segments label:has(:focus-visible), .rv-board [data-over],
+  .rv-board-card[data-dragging] { outline-color: Highlight; }
+  .rv-marker, .rv-segments, .rv-board > section, .rv-board-card { border-color: ButtonText; }
+  .rv-arc-track { stroke: GrayText; }
+  .rv-arc-fill { stroke: Highlight; }
+  .rv-dial-handle { fill: Highlight; stroke: Canvas; }
+  .rv-effects i { forced-color-adjust: none; background: Highlight !important; }
 }
 
 /* A drawing gives way, down to a size that can still be used, so that the controls below it stay in view. */

@@ -44,6 +44,8 @@ async function checkStart(restart) {
     if (!restart) {
       await profile.fill('Personal');
       await page.getByRole('button', { name: 'Create profile' }).click();
+      await page.getByRole('navigation').getByRole('button', { name: 'Home', exact: true })
+        .waitFor({ state: 'visible' });
       await page.getByLabel('Task title').fill(taskTitle);
       await page.getByRole('button', { name: 'Add task' }).click();
       await task.waitFor({ state: 'visible' });

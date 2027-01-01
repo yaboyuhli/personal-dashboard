@@ -3,11 +3,10 @@ import type { ErrorCode } from './bridge.ts';
 
 type Snapshot<T> = { token: string; data?: T; error: ErrorCode | null };
 
-// Keep input and the equality function stable between renders.
-export function useLive<T>(
-  token: string, moduleId: string, operation: string, input: unknown,
-  equal: (previous: T, next: T) => boolean,
-) {
+// Operations return plain JSON with a fixed field order, so equal text means equal data.
+const equal = (previous: unknown, next: unknown) => JSON.stringify(previous) === JSON.stringify(next);
+
+export function useLive<T>(token: string, moduleId: string, operation: string) {
   const [snapshot, setSnapshot] = useState<Snapshot<T>>();
 
   useLayoutEffect(() => {
@@ -16,7 +15,7 @@ export function useLive<T>(
 
     async function load() {
       const request = ++latest;
-      const result = await window.dashboard.call(token, operation, input);
+      const result = await window.dashboard.call(token, operation, null);
       if (closed || request !== latest) return;
 
       setSnapshot(previous => {
@@ -45,7 +44,7 @@ export function useLive<T>(
       unsubscribe();
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [token, moduleId, operation, input, equal]);
+  }, [token, moduleId, operation]);
 
   return snapshot?.token === token ? snapshot : { data: undefined, error: null };
 }

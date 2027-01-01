@@ -9,6 +9,7 @@ import type { RegisteredOperation } from '../shared/modules.ts';
 import { moduleDatabase, openDatabase } from './database.ts';
 import { gateway } from './gateway.ts';
 import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
+import { shouldWelcome } from '../shared/welcome-day.ts';
 
 const uuid = z.uuid();
 const nameSchema = z.string().trim().min(1).max(60);
@@ -21,7 +22,10 @@ export type Migrations = { id: string; migrations: readonly string[] };
 
 const coreMigrations: Migrations = {
   id: 'core',
-  migrations: ['CREATE TABLE core_permissions (name TEXT NOT NULL PRIMARY KEY) STRICT'],
+  migrations: [
+    'CREATE TABLE core_permissions (name TEXT NOT NULL PRIMARY KEY) STRICT',
+    'CREATE TABLE core_welcome (id INTEGER PRIMARY KEY CHECK (id = 1), day TEXT NOT NULL) STRICT',
+  ],
 };
 
 type Tools = {
@@ -38,6 +42,7 @@ type Session = ActiveProfile & {
   databases: Map<string, Database>;
   gateway: ReturnType<typeof gateway>;
   operationSucceeded(operation: RegisteredOperation): void;
+  dirty: boolean;
 };
 
 function writeJson(file: string, value: unknown) {
@@ -288,7 +293,7 @@ export class Profiles {
         onChange: this.tools.onApprovalChange,
       });
       const identity = { id, token: randomUUID() };
-      this.active = { ...identity, controller, core, databases, gateway: toolGateway, operationSucceeded };
+      this.active = { ...identity, controller, core, databases, gateway: toolGateway, operationSucceeded, dirty: false };
       this.remember(id, false);
       return { ok: true, value: identity };
     } catch (error) {
@@ -300,6 +305,33 @@ export class Profiles {
 
   private session(token: unknown) {
     return !this.queue && !this.closing && this.active?.token === token ? this.active : null;
+  }
+
+  welcome(token: unknown, now = new Date()): CallResult<boolean> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const last = session.core.prepare('SELECT day FROM core_welcome WHERE id = 1').get()?.day;
+    const { show, day } = shouldWelcome(typeof last === 'string' ? last : undefined, now);
+    if (show) session.core.prepare(
+      'INSERT INTO core_welcome VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET day = excluded.day',
+    ).run(day);
+    return { ok: true, value: show };
+  }
+
+  setUnsaved(token: unknown, dirty: unknown): CallResult<null> {
+    const session = this.session(token);
+    if (!session) return changed;
+    if (typeof dirty !== 'boolean') return invalid;
+    session.dirty = dirty;
+    return { ok: true, value: null };
+  }
+
+  hasUnsaved() {
+    return this.active?.dirty ?? false;
+  }
+
+  clearUnsaved() {
+    if (this.active) this.active.dirty = false;
   }
 
   listPermissions(token: unknown): CallResult<Permission[]> {

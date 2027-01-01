@@ -10,16 +10,7 @@ export interface WelcomeProps {
   onDone: () => void;
 }
 
-export function shouldWelcome(
-  last: string | undefined,
-  now: Date,
-): { show: boolean; day: string } {
-  const year = String(now.getFullYear());
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const date = String(now.getDate()).padStart(2, '0');
-  const day = `${year}-${month}-${date}`;
-  return { show: last !== day, day };
-}
+export { shouldWelcome } from '../shared/welcome-day.ts';
 
 export function Welcome({ name, onDone }: WelcomeProps) {
   const [fading, setFading] = useState(false);
@@ -83,6 +74,7 @@ export function Welcome({ name, onDone }: WelcomeProps) {
       <button
         type="button"
         className="welcome-skip"
+        autoFocus
         onClick={(event) => {
           event.stopPropagation();
           skip();
@@ -93,3 +85,4 @@ export function Welcome({ name, onDone }: WelcomeProps) {
     </div>
   );
 }
+

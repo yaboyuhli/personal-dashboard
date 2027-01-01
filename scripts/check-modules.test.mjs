@@ -24,6 +24,16 @@ test('module checker reports the file and reason for broken modules', async () =
         'alpha/manifest.ts', /missing English label for permission/],
       ['missing operation label', { 'alpha/contracts.ts': contracts('alpha.other') },
         'alpha/contracts.ts', /missing English label for operation/],
+      ['widget namespace', { 'alpha/ui.ts': widgets(['beta.latest', 'navigation']) },
+        'alpha/ui.ts', /widget must use the alpha\. prefix/],
+      ['duplicate widget', { 'alpha/ui.ts': widgets(['alpha.latest', 'navigation'], ['alpha.latest', 'navigation']) },
+        'alpha/ui.ts', /duplicate widget id/],
+      ['missing widget title', { 'alpha/ui.ts': widgets(['alpha.latest', 'missing']) },
+        'alpha/ui.ts', /missing English title for widget/],
+      ['re-exported widget', {
+        'alpha/ui.ts': "export { default, widgets } from './widget.ts'",
+        'alpha/widget.ts': widgets(['beta.latest', 'navigation']),
+      }, 'alpha/ui.ts', /widget must use the alpha\. prefix/],
       ['foreign module', { 'alpha/ui.ts': "export {default} from '../beta/ui.ts'" }, 'alpha/ui.ts', /imports another module/],
       ['ui core', { 'alpha/ui.ts': "void import('./core.ts')" }, 'alpha/ui.ts', /ui cannot import core/],
       ['ui node', { 'alpha/ui.ts': "require('node:fs')" }, 'alpha/ui.ts', /ui cannot import Node or Electron/],
@@ -53,7 +63,7 @@ test('module checker reports the file and reason for broken modules', async () =
       'gamma/manifest.ts': manifest('gamma'),
       'gamma/contracts.ts': contracts('gamma.list'),
       'gamma/core.ts': "export default { 'gamma.list': () => [] }",
-      'gamma/ui.ts': 'export default function Page() { return null }',
+      'gamma/ui.ts': widgets(['gamma.latest', 'navigation']),
     });
     assert.deepEqual((await checkModules(valid)).map(module => module.data.id), ['alpha', 'beta', 'gamma']);
   } finally {
@@ -67,6 +77,13 @@ function manifest(id, permissions = [`${id}.read`], translations) {
       navigation: id, [`${id}.read`]: 'Read', [`${id}.list`]: 'List',
       [`${id}.a_b`]: 'First', [`${id}.a.b`]: 'Second',
     } } })}`;
+}
+
+function widgets(...entries) {
+  return `export default function Page() { return null }
+    export const widgets = [${entries.map(([id, titleKey]) =>
+      `{ id: ${JSON.stringify(id)}, titleKey: ${JSON.stringify(titleKey)}, size: 'medium', Widget: Page }`
+    ).join(',')}] as const;`;
 }
 
 function contracts(...names) {

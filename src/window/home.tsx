@@ -2,7 +2,8 @@ import { useId, type ReactNode } from 'react';
 import homeText from './home-text.ts';
 import './home.css';
 
-export type WidgetSize = 'small' | 'medium' | 'large';
+import type { WidgetSize } from './widget.ts';
+export type { WidgetSize } from './widget.ts';
 
 export interface HomeWidget {
   id: string;
@@ -93,3 +94,4 @@ export function WisdomCard({ text, source }: WisdomCardProps) {
     </figure>
   );
 }
+

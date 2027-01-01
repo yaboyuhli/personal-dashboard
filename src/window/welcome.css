@@ -115,6 +115,7 @@
 }
 
 .welcome-greeting {
+  color: inherit;
   margin-block: 0;
   margin-inline: 0;
   font-size: clamp(1.5rem, 4vmin, 3.25rem);
@@ -136,6 +137,8 @@
   inset-inline-end: clamp(1.25rem, 3.5vi, 2.75rem);
   padding-block: 0.5rem;
   padding-inline: 1rem;
+  min-block-size: auto;
+  box-shadow: none;
   border: 1px solid var(--welcome-skip-border);
   border-radius: 999px;
   background-color: var(--welcome-skip-bg);
@@ -147,8 +150,9 @@
   transition: background-color 150ms ease, border-color 150ms ease;
 }
 
-.welcome-skip:hover {
+.welcome-overlay .welcome-skip:hover:not(:disabled) {
   background-color: var(--welcome-skip-bg-hover);
+  border-color: var(--welcome-skip-border);
 }
 
 .welcome-skip:focus-visible {

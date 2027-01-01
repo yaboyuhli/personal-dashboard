@@ -1,33 +1,45 @@
-body {
-  font-family: system-ui, sans-serif;
-  margin: 0;
-}
-
-#root {
-  display: flex;
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
   min-block-size: 100vh;
 }
 
-aside, nav, main {
-  padding-block: 1rem;
-  padding-inline: 1rem;
+.workspace[data-starting] {
+  visibility: hidden;
 }
 
-aside, nav {
-  border-inline-end: 1px solid;
+main {
+  padding: var(--space-4);
+  overflow-wrap: anywhere;
 }
 
-aside ul, nav ul {
-  list-style: none;
-  padding-inline-start: 0;
+main > section + section {
+  margin-block-start: var(--space-5);
 }
 
-button[aria-current="page"] {
-  font-weight: bold;
+.profile-screen {
+  display: grid;
+  place-items: center;
+  min-block-size: 100vh;
+}
+
+.profile-screen > section {
+  inline-size: min(100%, 26rem);
+}
+
+form {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+}
+
+form > label,
+form > div:has(label) {
+  inline-size: min(100%, 42rem);
 }
 
 dialog {
-  max-inline-size: min(36rem, 85vw);
   overflow-wrap: anywhere;
 }
 

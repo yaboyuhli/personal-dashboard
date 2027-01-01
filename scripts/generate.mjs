@@ -9,18 +9,23 @@ try {
 
   const imports = (entries) => modules.flatMap((module, index) =>
     entries.map(entry =>
-      `import ${entry === 'core' ? '* as ' : ''}${entry}${index} from '../modules/${module.folder}/${path.basename(module[entry])}';`
+      `import ${entry === 'core' || entry === 'ui' ? '* as ' : ''}${entry}${index} from '../modules/${module.folder}/${path.basename(module[entry])}';`
     )
   ).join('\n');
 
   await writeFile(new URL('window.ts', directory), `${imports(['manifest', 'ui'])}
 import type { ComponentType } from 'react';
+import type { WidgetContribution } from '../window/widget.ts';
+
+const entries: { default: ComponentType<{ token: string }>; widgets?: readonly WidgetContribution[] }[] =
+  [${modules.map((_, index) => `ui${index}`).join(', ')}];
 
 export const modules: {
-  manifest: { id: string; navigation: number; translations: { en: { navigation: string } } };
+  manifest: { id: string; navigation: number; translations: { en: Record<string, string> } };
   Page: ComponentType<{ token: string }>;
+  widgets: readonly WidgetContribution[];
 }[] = [
-${modules.map((_, index) => `  { manifest: manifest${index}, Page: ui${index} },`).join('\n')}
+${modules.map((_, index) => `  { manifest: manifest${index}, Page: entries[${index}].default, widgets: entries[${index}].widgets ?? [] },`).join('\n')}
 ];
 modules.sort((a, b) => a.manifest.navigation - b.manifest.navigation);
 `);

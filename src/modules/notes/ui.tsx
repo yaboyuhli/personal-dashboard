@@ -1,11 +1,40 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useLive } from '../../shared/useLive.ts';
+import { useUnsaved } from '../../window/unsaved.ts';
+import type { WidgetContribution } from '../../window/widget.ts';
 import type { Note, NoteSummary } from './contracts.ts';
 import en from './en.ts';
+import manifest from './manifest.ts';
 
 type PendingAction = { type: 'new' } | { type: 'select'; id: string };
 
+function NotesWidget({ token }: { token: string }) {
+  const { data: notes, error: failed } = useLive<NoteSummary[]>(token, manifest.id, 'notes.list');
+  return (
+    <>
+      {failed && <p role="alert">{en.loadFailed}</p>}
+      {!notes && !failed && <p role="status">{en.loading}</p>}
+      {notes?.length === 0 && <p>{en.empty}</p>}
+      {!!notes?.length && (
+        <ul>
+          {notes.slice(0, 3).map(note => (
+            <li key={note.id}>
+              <strong dir="auto">{note.title}</strong>
+              {note.preview && <div dir="auto">{note.preview}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+export const widgets = [
+  { id: 'notes.latest', titleKey: 'latestNotes', size: 'medium', Widget: NotesWidget },
+] satisfies WidgetContribution[];
+
 export default function NotesPage({ token }: { token: string }) {
-  const [notes, setNotes] = useState<NoteSummary[] | null>(null);
+  const { data: notes, error: listFailed } = useLive<NoteSummary[]>(token, manifest.id, 'notes.list');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loadedNote, setLoadedNote] = useState<Note | null>(null);
   const [title, setTitle] = useState('');
@@ -21,6 +50,7 @@ export default function NotesPage({ token }: { token: string }) {
   const titleRef = useRef<HTMLInputElement>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreDeleteFocus = useRef(false);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const focusNext = useRef<HTMLElement | null>(null); // a disabled control cannot take focus
   const keepEditingRef = useRef<HTMLButtonElement>(null);
@@ -29,18 +59,14 @@ export default function NotesPage({ token }: { token: string }) {
     ? title !== loadedNote.title || body !== loadedNote.body
     : title !== '' || body !== '';
 
-  const loadList = useCallback(async () => {
-    const result = await window.dashboard.call(token, 'notes.list', null);
-    if (result.ok) setNotes(result.value as NoteSummary[]);
-    else setError(en.loadFailed);
-  }, [token]);
+  useUnsaved(dirty);
 
-  useEffect(() => {
-    void loadList();
-  }, [loadList]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (confirmDelete) cancelDeleteRef.current?.focus();
+    else if (restoreDeleteFocus.current) {
+      restoreDeleteFocus.current = false;
+      deleteButtonRef.current?.focus();
+    }
   }, [confirmDelete]);
 
   useEffect(() => {
@@ -131,7 +157,6 @@ export default function NotesPage({ token }: { token: string }) {
       setTitle(saved.title);
       setBody(saved.body);
       setStatus(en.saved);
-      await loadList();
       focusNext.current = titleRef.current;
     } else {
       setError(result.code === 'INVALID_INPUT' ? en.invalid : en.saveFailed);
@@ -153,7 +178,6 @@ export default function NotesPage({ token }: { token: string }) {
       setConfirmDelete(false);
       setPendingAction(null);
       setStatus(en.deleted);
-      await loadList();
       focusNext.current = newButtonRef.current;
     } else {
       setError(en.deleteFailed);
@@ -184,7 +208,8 @@ export default function NotesPage({ token }: { token: string }) {
         </div>
       )}
       <section aria-label={en.listLabel}>
-        {notes === null && !error && <p role="status">{en.loading}</p>}
+        {listFailed && <p role="alert">{en.loadFailed}</p>}
+        {!notes && !listFailed && <p role="status">{en.loading}</p>}
         {notes?.length === 0 && <p>{en.empty}</p>}
         {Boolean(notes?.length) && (
           <ul>
@@ -232,10 +257,11 @@ export default function NotesPage({ token }: { token: string }) {
             />
           </div>
           <div>
-            <button type="submit" disabled={busy}>{en.save}</button>
+            <button className="button-primary" type="submit" disabled={busy}>{en.save}</button>
             {loadedNote && !confirmDelete && (
               <button
                 ref={deleteButtonRef}
+                className="button-danger"
                 type="button"
                 disabled={busy}
                 onClick={() => {
@@ -253,6 +279,7 @@ export default function NotesPage({ token }: { token: string }) {
             <p>{en.confirmDeletePrompt}</p>
             <button
               type="button"
+              className="button-danger"
               disabled={busy}
               onClick={() => void remove()}
             >
@@ -263,8 +290,8 @@ export default function NotesPage({ token }: { token: string }) {
               type="button"
               disabled={busy}
               onClick={() => {
+                restoreDeleteFocus.current = true;
                 setConfirmDelete(false);
-                deleteButtonRef.current?.focus();
               }}
             >
               {en.cancel}

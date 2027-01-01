@@ -1,5 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { accessChannels, approvalChanged, callChannel, dataChanged, profileChannels, type CallResult, type Dashboard } from './shared/bridge.ts';
+import {
+  accessChannels, approvalChanged, callChannel, dataChanged, profileChannels, unsavedChannel, welcomeChannel,
+  type CallResult, type Dashboard,
+} from './shared/bridge.ts';
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<CallResult<T>> {
   try {
@@ -26,6 +29,8 @@ const dashboard: Dashboard = {
     return () => { ipcRenderer.removeListener(dataChanged, notify); };
   },
   listProfiles: () => invoke(profileChannels.list),
+  welcome: token => invoke(welcomeChannel, token),
+  setUnsaved: (token, dirty) => invoke(unsavedChannel, token, dirty),
   createProfile: (token, name) => invoke(profileChannels.create, token, name),
   switchProfile: (token, id) => invoke(profileChannels.switch, token, id),
 };

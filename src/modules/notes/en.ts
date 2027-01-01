@@ -1,5 +1,6 @@
 export default {
   navigation: 'Notes',
+  latestNotes: 'Latest notes',
   permissionRead: 'Read notes',
   permissionWrite: 'Change notes',
   'notes.list': 'List notes',

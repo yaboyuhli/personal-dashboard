@@ -48,12 +48,14 @@ test('opens a note from search after checking for unsaved edits', async ({}, tes
 });
 
 test('keeps tasks across restarts and isolates profiles in a sandboxed window', async ({}, testInfo) => {
+  test.setTimeout(60_000);
   const launch = () => electron.launch({
     args: [`--user-data-dir=${testInfo.outputPath('data')}`, 'out/electron/main.mjs'],
   });
   const first = await launch();
   try {
     const page = await first.firstWindow();
+    await first.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
     const nav = page.getByRole('navigation');
     const welcome = page.getByRole('region', { name: 'Welcome' });
     await page.getByLabel('Profile name').fill('Personal');
@@ -178,16 +180,40 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(page.getByRole('region', { name: 'Latest notes' }).getByText('Groceries')).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { sawLoading: boolean }).sawLoading)).toBe(false);
 
-    const widgets = page.getByRole('group', { name: 'Widgets', exact: true });
-    await page.getByRole('button', { name: 'Customize', exact: true }).press('Enter');
-    const later = widgets.getByRole('region', { name: 'Latest notes' }).getByRole('button', { name: 'Move later' });
-    await later.press('Enter');
-    await expect(later).toBeFocused();
-    await expect(widgets.getByRole('heading')).toHaveText(['Next tasks', 'Latest notes']);
-    await widgets.getByRole('region', { name: 'Next tasks' }).getByRole('button', { name: 'Hide', exact: true }).press('Enter');
-    await expect(page.getByRole('button', { name: 'Add back' })).toBeFocused();
-    await page.getByRole('button', { name: 'Save layout' }).press('Enter');
-    await expect(page.getByRole('button', { name: 'Undo last change' })).toBeVisible();
+    await test.step('Move, resize, drag, hide and save Home widgets', async () => {
+      const widgets = page.getByRole('group', { name: 'Widgets', exact: true });
+      await page.getByRole('button', { name: 'Customize', exact: true }).press('Enter');
+      const notes = widgets.getByRole('region', { name: 'Latest notes' });
+      const move = notes.getByRole('button', { name: 'Move Latest notes' });
+      const resize = notes.getByRole('button', { name: 'Resize Latest notes' });
+      await move.scrollIntoViewIfNeeded();
+      await move.press('ArrowDown');
+      await expect(move).toBeFocused();
+      await expect(page.getByRole('status').filter({ hasText: 'Latest notes, column 7, row 2' })).toBeAttached();
+      await resize.scrollIntoViewIfNeeded();
+      await resize.press('ArrowDown');
+      await expect(page.getByRole('status').filter({ hasText: '6 columns wide, 13 rows high' })).toBeAttached();
+
+      await move.scrollIntoViewIfNeeded();
+      const handle = (await move.boundingBox())!;
+      const gap = await widgets.evaluate(grid => parseFloat(getComputedStyle(grid).columnGap));
+      const cell = ((await widgets.boundingBox())!.width + gap) / 12;
+      await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+      await page.mouse.down();
+      try {
+        await page.mouse.move(handle.x + handle.width / 2 - cell, handle.y + handle.height / 2, { steps: 5 });
+        await expect(page.locator('.home-drop-outline')).toBeVisible();
+      } finally {
+        await page.mouse.up();
+      }
+      await expect(page.getByRole('status').filter({ hasText: 'Latest notes, column 6, row 2' })).toBeAttached();
+      const hideTasks = widgets.getByRole('button', { name: 'Hide Next tasks', exact: true });
+      await hideTasks.scrollIntoViewIfNeeded();
+      await hideTasks.press('Enter');
+      await expect(page.getByRole('button', { name: 'Add back' })).toBeFocused();
+      await page.getByRole('button', { name: 'Save layout' }).click();
+      await expect(page.getByRole('button', { name: 'Undo last change' })).toBeVisible();
+    });
 
     // Use a moment a few seconds away so the window stays open across the deadline.
     await nav.getByRole('button', { name: 'Tasks', exact: true }).click();
@@ -232,12 +258,15 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(page.getByRole('region', { name: 'Due now' }).getByText('Call mum')).toBeVisible();
     await expect(message).toHaveCount(0);
   } finally {
+    const cancel = first.windows()[0]?.locator('.home-header').getByRole('button', { name: 'Cancel', exact: true });
+    if (await cancel?.isVisible()) await cancel.click({ timeout: 2_000 });
     await first.close();
   }
 
   const restarted = await launch();
   try {
     const page = await restarted.firstWindow();
+    await restarted.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
     const nav = page.getByRole('navigation');
     const welcome = page.getByRole('region', { name: 'Welcome' });
     await expect(nav.getByRole('button', { name: 'Tasks', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -251,10 +280,18 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await dueSection.getByRole('button', { name: 'Complete Call mum' }).click();
     await expect(dueSection).toHaveCount(0);
     await expect(nav.getByRole('button', { name: 'Due (0)', exact: true })).toBeVisible();
+    const notes = widgets.getByRole('region', { name: 'Latest notes' });
+    await expect(widgets).toHaveAttribute('data-wide', 'true');
+    const gap = await widgets.evaluate(grid => parseFloat(getComputedStyle(grid).columnGap));
+    await expect(notes).toHaveCSS('inset-block-start', `${32 + gap}px`);
+    await expect(notes).toHaveCSS('height', `${13 * 32 - gap}px`);
+    const gridBox = (await widgets.boundingBox())!;
+    const notesBox = (await notes.boundingBox())!;
+    expect(notesBox.x - gridBox.x).toBeCloseTo(5 * (gridBox.width + gap) / 12, 1);
     await expect(widgets.getByRole('heading')).toHaveText(['Latest notes']);
     await page.getByRole('button', { name: 'Customize', exact: true }).press('Enter');
     await page.getByRole('button', { name: 'Add back' }).press('Enter');
-    await expect(widgets.getByRole('heading')).toHaveText(['Next tasks', 'Latest notes']);
+    await expect(widgets.getByRole('heading')).toHaveText(['Latest notes', 'Next tasks']);
     await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
     await nav.getByRole('button', { name: 'Tasks', exact: true }).click();
     const permission = page.getByRole('checkbox', { name: 'Change tasks' });
@@ -298,6 +335,8 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(welcome).toHaveCount(0);
     await expect(task).toBeChecked();
   } finally {
+    const cancel = restarted.windows()[0]?.locator('.home-header').getByRole('button', { name: 'Cancel', exact: true });
+    if (await cancel?.isVisible()) await cancel.click({ timeout: 2_000 });
     await restarted.close();
   }
 });

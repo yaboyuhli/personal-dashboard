@@ -1,3 +1,4 @@
+import { DateField } from './date-field.tsx';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { CalendarItem } from '../shared/calendar.ts';
 import { localMinute, readDue } from '../shared/dates.ts';
@@ -92,8 +93,7 @@ export function EventPreview({ item, anchor, focus, busy, close, hold, leave, op
       const value = readDue(String(new FormData(event.currentTarget).get('at') ?? ''), setError, text);
       if (value) move(value);
     }}>
-      <label>{text.dateTime}<input required type="datetime-local" name="at"
-        value={draft} onChange={event => setDraft(event.target.value)} /></label>
+      <DateField label={text.dateTime} required name="at" value={draft} onValueChange={setDraft} />
       <button disabled={busy}>{text.save}</button>
       <button type="button" onClick={() => { setEditing(false); setError(''); }}>{text.cancel}</button>
       {error && <p role="alert">{error}</p>}

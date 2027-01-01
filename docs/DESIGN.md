@@ -107,6 +107,8 @@ Arranging happens on the dashboard: the user clicks Customize, moves or hides wi
 ### Playground
 The Playground lets users start from built-in examples or work with the assistant on checked JSON widget recipes. Drafts preview at their real Home size using a local copy of sample data (or read-only saved data once on Home), and nothing reaches Home until the user presses "Add to dashboard" or "Update on dashboard" for the exact draft on screen. Each widget on Home renders inside an error boundary, keeps its own entries and debounced kept state, stays stored when hidden, and can be deleted for good only after confirmation.
 
+Recipe values can use local weekdays and measure days since a saved date, and a week part groups editable entries from Monday to Sunday.
+
 ## 7. Home
 - Home uses a 12-column grid with 2rem rows. In Customize, pointer and keyboard controls move or resize widgets in cells, pushing collisions down and preserving gaps. Under 56rem, widgets stack in row and column order at natural height, with move and resize disabled.
 - Core checks the version 2 layout on read and save, and converts older ordered lists on read. Unavailable widgets stay in the layout without blocking placement, and new or displaced returning widgets use the first free place. Save keeps the layout per profile, and the latest save can be undone until Home is left.

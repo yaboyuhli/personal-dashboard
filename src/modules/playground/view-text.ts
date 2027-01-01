@@ -3,6 +3,7 @@ export const viewText = {
   requiredField: (name: string) => `${name} is required.`,
   chooseOption: 'Choose…',
   emptyList: 'Nothing here yet.',
+  emptyDay: '—',
   showMore: 'Show more',
   remove: 'Remove',
   removeItem: (title: string) => `Remove ${title}`,

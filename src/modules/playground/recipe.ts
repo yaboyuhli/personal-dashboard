@@ -25,13 +25,15 @@ export type Field = z.infer<typeof field>;
 
 const periods = ['today', 'this_week', 'this_month'] as const;
 const isPeriod = (is: string) => periods.some(period => period === is);
+export const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
+const weekdayValue = z.strictObject({ today: z.literal('weekday'), plus: z.number().int().min(-6).max(6).optional() });
 const condition = z.strictObject({
   field: id,
   is: z.enum(['equal', 'not_equal', 'more', 'less', 'contains', 'last_days', ...periods]),
-  value: z.union([scalar, z.strictObject({ state: id })]).optional(),
+  value: z.union([scalar, z.strictObject({ state: id }), weekdayValue]).optional(),
 }).refine(({ is, value }) => isPeriod(is) === (value === undefined), 'today, this_week and this_month take no value, the others need one')
   .refine(({ is, value }) => is !== 'last_days' || (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 366)
-    || (value !== null && typeof value === 'object'), 'last_days needs a whole number of days from 1 to 366');
+    || (value !== null && typeof value === 'object' && 'state' in value), 'last_days needs a whole number of days from 1 to 366');
 export type Condition = z.infer<typeof condition>;
 const where = z.array(condition).max(6).optional();
 
@@ -40,6 +42,8 @@ const value = z.union([
   scalar,
   z.strictObject({ state: id }),
   z.strictObject({ count: id, where }),
+  weekdayValue,
+  z.strictObject({ days_since: id, field: id, where }),
   z.strictObject({ calculate: z.enum(['sum', 'average', 'lowest', 'highest', 'latest']), of: id, field: id, where }),
 ]);
 export type Value = z.infer<typeof value>;
@@ -109,6 +113,10 @@ const leaf = [
   z.strictObject({
     part: z.literal('list'), of: id, title: id, details: z.array(id).max(4).optional(), check: id.optional(), days_left: id.optional(),
     where, newest_first: z.boolean().optional(), sort: z.strictObject({ by: id, order: z.enum(['up', 'down']) }).optional(), limit: z.number().int().min(1).max(50).optional(), empty: words.optional(), can_remove: z.boolean().optional(),
+  }),
+  z.strictObject({
+    part: z.literal('week'), name: label, of: id, weekday: id, title: id,
+    details: z.array(id).max(2).optional(), where, can_remove: z.boolean().optional(),
   }),
   z.strictObject({
     part: z.literal('chart'), name: label, of: id, along: id, field: id, style: z.enum(['line', 'bars']),
@@ -223,16 +231,27 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
     const known = item.fields.find(({ id }) => id === name);
     if (!known) found.push(`"${from}" has no field "${name}"`);
     else if (type && known.type !== type) found.push(`"${name}" in "${from}" must be a ${type}`);
+    return known;
   }
   function checkWhere(from: string, list?: Condition[]) {
     for (const { field, is, value } of list ?? []) {
-      needField(from, field, isPeriod(is) || is === 'last_days' ? 'date' : undefined);
-      if (value && typeof value === 'object') needState(value.state);
+      const known = needField(from, field, isPeriod(is) || is === 'last_days' ? 'date' : undefined);
+      if (value && typeof value === 'object') {
+        if ('state' in value) needState(value.state);
+        else if (known?.type === 'choice' && !weekdays.every(day => known.choices?.includes(day))) {
+          found.push(`"${field}" in "${from}" must include all seven English weekday names to compare with today’s weekday`);
+        }
+      }
     }
   }
   function checkValue(item: Value) {
     if (item === null || typeof item !== 'object') return;
     if ('state' in item) return needState(item.state);
+    if ('today' in item) return;
+    if ('days_since' in item) {
+      needField(item.days_since, item.field, 'date');
+      return checkWhere(item.days_since, item.where);
+    }
     if ('count' in item) {
       if (!collections.has(item.count)) found.push(`There is no data "${item.count}"`);
       return checkWhere(item.count, item.where);
@@ -297,14 +316,24 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
         if (missing) found.push(`The form for "${item.to}" needs the required field "${missing.id}"`);
         break;
       }
-      case 'list':
+      case 'week':
+      case 'list': {
         needField(item.of, item.title);
         item.details?.forEach(name => needField(item.of, name));
-        if (item.check) needField(item.of, item.check, 'yesno');
-        if (item.days_left) needField(item.of, item.days_left, 'date');
-        if (item.sort) needField(item.of, item.sort.by);
+        if (item.part === 'week') {
+          const weekday = needField(item.of, item.weekday);
+          if (weekday && (weekday.type !== 'choice' || weekday.choices?.length !== weekdays.length || !weekdays.every(day => weekday.choices?.includes(day)))) {
+            found.push(`"${item.weekday}" in "${item.of}" must be a choice field with exactly the seven English weekday names`);
+          }
+          if (weekday && !weekday.required) found.push(`"${item.weekday}" in "${item.of}" must be required for a week part`);
+        } else {
+          if (item.check) needField(item.of, item.check, 'yesno');
+          if (item.days_left) needField(item.of, item.days_left, 'date');
+          if (item.sort) needField(item.of, item.sort.by);
+        }
         checkWhere(item.of, item.where);
         break;
+      }
       case 'chart':
         needField(item.of, item.along);
         needField(item.of, item.field, 'number');

@@ -67,6 +67,50 @@ test('type changes: mismatched stored values count as null and kept state is che
   assert.equal(valueOf(ctx, { calculate: 'average', of: 'drinks', field: 'glasses' }), 3);
 });
 
+test('weekday offsets cross the week and month ends in local time', () => {
+  const weekday = { today: 'weekday' };
+  const sunday = makeContext(example, [], undefined, new Date(2026, 4, 31, 23, 59));
+  const monday = makeContext(example, [], undefined, new Date(2026, 5, 1, 0, 1));
+  assert.equal(valueOf(sunday, weekday), 'Sunday');
+  assert.equal(valueOf(sunday, { ...weekday, plus: 1 }), 'Monday');
+  assert.equal(valueOf(monday, { ...weekday, plus: -1 }), 'Sunday');
+});
+
+test('days since uses the newest qualifying date through today', () => {
+  const now = new Date(2026, 5, 10, 12);
+  const entries = ['2026-06-12', '2026-06-07', '2026-06-01', '2026-06-10'].map((day, index) => ({
+    id: String(index), collection: 'drinks', values: { day, glasses: index }, created_at: now.toISOString(),
+  }));
+  const since = { days_since: 'drinks', field: 'day' };
+  assert.equal(valueOf(makeContext(example, entries, undefined, now), since), 0);
+  assert.equal(valueOf(makeContext(example, entries, undefined, now), {
+    ...since, where: [{ field: 'glasses', is: 'less', value: 3 }],
+  }), 3);
+  assert.equal(valueOf(makeContext(example, entries.slice(0, 1), undefined, now), since), null);
+  assert.equal(valueOf(makeContext(example, [], undefined, now), since), null);
+});
+
+test('weekday conditions and weeks explain incompatible choices', () => {
+  const recipe = structuredClone(example);
+  recipe.data[0].fields.push({ id: 'weekday', name: 'Weekday', type: 'choice', choices: ['Monday'] });
+  const condition = { field: 'weekday', is: 'equal', value: { today: 'weekday', plus: 1 } };
+  recipe.view = { part: 'list', of: 'drinks', title: 'glasses', where: [condition] };
+  assert.match(checkRecipe(recipe).problems.join(' '), /weekday.*all seven English weekday names/);
+  recipe.view = { part: 'week', name: 'Plan', of: 'drinks', title: 'glasses', weekday: 'weekday' };
+  assert.match(checkRecipe(recipe).problems.join(' '), /weekday.*choice field with exactly the seven English weekday names/);
+  const choices = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  recipe.data[0].fields.at(-1).choices = choices;
+  assert.match(checkRecipe(recipe).problems.join(' '), /weekday.*must be required for a week part/);
+  recipe.data[0].fields.at(-1).required = true;
+  for (const sample of recipe.data[0].samples) sample.weekday = 'Monday';
+  assert.equal(checkRecipe(recipe).ok, true);
+  const rows = choices.map(weekday => ({ id: weekday, collection: 'drinks', values: { weekday }, created_at: '' }));
+  const sunday = makeContext(recipe, rows, undefined, new Date(2026, 4, 31, 23, 59));
+  assert.deepEqual(select(sunday, 'drinks', [condition]).map(row => row.id), ['Monday']);
+  recipe.view = { part: 'list', of: 'drinks', title: 'glasses', where: [{ ...condition, field: 'day', is: 'last_days' }] };
+  assert.match(checkRecipe(recipe).problems.join(' '), /last_days needs a whole number/);
+});
+
 test('empty data, null comparisons and formatting', () => {
   const now = new Date(2026, 5, 10, 12, 0, 0);
   const ctx = makeContext(example, [], undefined, now);

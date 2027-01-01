@@ -19,12 +19,15 @@ Recipe
 Values
 - A value is fixed, {"state": id}, {"count": data, "where": [...]} or {"calculate": "sum", "of": data, "field": field, "where": [...]}.
 - A text can be a list of values that are joined, for example ["Total: ", {"count": "sets"}].
+- {"today":"weekday","plus":1} gives tomorrow's English weekday in local time. Omit "plus" for today or use a whole number from -6 to 6. It also works in conditions on choice fields with all seven names.
+- {"days_since": data, "field": dateField, "where": [...]} counts whole days since the latest date through today. With no such entry it gives null, which never fits "more" or "less", so a colour rule's "otherwise" can cover "never done".
 - "today", "this_week" and "this_month" in a condition compare a date field with the current day, calendar week or month. "last_days" with the value 7 means today and the six days before. In values of add_entry, the word "today" in a date field becomes the current day.
 - A form can save more than the user types: "also" gives the other fields a value, such as {"muscle": {"state": "picked"}, "day": "today"}. Ask only for what the user alone knows.
 
 Lists
 - A list shows entries in the order they were saved, or the latest first with "newest_first". "sort" orders them by a field instead: "up" is soonest, lowest or A first.
 - "days_left" names a date field and shows how far away it is, such as "in 15 days", for countdowns and deadlines.
+- "week" groups entries Monday through Sunday by a required choice field with exactly those seven English names. Build plans as editable data with one entry per weekday and muscle or meal, and give samples for all seven days.
 
 Charts
 - "chart" shows a number over time as a line or bars. "shares" shows how a whole is divided by a field, as a ring with a legend, such as money by category; without "field" it counts entries.

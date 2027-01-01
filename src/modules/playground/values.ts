@@ -1,4 +1,4 @@
-import { matchesType, type Action, type Collection, type Color, type Condition, type Field, type Part, type PlainColor, type Recipe, type Scalar, type Text, type Value } from './recipe.ts';
+import { matchesType, weekdays, type Action, type Collection, type Color, type Condition, type Field, type Part, type PlainColor, type Recipe, type Scalar, type Text, type Value } from './recipe.ts';
 
 export type Entries = readonly {
   id: string;
@@ -159,12 +159,7 @@ export function select(context: Context, collectionId: string, where?: readonly 
   const colFields = cache.fields.get(collectionId);
   const resolved = where.map(cond => {
     const fieldDef = colFields?.get(cond.field);
-    let target: Scalar = null;
-    if (cond.value !== undefined) {
-      target = cond.value !== null && typeof cond.value === 'object'
-        ? (context.state[cond.value.state] ?? null)
-        : cond.value;
-    }
+    const target = valueOf(context, cond.value ?? null);
     return { cond, fieldDef, target };
   });
 
@@ -210,7 +205,18 @@ export function valueOf(context: Context, value: Value): Scalar {
   if (cache.values.has(key)) return cache.values.get(key)!;
 
   let out: Scalar = null;
-  if ('count' in value) {
+  if ('today' in value) {
+    const mondayIndex = (context.now.getDay() + 6) % 7;
+    out = weekdays[(mondayIndex + 7 + (value.plus ?? 0)) % 7];
+  } else if ('days_since' in value) {
+    const field = cache.fields.get(value.days_since)?.get(value.field);
+    let newest: string | null = null;
+    for (const { values } of select(context, value.days_since, value.where)) {
+      const day = toLocalDay(fieldValue(field, values[value.field]), cache.today);
+      if (day !== null && day <= cache.today && (newest === null || day > newest)) newest = day;
+    }
+    if (newest !== null) out = calendarDays(newest, cache.today);
+  } else if ('count' in value) {
     out = select(context, value.count, value.where).length;
   } else {
     const rows = select(context, value.of, value.where);
@@ -287,11 +293,16 @@ export function sorted(context: Context, of: string, rows: readonly Entries[numb
   }).map(({ row }) => row);
 }
 
+// Date-only strings are parsed at UTC midnight, so clock changes do not change the count.
+function calendarDays(from: string, to: string) {
+  return (Date.parse(to) - Date.parse(from)) / 86_400_000;
+}
+
 // Whole days from today, below zero in the past.
 export function daysLeft(context: Context, value: Scalar | undefined) {
   const { today } = getCache(context);
   const day = toLocalDay(value ?? null, today);
-  return day === null ? null : Math.round((Date.parse(day) - Date.parse(today)) / 86_400_000);
+  return day === null ? null : calendarDays(today, day);
 }
 
 export type Share = { key: string; label: string; value: number; share: number };

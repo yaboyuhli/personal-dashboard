@@ -154,7 +154,9 @@ async function run(provider: Provider, folder: string, prompt: string, delta: (t
       } else if (event.event === 'step_update') {
         const step = event.step_update;
         if (step.step_type === 'subagent' ||
-            (step.step_type === 'tool' && !geminiTools.has(step.tool_name ?? step.name))) {
+            (step.step_type === 'tool' && !geminiTools.has(step.tool_name ?? step.name)) ||
+            // The user's own tool servers start too, so only ours may be used.
+            (step.tool_name === 'call_mcp_tool' && step.tool_info?.parameters?.ServerName !== 'dashboard')) {
           throw new ChatError('Gemini reported a tool or subagent outside the Dashboard configuration.');
         }
         if (!result) emit(step.text_delta);

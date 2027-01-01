@@ -15,11 +15,12 @@ try {
 
   await writeFile(new URL('window.ts', directory), `${imports(['manifest', 'ui'])}
 import type { ComponentType } from 'react';
+import type { CalendarActions } from '../shared/calendar.ts';
 import type { IconName } from '../shared/icons.ts';
 import type { LiveWidgetsResult, WidgetContribution } from '../window/widget.ts';
 
 type PageProps = { token: string; itemId?: string; initialDue?: string };
-const entries: { default: ComponentType<PageProps>; widgets?: readonly WidgetContribution[]; useWidgets?: (token: string) => LiveWidgetsResult; calendarAdd?: string }[] =
+const entries: { default: ComponentType<PageProps>; widgets?: readonly WidgetContribution[]; useWidgets?: (token: string) => LiveWidgetsResult; calendarAdd?: string; calendarActions?: CalendarActions }[] =
   [${modules.map((_, index) => `ui${index}`).join(', ')}];
 
 export const modules: {
@@ -28,8 +29,9 @@ export const modules: {
   widgets: readonly WidgetContribution[];
   useWidgets?: (token: string) => LiveWidgetsResult;
   calendarAdd?: string;
+  calendarActions?: CalendarActions;
 }[] = [
-${modules.map((_, index) => `  { manifest: manifest${index}, Page: entries[${index}].default, widgets: entries[${index}].widgets ?? [], useWidgets: entries[${index}].useWidgets, calendarAdd: entries[${index}].calendarAdd },`).join('\n')}
+${modules.map((_, index) => `  { manifest: manifest${index}, Page: entries[${index}].default, widgets: entries[${index}].widgets ?? [], useWidgets: entries[${index}].useWidgets, calendarAdd: entries[${index}].calendarAdd, calendarActions: entries[${index}].calendarActions },`).join('\n')}
 ];
 modules.sort((a, b) => a.manifest.navigation - b.manifest.navigation);
 `);

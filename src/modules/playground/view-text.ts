@@ -1,0 +1,22 @@
+export const viewText = {
+  saveFailed: 'Could not save. Try again.',
+  requiredField: (name: string) => `${name} is required.`,
+  chooseOption: 'Choose…',
+  emptyList: 'Nothing here yet.',
+  showMore: 'Show more',
+  remove: 'Remove',
+  removeItem: (title: string) => `Remove ${title}`,
+  noData: 'No data yet.',
+  chartSummary: (name: string, count: number, min: string, max: string) =>
+    `${name}: ${count} points, from ${min} to ${max}`,
+  chartSingle: (name: string, label: string, value: string) =>
+    `${name}: ${label} ${value}`,
+  start: 'Start',
+  pause: 'Pause',
+  reset: 'Reset',
+  timerRemaining: (name: string, time: string) => `${name}: ${time}`,
+  progressOf: (value: string, goal: string, unit?: string) =>
+    unit ? `${value} / ${goal} ${unit}` : `${value} / ${goal}`,
+  yes: 'Yes',
+  no: 'No',
+} as const;

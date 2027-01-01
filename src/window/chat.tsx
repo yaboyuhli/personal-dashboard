@@ -151,6 +151,17 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
     void refreshPermissions();
   }, [permissionVersion, refreshPermissions]);
 
+  useEffect(() => {
+    function onAskAssistant(event: Event) {
+      const text = (event as CustomEvent<{ text?: string }>).detail?.text;
+      if (typeof text === 'string' && text) {
+        setDraft(current => (current === '' ? text : current));
+      }
+    }
+    window.addEventListener('dashboard:ask-assistant', onAskAssistant);
+    return () => window.removeEventListener('dashboard:ask-assistant', onAskAssistant);
+  }, []);
+
   useLayoutEffect(() => {
     const opening = open && !wasOpenRef.current;
     if (opening) {

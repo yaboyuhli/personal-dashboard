@@ -1,0 +1,75 @@
+import type { Recipe } from './recipe.ts';
+
+// Sent to the assistant with the format, so that it can build a widget without seeing any code.
+export const guide = `A widget is a recipe: plain data in the given JSON format. It never contains code, web addresses or HTML.
+
+How to work
+1. Ask only what you need to know, then save a first version with the draft tool. Use id null for a new widget, or the id of an existing one to change it.
+2. If the draft is not saved, correct every problem in the answer and save again.
+3. The user sees the draft in the Playground, tries it and tells you what to change. Read the draft again before you change it, because the user may have edited it.
+4. You cannot add a widget to the dashboard. Tell the user to press "Add to dashboard" when they like it.
+
+Recipe
+- size: Home has 12 columns; one row is 2 rem high. A small widget is about 4 by 8.
+- data: kinds of entries the widget saves. Give 2 to 5 realistic samples: the Playground shows them until the widget is on Home.
+- Keep the ids of data and fields when you change a widget, otherwise its saved entries no longer show. Nothing saved is deleted when a field is left out. A field that should hold another type needs a new id.
+- state: values that change while the widget is used, such as the picked item. With "keep": true the value is still there after a restart.
+- view: one part, usually a column with other parts in it.
+
+Values
+- A value is fixed, {"state": id}, {"count": data, "where": [...]} or {"calculate": "sum", "of": data, "field": field, "where": [...]}.
+- A text can be a list of values that are joined, for example ["Total: ", {"count": "sets"}].
+- "today" and "this_week" in a condition compare a date field with the current day or week. In values of add_entry, the word "today" in a date field becomes the current day.
+- A form can save more than the user types: "also" gives the other fields a value, such as {"muscle": {"state": "picked"}, "day": "today"}. Ask only for what the user alone knows.
+
+Drawings
+- A drawing has its own width and height; shapes use those coordinates and later shapes lie on top.
+- A shape with "press" works as a button and needs a name that says what it is. Use colour rules so that the picked or active shape looks different.
+- Build recognisable pictures from several simple paths. Draw symmetrical things symmetrically.
+- Movement is calm and optional. The user can turn it off, so never use it as the only sign of something.
+
+Style
+- Prefer theme colours (accent, glow, text, muted, card, subtle, shade, danger), so the widget fits every theme. Use fixed colours only when the colour itself matters.
+- "shade" is for shapes that are clearly visible but not active; "subtle" is hardly visible on a card.
+- Short names, no explanations inside the widget, and no more than one title.`;
+
+export const example: Recipe = {
+  version: 1,
+  title: 'Water today',
+  icon: 'droplet',
+  size: { w: 4, h: 11 },
+  data: [{
+    id: 'drinks',
+    name: 'Drinks',
+    fields: [
+      { id: 'glasses', name: 'Glasses', type: 'number', required: true },
+      { id: 'day', name: 'Day', type: 'date', required: true },
+    ],
+    samples: [{ glasses: 1, day: 'today' }, { glasses: 2, day: 'today' }],
+  }],
+  state: [{ id: 'goal', name: 'Goal', type: 'number', start: 8, keep: true }],
+  view: {
+    part: 'column', align: 'center', gap: 'normal', parts: [
+      {
+        part: 'drawing', name: 'Glass of water', width: 100, height: 120, shapes: [
+          {
+            shape: 'path', d: 'M20 10 L80 10 L72 112 L28 112 Z', name: 'Drink one glass', stroke: 'muted', width: 3,
+            fill: {
+              rules: [{
+                if: { calculate: 'sum', of: 'drinks', field: 'glasses', where: [{ field: 'day', is: 'today' }] },
+                is: 'more', than: 0, color: 'accent',
+              }],
+              otherwise: 'subtle',
+            },
+            press: [{ do: 'add_entry', to: 'drinks', values: { glasses: 1, day: 'today' } }],
+          },
+        ],
+      },
+      {
+        part: 'progress', name: 'Glasses', style: 'bar', goal: { state: 'goal' },
+        value: { calculate: 'sum', of: 'drinks', field: 'glasses', where: [{ field: 'day', is: 'today' }] },
+      },
+      { part: 'input', name: 'Goal', state: 'goal' },
+    ],
+  },
+};

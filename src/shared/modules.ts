@@ -18,6 +18,7 @@ export const operationsSchema = z.array(z.strictObject({
   output: z.instanceof(z.ZodType),
   permission: z.string(),
   risk: z.enum(['read', 'draft', 'write', 'external']),
+  windowOnly: z.literal(true).optional(), // never offered to an assistant
 }));
 
 export type Operation = z.infer<typeof operationsSchema>[number];

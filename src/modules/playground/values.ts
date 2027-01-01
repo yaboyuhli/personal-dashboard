@@ -1,0 +1,365 @@
+import { matchesType, type Action, type Collection, type Color, type Condition, type Field, type PlainColor, type Recipe, type Scalar, type Text, type Value } from './recipe.ts';
+
+export type Entries = readonly {
+  id: string;
+  collection: string;
+  values: Record<string, Scalar>;
+  created_at: string;
+}[];
+
+export type Context = {
+  recipe: Recipe;
+  entries: Entries;
+  state: Record<string, Scalar>;
+  now: Date;
+};
+
+type Cache = {
+  today: string;
+  weekStart: string;
+  weekEnd: string;
+  collections: Map<string, Collection>;
+  fields: Map<string, Map<string, Field>>;
+  byCollection: Map<string, Entries[number][]> | null;
+  selected: Map<string, Entries[number][]>;
+  values: Map<string, Scalar>;
+  numberFormat: Intl.NumberFormat | null;
+};
+
+const caches = new WeakMap<Context, Cache>();
+
+const themeColorVars: Record<PlainColor extends string ? Exclude<PlainColor, `#${string}`> : never, string> = {
+  accent: 'var(--accent)',
+  glow: 'color-mix(in srgb, var(--accent) 50%, var(--surface-card))',
+  text: 'var(--text-primary)',
+  muted: 'var(--text-secondary)',
+  card: 'var(--surface-card)',
+  subtle: 'var(--surface-subtle)',
+  shade: 'color-mix(in srgb, var(--text-primary) 18%, var(--surface-card))',
+  danger: 'var(--danger)',
+  none: 'transparent',
+};
+
+export function localDay(date: Date): string {
+  const y = String(date.getFullYear()).padStart(4, '0');
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function weekBounds(now: Date): { weekStart: string; weekEnd: string } {
+  const offset = (now.getDay() + 6) % 7; // Monday = 0, Sunday = 6
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset + 6);
+  return { weekStart: localDay(start), weekEnd: localDay(end) };
+}
+
+function toLocalDay(value: Scalar, today: string): string | null {
+  if (value === 'today') return today;
+  if (typeof value !== 'string') return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : localDay(parsed);
+}
+
+function getCache(context: Context): Cache {
+  let cache = caches.get(context);
+  if (cache) return cache;
+  const collections = new Map<string, Collection>();
+  const fields = new Map<string, Map<string, Field>>();
+  for (const col of context.recipe.data) {
+    collections.set(col.id, col);
+    fields.set(col.id, new Map(col.fields.map(f => [f.id, f])));
+  }
+  const { weekStart, weekEnd } = weekBounds(context.now);
+  cache = {
+    today: localDay(context.now),
+    weekStart,
+    weekEnd,
+    collections,
+    fields,
+    byCollection: null,
+    selected: new Map(),
+    values: new Map(),
+    numberFormat: null,
+  };
+  caches.set(context, cache);
+  return cache;
+}
+
+function entriesOf(context: Context, collectionId: string): Entries[number][] {
+  const cache = getCache(context);
+  if (!cache.byCollection) {
+    const map = new Map<string, Entries[number][]>();
+    for (const entry of context.entries) {
+      let list = map.get(entry.collection);
+      if (!list) {
+        list = [];
+        map.set(entry.collection, list);
+      }
+      list.push(entry);
+    }
+    cache.byCollection = map;
+  }
+  return cache.byCollection.get(collectionId) ?? [];
+}
+
+function fieldValue(field: Field | undefined, raw: Scalar | undefined): Scalar {
+  if (!field || raw === undefined || raw === null) return null;
+  return matchesType(field, raw) ? raw : null;
+}
+
+export function startState(recipe: Recipe, kept?: Record<string, Scalar>): Record<string, Scalar> {
+  const result: Record<string, Scalar> = {};
+  for (const item of recipe.state) {
+    const candidate = kept && item.keep ? kept[item.id] : undefined;
+    if (candidate !== undefined && candidate !== null && matchesType(item, candidate)) {
+      result[item.id] = candidate;
+    } else {
+      result[item.id] = item.start;
+    }
+  }
+  return result;
+}
+
+export function compare(
+  a: Scalar,
+  is: 'equal' | 'not_equal' | 'more' | 'less' | 'contains',
+  b: Scalar,
+): boolean {
+  switch (is) {
+    case 'equal':
+      return a === b;
+    case 'not_equal':
+      return a !== b;
+    case 'more':
+      if (a === null || b === null) return false;
+      if (typeof a === 'number' && typeof b === 'number') return a > b;
+      if (typeof a === 'string' && typeof b === 'string') return a > b;
+      return false;
+    case 'less':
+      if (a === null || b === null) return false;
+      if (typeof a === 'number' && typeof b === 'number') return a < b;
+      if (typeof a === 'string' && typeof b === 'string') return a < b;
+      return false;
+    case 'contains':
+      return typeof a === 'string' && typeof b === 'string' && a.toLowerCase().includes(b.toLowerCase());
+  }
+}
+
+export function select(context: Context, collectionId: string, where?: readonly Condition[]): Entries[number][] {
+  const base = entriesOf(context, collectionId);
+  if (!where || where.length === 0) return base;
+  const cache = getCache(context);
+  const key = `${collectionId}:${JSON.stringify(where)}`;
+  const cached = cache.selected.get(key);
+  if (cached) return cached;
+
+  const colFields = cache.fields.get(collectionId);
+  const resolved = where.map(cond => {
+    const fieldDef = colFields?.get(cond.field);
+    let target: Scalar = null;
+    if (cond.value !== undefined) {
+      target = cond.value !== null && typeof cond.value === 'object'
+        ? (context.state[cond.value.state] ?? null)
+        : cond.value;
+    }
+    return { cond, fieldDef, target };
+  });
+
+  const result: Entries[number][] = [];
+  for (const entry of base) {
+    let ok = true;
+    for (const { cond, fieldDef, target } of resolved) {
+      const val = fieldValue(fieldDef, entry.values[cond.field]);
+      if (cond.is === 'today') {
+        const day = toLocalDay(val, cache.today);
+        if (day !== cache.today) { ok = false; break; }
+      } else if (cond.is === 'this_week') {
+        const day = toLocalDay(val, cache.today);
+        if (day === null || day < cache.weekStart || day > cache.weekEnd) { ok = false; break; }
+      } else {
+        let lhs = val;
+        let rhs = target;
+        if (fieldDef?.type === 'date' && (lhs === 'today' || rhs === 'today')) {
+          lhs = toLocalDay(lhs, cache.today);
+          rhs = toLocalDay(rhs, cache.today);
+        }
+        if (!compare(lhs, cond.is, rhs)) { ok = false; break; }
+      }
+    }
+    if (ok) result.push(entry);
+  }
+
+  cache.selected.set(key, result);
+  return result;
+}
+
+export function valueOf(context: Context, value: Value): Scalar {
+  if (value === null || typeof value !== 'object') return value;
+  if ('state' in value) return context.state[value.state] ?? null;
+
+  const cache = getCache(context);
+  const key = JSON.stringify(value);
+  if (cache.values.has(key)) return cache.values.get(key)!;
+
+  let out: Scalar = null;
+  if ('count' in value) {
+    out = select(context, value.count, value.where).length;
+  } else {
+    const rows = select(context, value.of, value.where);
+    const fieldDef = cache.fields.get(value.of)?.get(value.field);
+    if (value.calculate === 'latest') {
+      let newest: Entries[number] | null = null;
+      let newestTime = -Infinity;
+      for (const row of rows) {
+        const t = Date.parse(row.created_at);
+        const score = Number.isNaN(t) ? -Infinity : t;
+        if (!newest || score > newestTime || (score === newestTime && row.created_at > newest.created_at)) {
+          newest = row;
+          newestTime = score;
+        }
+      }
+      out = newest ? fieldValue(fieldDef, newest.values[value.field]) : null;
+    } else {
+      let sum = 0;
+      let count = 0;
+      let min = Infinity;
+      let max = -Infinity;
+      for (const row of rows) {
+        const v = fieldValue(fieldDef, row.values[value.field]);
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          sum += v;
+          count++;
+          if (v < min) min = v;
+          if (v > max) max = v;
+        }
+      }
+      if (count === 0) {
+        out = value.calculate === 'sum' ? 0 : null;
+      } else if (value.calculate === 'sum') {
+        out = sum;
+      } else if (value.calculate === 'average') {
+        out = sum / count;
+      } else if (value.calculate === 'lowest') {
+        out = min;
+      } else {
+        out = max;
+      }
+    }
+  }
+
+  cache.values.set(key, out);
+  return out;
+}
+
+function formatNumber(context: Context, n: number): string {
+  const cache = getCache(context);
+  if (!cache.numberFormat) {
+    const lang = typeof document !== 'undefined' && document.documentElement.lang
+      ? document.documentElement.lang
+      : undefined;
+    cache.numberFormat = new Intl.NumberFormat(lang, { maximumFractionDigits: 2 });
+  }
+  return cache.numberFormat.format(n);
+}
+
+export function textOf(context: Context, text: Text): string {
+  if (typeof text === 'string') return text;
+  let out = '';
+  for (const part of text) {
+    const val = valueOf(context, part);
+    if (val === null) continue;
+    out += typeof val === 'number' ? formatNumber(context, val) : String(val);
+  }
+  return out;
+}
+
+function plainColorCss(color: PlainColor): string {
+  if (color.startsWith('#')) return color;
+  return themeColorVars[color as keyof typeof themeColorVars] ?? 'transparent';
+}
+
+export function colorOf(context: Context, color: Color): string {
+  if (typeof color === 'string') return plainColorCss(color);
+  for (const rule of color.rules) {
+    if (compare(valueOf(context, rule.if), rule.is, valueOf(context, rule.than))) {
+      return plainColorCss(rule.color);
+    }
+  }
+  return plainColorCss(color.otherwise);
+}
+
+export function sampleEntries(recipe: Recipe, now: Date): Entries {
+  const today = localDay(now);
+  const out: Entries[number][] = [];
+  for (const col of recipe.data) {
+    const samples = col.samples ?? [];
+    const dateFields = new Set(col.fields.filter(f => f.type === 'date').map(f => f.id));
+    for (let i = 0; i < samples.length; i++) {
+      const values: Record<string, Scalar> = {};
+      for (const [k, v] of Object.entries(samples[i])) {
+        values[k] = dateFields.has(k) && v === 'today' ? today : v;
+      }
+      const created_at = new Date(now.getTime() - (samples.length - 1 - i) * 60_000).toISOString();
+      out.push({ id: `sample:${col.id}:${i}`, collection: col.id, values, created_at });
+    }
+  }
+  return out;
+}
+
+export function runActions(
+  context: Context,
+  actions: readonly Action[],
+): { state: Record<string, Scalar>; add: { collection: string; values: Record<string, Scalar> }[] } {
+  const today = localDay(context.now);
+  const statesById = new Map(context.recipe.state.map(s => [s.id, s]));
+  const collectionsById = new Map(context.recipe.data.map(c => [c.id, c]));
+  let nextState: Record<string, Scalar> = { ...context.state };
+  let cur: Context = { ...context, state: nextState };
+  const add: { collection: string; values: Record<string, Scalar> }[] = [];
+
+  for (const action of actions) {
+    switch (action.do) {
+      case 'set': {
+        const def = statesById.get(action.state);
+        const val = valueOf(cur, action.to);
+        if (def && val !== null && matchesType(def, val)) {
+          nextState = { ...nextState, [action.state]: val };
+          cur = { ...context, state: nextState };
+        }
+        break;
+      }
+      case 'add_to': {
+        const prev = typeof nextState[action.state] === 'number' ? (nextState[action.state] as number) : 0;
+        const next = prev + action.amount;
+        if (Number.isFinite(next)) {
+          nextState = { ...nextState, [action.state]: next };
+          cur = { ...context, state: nextState };
+        }
+        break;
+      }
+      case 'toggle': {
+        nextState = { ...nextState, [action.state]: !Boolean(nextState[action.state]) };
+        cur = { ...context, state: nextState };
+        break;
+      }
+      case 'add_entry': {
+        const col = collectionsById.get(action.to);
+        const fieldMap = new Map(col?.fields.map(f => [f.id, f]) ?? []);
+        const values: Record<string, Scalar> = {};
+        for (const [key, expr] of Object.entries(action.values)) {
+          let val = valueOf(cur, expr);
+          if (fieldMap.get(key)?.type === 'date' && val === 'today') {
+            val = today;
+          }
+          values[key] = val;
+        }
+        add.push({ collection: action.to, values });
+        break;
+      }
+    }
+  }
+
+  return { state: nextState, add };
+}

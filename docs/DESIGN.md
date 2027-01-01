@@ -48,6 +48,8 @@ Modules may contribute dated open items and name a write operation to complete t
 
 Modules may export a calendar range read and a window label for opening their add form with a proposed local date and time. The generated registries discover both. The checked window bridge reads only the active profile, returning at most 1,000 items from a range of at most 62 days in time order, with the full count and any partial failure. Calendar uses local days and opens module pages through the shell's unsaved-changes check. Calendar reads are outside the AI gateway.
 
+A module's window entry may also export an optional `useWidgets(token)` hook that returns runtime widgets (`LiveWidget[]`) with their own cell sizes. The generated window registry passes it on, and Home calls each hook in a fixed order alongside fixed widgets without naming any module.
+
 ### Changes
 
 After a successful draft, write or external operation from the window or AI gateway, core sends a `data-changed` event with only the module ID. It groups changes within one event-loop turn by module and only sends for the active profile. Pages can refresh when their module changes or the window becomes visible. Returning to a page shows its last data at once. They keep showing the current data during refresh and report errors alongside it. Equal results leave the view unchanged, and late results from superseded requests or closed pages are discarded.
@@ -85,7 +87,7 @@ One chat panel and one tool gateway, with one adapter per provider. The user pic
 
 - Each open profile has one chat session. A conversation stays in memory and is lost when the profile or app closes. Switching profiles cancels replies and browser sign-in, closes the loopback callback server, and drops late events.
 - ChatGPT credentials are stored atomically in the profile's encrypted `secrets.bin`. With secure storage unavailable, credentials stay in memory until the app closes and the status reports it. Unreadable credentials are set aside on reconnect.
-- ChatGPT asks the profile gateway for tools at the start of each reply. It processes at most five tool rounds, with two minutes per round excluding time waiting for approval. A message can contain up to 20,000 characters. Overlong history requires a new conversation.
+- ChatGPT asks the profile gateway for tools at the start of each reply. It processes at most twelve tool rounds, so that it can correct a widget draft, with five minutes per round excluding time waiting for approval. A message can contain up to 20,000 characters. Overlong history requires a new conversation.
 - Test origins are accepted only in unpackaged builds and only on HTTP loopback at `127.0.0.1`.
 - The non-modal Assistant panel sits at the end side of the workspace (covering the page area under 60rem) and stays mounted while the profile is open. Replies render as plain text, and an unsent message counts as unsaved only when closing the app or switching profiles.
 
@@ -100,6 +102,9 @@ Arranging happens on the dashboard: the user clicks Customize, moves or hides wi
 - Extra AI tools here: list components, read draft, save draft, check draft, show preview.
 - Drafts use sample data unless the user allows real data.
 - Widgets with code written by an AI are a later step and need their own design review.
+
+### Playground
+The Playground lets users start from built-in examples or work with the assistant on checked JSON widget recipes. Drafts preview at their real Home size using a local copy of sample data (or read-only saved data once on Home), and nothing reaches Home until the user presses "Add to dashboard" or "Update on dashboard" for the exact draft on screen. Each widget on Home renders inside an error boundary, keeps its own entries and debounced kept state, stays stored when hidden, and can be deleted for good only after confirmation.
 
 ## 7. Home
 - Home uses a 12-column grid with 2rem rows. In Customize, pointer and keyboard controls move or resize widgets in cells, pushing collisions down and preserving gaps. Under 56rem, widgets stack in row and column order at natural height, with move and resize disabled.

@@ -1,4 +1,89 @@
 import { test, expect, _electron as electron } from '@playwright/test';
+import { fakeChatGPT } from './chatgpt-fake.mjs';
+
+test('docks the assistant with its draft and remembers the keyboard resize after reload', async ({}, testInfo) => {
+  const fake = await fakeChatGPT();
+  const app = await electron.launch({
+    args: [`--user-data-dir=${testInfo.outputPath('data')}`, 'out/electron/main.mjs'],
+    env: {
+      ...process.env,
+      DASHBOARD_CHATGPT_AUTH_ORIGIN: fake.origin,
+      DASHBOARD_CHATGPT_API_ORIGIN: fake.origin,
+    },
+  });
+  try {
+    const page = await app.firstWindow();
+    await app.evaluate(({ BrowserWindow, shell }, origin) => {
+      BrowserWindow.getAllWindows()[0].setSize(1280, 900);
+      shell.openExternal = async (address: string) => {
+        if (new URL(address).origin !== origin) throw new Error('Only the stand-in service may be opened');
+        const response = await fetch(address, { redirect: 'error' });
+        if (!response.ok) throw new Error(`Unexpected status ${response.status}`);
+      };
+    }, fake.origin);
+    await page.getByLabel('Profile name').fill('Personal');
+    await page.getByRole('button', { name: 'Create profile' }).click();
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    const assistant = page.getByRole('navigation').getByRole('button', { name: 'Assistant', exact: true });
+    await assistant.click();
+    const panel = page.getByRole('complementary', { name: 'Assistant' });
+    await panel.getByRole('button', { name: 'Connect ChatGPT', exact: true }).click();
+    const message = panel.getByLabel('Message');
+    await message.fill('An unfinished thought');
+    const move = panel.getByRole('button', { name: 'Move to the bottom' });
+    await move.click();
+    await expect(message).toHaveValue('An unfinished thought');
+    await expect(panel.getByRole('button', { name: 'Move to the side' })).toBeFocused();
+    const resize = panel.getByRole('separator', { name: 'Resize assistant panel' });
+    await expect(resize).toHaveAttribute('aria-orientation', 'horizontal');
+    const size = Number(await resize.getAttribute('aria-valuenow')) + 16;
+    await resize.press('ArrowUp');
+    await expect(resize).toHaveAttribute('aria-valuenow', String(size));
+    await expect(panel).toHaveCSS('height', `${size}px`);
+    await expect(message).toHaveValue('An unfinished thought');
+
+    await expect.poll(() => page.evaluate(async () => {
+      const profiles = await window.dashboard.listProfiles();
+      if (!profiles.ok || !profiles.value.active) return undefined;
+      const stored = await window.dashboard.readPreferences(profiles.value.active.token);
+      return stored.ok ? stored.value.assistantBottomHeight : undefined;
+    })).toBe(size);
+    const nav = page.getByRole('navigation');
+    const calendar = nav.getByRole('button', { name: 'Calendar', exact: true });
+    await nav.getByRole('button', { name: 'Notes', exact: true }).click();
+    await page.getByLabel('Note body').fill('Unfinished note');
+    await panel.getByRole('button', { name: 'Make large', exact: true }).click();
+    await calendar.click();
+    const leave = page.getByRole('dialog', { name: 'Leave without saving?' });
+    await leave.getByRole('button', { name: 'Stay', exact: true }).click();
+    await expect(panel.getByRole('button', { name: 'Make normal again' })).toBeVisible();
+    await expect(calendar).not.toHaveAttribute('aria-current', 'page');
+    await calendar.click();
+    await leave.getByRole('button', { name: 'Leave', exact: true }).click();
+    await expect(calendar).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('main')).toBeVisible();
+    await expect(resize).toBeVisible();
+    await expect(message).toHaveValue('An unfinished thought');
+
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 900));
+    await expect(resize).toBeHidden();
+    await nav.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(panel).toBeHidden();
+    await expect(page.getByRole('main')).toBeVisible();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
+    await assistant.click();
+    await expect(message).toHaveValue('An unfinished thought');
+    await message.clear();
+    await page.reload();
+    await assistant.click();
+    await expect(resize).toHaveAttribute('aria-orientation', 'horizontal');
+    await expect(panel).toHaveCSS('height', `${size}px`);
+  } finally {
+    await app.close();
+    fake.close();
+  }
+  expect(fake.errors).toEqual([]);
+});
 
 test('opens a note from search after checking for unsaved edits', async ({}, testInfo) => {
   const app = await electron.launch({

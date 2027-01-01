@@ -154,9 +154,15 @@ function createSprite(shape: Exclude<BackdropShape, 'flame'>, color: string, mod
     ctx.fill();
   } else if (shape === 'ember') {
     const grad = ctx.createRadialGradient(half, half, 0, half, half, half * 0.9);
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.35, color);
-    grad.addColorStop(1, 'transparent');
+    if (mode === 'light') {
+      grad.addColorStop(0, '#7a1604');
+      grad.addColorStop(0.45, color);
+      grad.addColorStop(1, 'transparent');
+    } else {
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.35, color);
+      grad.addColorStop(1, 'transparent');
+    }
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(half, half, half * 0.9, 0, Math.PI * 2);
@@ -219,10 +225,28 @@ function buildFlameLut(colors: readonly string[], mode: Mode): Uint8ClampedArray
   return lut;
 }
 
-function createFlameField(layer: BackdropLayer, width: number, height: number, seed: number, mode: Mode): FlameField {
+function flameDimensions(width: number, height: number, scale: number) {
   const aspect = width / Math.max(1, height);
-  const cols = Math.max(96, Math.min(240, Math.round(Math.sqrt(32400 * aspect))));
-  const rows = Math.max(54, Math.min(160, Math.round(cols / aspect)));
+  const baseCols = Math.max(96, Math.min(240, Math.round(Math.sqrt(32400 * aspect))));
+  const baseRows = Math.max(54, Math.min(160, Math.round(baseCols / aspect)));
+  return {
+    cols: Math.max(32, Math.round(baseCols * scale)),
+    rows: Math.max(24, Math.round(baseRows * scale)),
+  };
+}
+
+function resizeFlameField(field: FlameField, width: number, height: number, scale: number) {
+  const { cols, rows } = flameDimensions(width, height, scale);
+  if (field.cols === cols && field.rows === rows) return;
+  field.cols = cols;
+  field.rows = rows;
+  field.canvas.width = cols;
+  field.canvas.height = rows;
+  field.image = field.ctx.createImageData(cols, rows);
+}
+
+function createFlameField(layer: BackdropLayer, width: number, height: number, seed: number, mode: Mode, scale = 1): FlameField {
+  const { cols, rows } = flameDimensions(width, height, scale);
   const canvas = document.createElement('canvas');
   canvas.width = cols;
   canvas.height = rows;
@@ -329,17 +353,22 @@ function spawnPiece(
   rng: () => number,
   initial: boolean,
 ): Piece {
-  const life = layer.life[0] + rng() * (layer.life[1] - layer.life[0]);
+  let life = layer.life[0] + rng() * (layer.life[1] - layer.life[0]);
   const size = layer.size[0] + rng() * (layer.size[1] - layer.size[0]);
   const speed = layer.speed * (0.75 + rng() * 0.5);
   const x = rng() * width;
   let y = rng() * height;
   if (layer.from === 'bottom') y = height + size * 0.35;
   else if (layer.from === 'top') y = -size * 0.35;
+  const fall = -Math.cos((layer.direction * Math.PI) / 180) * speed;
+  // What falls from the top crosses the whole window, however tall it is.
+  if (layer.from === 'top' && fall > 1) life = Math.max(life, (height + size) / fall);
+  const age = initial ? rng() * life : 0;
+  if (layer.from !== 'everywhere') y += fall * age;
   return {
     x,
     y,
-    age: initial ? rng() * life : 0,
+    age,
     life,
     size,
     speed,
@@ -379,6 +408,28 @@ function createLayers(backdrop: Backdrop, width: number, height: number, mode: M
       rng,
     };
   });
+}
+
+function resizeLayers(
+  states: readonly LayerState[],
+  oldWidth: number,
+  oldHeight: number,
+  newWidth: number,
+  newHeight: number,
+  flameScale: number,
+) {
+  const sx = newWidth / Math.max(1, oldWidth);
+  const sy = newHeight / Math.max(1, oldHeight);
+  for (const state of states) {
+    if (state.kind === 'flame') {
+      resizeFlameField(state, newWidth, newHeight, flameScale);
+    } else {
+      for (const piece of state.pieces) {
+        piece.x *= sx;
+        piece.y *= sy;
+      }
+    }
+  }
 }
 
 function fadeAlpha(fade: BackdropLayer['fade'], progress: number, phase: number): number {
@@ -480,7 +531,8 @@ function drawLayers(
       const progress = Math.max(0, Math.min(1, piece.age / piece.life));
       const alpha = fadeAlpha(layer.fade, progress, piece.phase);
       if (alpha <= 0.01) continue;
-      const size = Math.max(1, piece.size * (1 + (layer.grow / 100) * progress));
+      const baseSize = Math.max(1, piece.size * (1 + (layer.grow / 100) * progress));
+      const size = layer.shape === 'ember' && mode === 'light' ? baseSize * 1.45 : baseSize;
       const spriteIndex = Math.min(COLOR_STEPS - 1, Math.floor(progress * COLOR_STEPS));
       const sprite = sprites[spriteIndex];
       target.globalAlpha = alpha;
@@ -528,28 +580,39 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
     if (!glowCtx) return;
 
     const reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const forcedQuery = window.matchMedia('(forced-colors: active)');
     let width = Math.max(1, window.innerWidth);
     let height = Math.max(1, window.innerHeight);
     let dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
     let budget = 1;
+    let flameScale = 1;
     let halvings = 0;
     let frameTimes: number[] = [];
     let rafId = 0;
     let lastTime = 0;
     let lastDraw = 0;
+    let pendingResize = false;
+    let hasDrawn = false;
 
     function resizeCanvas() {
-      width = Math.max(1, window.innerWidth);
-      height = Math.max(1, window.innerHeight);
-      dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      const nextWidth = Math.max(1, window.innerWidth);
+      const nextHeight = Math.max(1, window.innerHeight);
+      const nextDpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      const changed = nextWidth !== width || nextHeight !== height || nextDpr !== dpr;
+      const oldWidth = width;
+      const oldHeight = height;
+      width = nextWidth;
+      height = nextHeight;
+      dpr = nextDpr;
       canvas!.width = Math.round(width * dpr);
       canvas!.height = Math.round(height * dpr);
       glowCanvas.width = Math.max(1, Math.round(width * GLOW_SCALE));
       glowCanvas.height = Math.max(1, Math.round(height * GLOW_SCALE));
+      return { changed, oldWidth, oldHeight };
     }
 
     resizeCanvas();
-    let states = createLayers(backdrop, width, height, mode);
+    const states = createLayers(backdrop, width, height, mode);
 
     for (let i = 0; i < 60; i++) {
       stepLayers(states, 0.15, 1, width, height, budget);
@@ -559,12 +622,26 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
       return motion === 'off' || reducedQuery.matches;
     }
 
+    function isSuspended(): boolean {
+      return document.hidden || forcedQuery.matches;
+    }
+
     function speedFactor(): number {
       return motion === 'lively' ? 1 : 0.6;
     }
 
+    function applyPendingResize(): boolean {
+      if (!pendingResize) return false;
+      pendingResize = false;
+      const { changed, oldWidth, oldHeight } = resizeCanvas();
+      if (changed) resizeLayers(states, oldWidth, oldHeight, width, height, flameScale);
+      return changed;
+    }
+
     function renderOnce() {
+      if (isSuspended()) return;
       drawLayers(ctx!, glowCanvas, glowCtx!, states, width, height, dpr, budget, mode);
+      hasDrawn = true;
     }
 
     function stopLoop() {
@@ -578,7 +655,12 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
 
     function tick(now: number) {
       rafId = 0;
-      if (document.hidden || isStatic()) return;
+      if (isSuspended()) return;
+      const resized = applyPendingResize();
+      if (isStatic()) {
+        if (resized || !hasDrawn) renderOnce();
+        return;
+      }
       if (lastDraw && now - lastDraw < FRAME_MS) {
         rafId = window.requestAnimationFrame(tick);
         return;
@@ -589,7 +671,7 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
 
       const start = performance.now();
       if (dt > 0) stepLayers(states, dt, speedFactor(), width, height, budget);
-      drawLayers(ctx!, glowCanvas, glowCtx!, states, width, height, dpr, budget, mode);
+      renderOnce();
       const elapsed = performance.now() - start;
 
       if (halvings < 2) {
@@ -600,6 +682,10 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
           if (avg > BUDGET_LIMIT_MS) {
             halvings++;
             budget *= 0.5;
+            flameScale *= 0.7;
+            for (const state of states) {
+              if (state.kind === 'flame') resizeFlameField(state, width, height, flameScale);
+            }
           }
         }
       }
@@ -609,31 +695,34 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
 
     function syncRunning() {
       stopLoop();
-      renderOnce();
-      if (!document.hidden && !isStatic()) {
-        rafId = window.requestAnimationFrame(tick);
+      if (isSuspended()) return;
+      const resized = applyPendingResize();
+      if (isStatic()) {
+        if (resized || !hasDrawn) renderOnce();
+        return;
       }
+      if (resized || !hasDrawn) renderOnce();
+      rafId = window.requestAnimationFrame(tick);
     }
 
     function onResize() {
-      resizeCanvas();
-      states = createLayers(backdrop!, width, height, mode);
-      for (let i = 0; i < 60; i++) {
-        stepLayers(states, 0.15, 1, width, height, budget);
-      }
-      renderOnce();
+      pendingResize = true;
+      if (isSuspended()) return;
+      if (!rafId) rafId = window.requestAnimationFrame(tick);
     }
 
     syncRunning();
     window.addEventListener('resize', onResize);
     document.addEventListener('visibilitychange', syncRunning);
     reducedQuery.addEventListener('change', syncRunning);
+    forcedQuery.addEventListener('change', syncRunning);
 
     return () => {
       stopLoop();
       window.removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', syncRunning);
       reducedQuery.removeEventListener('change', syncRunning);
+      forcedQuery.removeEventListener('change', syncRunning);
     };
   }, [backdrop, motion, mode]);
 

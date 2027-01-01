@@ -166,10 +166,14 @@ test('themes upgrade, validate, stay with their profile, and check readability',
     assert.equal(backdropSchema.safeParse(preset).success, true);
   }
   const baseLayer = backdropPresets.fire.layers[0];
+  const flameLayer = backdropPresets.fire.layers[1];
   for (const invalidBackdrop of [
     { strength: 101, layers: [baseLayer] },
     { strength: 50, layers: [] },
     { strength: 50, layers: [baseLayer, baseLayer, baseLayer, baseLayer] },
+    { strength: 50, layers: [flameLayer, flameLayer] },
+    { strength: 50, layers: [{ ...flameLayer, size: [4, 40] }] },
+    { strength: 50, layers: [{ ...flameLayer, size: [10, 101] }] },
     { strength: 50, layers: [{ ...baseLayer, amount: 150 }, { ...baseLayer, amount: 101 }] },
     { strength: 50, layers: [{ ...baseLayer, amount: 151 }] },
     { strength: 50, layers: [{ ...baseLayer, size: [40, 20] }] },

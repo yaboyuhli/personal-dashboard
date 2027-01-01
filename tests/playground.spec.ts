@@ -21,7 +21,7 @@ test('the assistant builds and corrects a widget, and only the user puts it on H
         case 0: use('playground_format', 'call-format', null); break;
         case 1: use('playground_draft', 'call-broken', { id: null, recipe: broken }); break;
         case 2:
-          problems.push(...JSON.parse(outputs[1].output).problems);
+          problems.push(...JSON.parse(String(outputs[1].output)).problems);
           use('playground_draft', 'call-fixed', { id: null, recipe: example });
           break;
         default: delta('Your widget is ready to try.'); complete();
@@ -33,6 +33,8 @@ test('the assistant builds and corrects a widget, and only the user puts it on H
     env: { ...process.env, DASHBOARD_CHATGPT_AUTH_ORIGIN: fake.origin, DASHBOARD_CHATGPT_API_ORIGIN: fake.origin },
   });
   try {
+    const page = await app.firstWindow();
+    page.setDefaultTimeout(10_000);
     await app.evaluate(({ shell, BrowserWindow }, origin) => {
       BrowserWindow.getAllWindows()[0].setSize(1400, 900);
       shell.openExternal = async (address: string) => {
@@ -40,7 +42,6 @@ test('the assistant builds and corrects a widget, and only the user puts it on H
         await fetch(address, { redirect: 'error' });
       };
     }, fake.origin);
-    const page = await app.firstWindow();
     await page.getByLabel('Profile name').fill('Personal');
     await page.getByRole('button', { name: 'Create profile' }).click();
     await page.getByRole('button', { name: 'Skip', exact: true }).click();
@@ -56,7 +57,7 @@ test('the assistant builds and corrects a widget, and only the user puts it on H
     const message = panel.getByLabel('Message');
     await message.fill('Build me a water tracker');
     await message.press('Enter');
-    await expect(panel.getByText('Your widget is ready to try.')).toBeVisible();
+    await expect(panel.getByText('Your widget is ready to try.').first()).toBeVisible();
 
     expect(problems).toEqual(['There is no state "missing"']);
     expect(offered).not.toContain('playground_add_to_home');

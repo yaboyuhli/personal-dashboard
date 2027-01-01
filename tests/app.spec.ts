@@ -502,6 +502,7 @@ test('builds a Playground widget, keeps entries across restart, hides and restor
   const first = await launch();
   try {
     const page = await first.firstWindow();
+    page.setDefaultTimeout(10_000);
     await first.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
     await page.getByLabel('Profile name').fill('Personal');
     await page.getByRole('button', { name: 'Create profile' }).click();
@@ -544,12 +545,12 @@ test('builds a Playground widget, keeps entries across restart, hides and restor
     // Hide it on Home and bring it back
     await page.getByRole('button', { name: 'Customize' }).click();
     await page.getByRole('button', { name: 'Hide Habit Week' }).click();
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('button', { name: 'Save layout' }).click();
     await expect(widget).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Customize' }).click();
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('button', { name: 'Add back' }).click();
+    await page.getByRole('button', { name: 'Save layout' }).click();
     await expect(widget.getByText('Evening walk')).toBeVisible();
 
     // Delete for good in Playground

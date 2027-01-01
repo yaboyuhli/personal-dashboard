@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { backdropPresets, backdropSchema, type Backdrop } from './backdrop.ts';
 import { themeText } from './theme-text.ts';
 
 export const fontNames = ['sans', 'serif', 'rounded', 'mono', 'elegant', 'clean'] as const;
@@ -29,10 +30,11 @@ export const themeSchema = z.strictObject({
   textFont: z.enum(fontNames),
   radius: z.number().int().min(0).max(radiusLimit),
   glow: z.number().int().min(0).max(glowLimit),
+  backdrop: backdropSchema.optional(),
 });
 export type Theme = z.infer<typeof themeSchema>;
 export type Palette = Theme['light'];
-const builtInIds = ['calm', 'plum', 'forest', 'sand'] as const;
+const builtInIds = ['calm', 'plum', 'forest', 'sand', 'ember', 'night'] as const;
 const ownId = z.uuid();
 export const themeCollectionSchema = z.strictObject({
   active: z.union([z.enum(builtInIds), ownId]),
@@ -47,8 +49,11 @@ function colors(background: string, card: string, text: string, accent: string, 
 }
 
 function preset(name: string, light: Palette, dark: Palette, headingFont: Theme['headingFont'],
-  textFont: Theme['textFont'], radius: number, glow: number): Theme {
-  return themeSchema.parse({ version: 1, name, light, dark, headingFont, textFont, radius, glow });
+  textFont: Theme['textFont'], radius: number, glow: number, backdrop?: Backdrop): Theme {
+  return themeSchema.parse({
+    version: 1, name, light, dark, headingFont, textFont, radius, glow,
+    ...(backdrop ? { backdrop } : {}),
+  });
 }
 
 export const builtInThemes = [
@@ -64,6 +69,14 @@ export const builtInThemes = [
   { id: 'sand', theme: preset(themeText.presets.sand,
     colors('#f7ecdb', '#fffaec', '#30251a', '#833f19', '#cf8741'),
     colors('#241b13', '#35291b', '#fff1dc', '#ffc07e', '#ca8646'), 'mono', 'sans', 4, 5) },
+  { id: 'ember', theme: preset(themeText.presets.ember,
+    colors('#fbf5ee', '#fffbf6', '#2b1912', '#9e3b18', '#d96b27'),
+    colors('#120d0b', '#1e1613', '#faf0e6', '#ff9a52', '#e85d22'), 'elegant', 'clean', 12, 14,
+    backdropPresets.fire) },
+  { id: 'night', theme: preset(themeText.presets.night,
+    colors('#eef4fc', '#f8fbff', '#13203d', '#2c56a8', '#5a86d6'),
+    colors('#0b1021', '#141c36', '#eef3ff', '#8bb4ff', '#6e8fff'), 'clean', 'sans', 14, 16,
+    backdropPresets.stars) },
 ];
 
 export function activeTheme(value: ThemeCollection) {

@@ -68,6 +68,18 @@ main {
   background-repeat: no-repeat;
 }
 
+:root[data-backdrop='true'] main {
+  background-image: none;
+}
+
+:root[data-backdrop='true'] main > .page-view:not(:has(> .home)) {
+  padding: var(--space-5);
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
 @media (forced-colors: active) {
   main {
     background-image: none;
@@ -272,7 +284,25 @@ nav[data-searching] .nav-search-trigger {
   }
 }
 
+.workspace-backdrop {
+  position: fixed;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  z-index: 0;
+  pointer-events: none;
+  opacity: var(--backdrop-opacity, 0);
+}
+
+@media (forced-colors: active) {
+  .workspace-backdrop {
+    display: none;
+  }
+}
+
 .workspace-frame {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   block-size: 100vh;

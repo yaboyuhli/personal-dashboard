@@ -1,5 +1,8 @@
 import { useState, type CSSProperties } from 'react';
 import {
+  backdropPresetNames, backdropPresets, matchBackdropPreset, scaleBackdrop, type Backdrop,
+} from '../shared/backdrop.ts';
+import {
   activeTheme, builtInThemes, checkReadability, defaultThemes, fontNames, glowLimit, modes, radiusLimit,
   themeLimit, themeSchema, type Mode, type Palette, type Theme, type ThemeCollection,
 } from '../shared/themes.ts';
@@ -16,7 +19,14 @@ export function Themes({ token, value, change, preview, mode, disabled }: {
   mode: Mode;
   disabled: boolean;
 }) {
-  const [draft, setDraft] = useState<{ id: string; theme: Theme; mode: Mode }>();
+  const [draft, setDraft] = useState<{
+    id: string;
+    theme: Theme;
+    mode: Mode;
+    backdropBase?: Backdrop;
+    speedPct: number;
+    amountPct: number;
+  }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   useUnsaved(!!draft);
@@ -63,10 +73,23 @@ export function Themes({ token, value, change, preview, mode, disabled }: {
     </div>
     {!draft && <div className="theme-actions">
       <button type="button" disabled={locked || value.themes.length >= themeLimit} onClick={() =>
-        update({ id: crypto.randomUUID(), mode, theme: { ...current.theme, name: t.copyName(current.theme.name) } })
+        update({
+          id: crypto.randomUUID(),
+          mode,
+          theme: { ...current.theme, name: t.copyName(current.theme.name) },
+          backdropBase: current.theme.backdrop,
+          speedPct: 100,
+          amountPct: 100,
+        })
       }>{t.copy}</button>
       {owned && <>
-        <button type="button" disabled={locked} onClick={() => update({ ...current, mode })}>{t.edit}</button>
+        <button type="button" disabled={locked} onClick={() => update({
+          ...current,
+          mode,
+          backdropBase: current.theme.backdrop,
+          speedPct: 100,
+          amountPct: 100,
+        })}>{t.edit}</button>
         <button type="button" disabled={locked} onClick={() => {
           if (window.confirm(t.confirm(current.theme.name))) void save({
             active: defaultThemes.active, themes: value.themes.filter(({ id }) => id !== current.id),
@@ -109,6 +132,75 @@ export function Themes({ token, value, change, preview, mode, disabled }: {
             update({ ...draft, theme: { ...draft.theme, [key]: event.target.valueAsNumber } })
           } />
       </label>)}
+      {(() => {
+        const choice = matchBackdropPreset(draft.theme.backdrop);
+        const currentBackdrop = draft.theme.backdrop;
+        const base = draft.backdropBase ?? currentBackdrop;
+        return <>
+          <label>{t.backdrop}
+            <select disabled={locked} value={choice} onChange={event => {
+              const nextChoice = event.target.value;
+              if (nextChoice === 'none') {
+                const { backdrop: _, ...rest } = draft.theme;
+                update({ ...draft, theme: rest, backdropBase: undefined, speedPct: 100, amountPct: 100 });
+                return;
+              }
+              const presetName = backdropPresetNames.find(name => name === nextChoice);
+              if (presetName) {
+                const nextBackdrop = backdropPresets[presetName];
+                update({
+                  ...draft,
+                  theme: { ...draft.theme, backdrop: nextBackdrop },
+                  backdropBase: nextBackdrop,
+                  speedPct: 100,
+                  amountPct: 100,
+                });
+              }
+            }}>
+              <option value="none">{t.backdrops.none}</option>
+              {backdropPresetNames.map(name => <option key={name} value={name}>{t.backdrops[name]}</option>)}
+              {choice === 'custom' && <option value="custom">{t.backdrops.custom}</option>}
+            </select>
+          </label>
+          {currentBackdrop && base && <>
+            <label>{t.backdropStrength} {Math.round(currentBackdrop.strength)}
+              <input type="range" disabled={locked} min={0} max={100}
+                value={Math.round(currentBackdrop.strength)} onChange={event => update({
+                  ...draft,
+                  theme: { ...draft.theme, backdrop: { ...currentBackdrop, strength: event.target.valueAsNumber } },
+                })} />
+            </label>
+            <label>{t.backdropSpeed} {draft.speedPct}%
+              <input type="range" disabled={locked} min={25} max={200} value={draft.speedPct}
+                onChange={event => {
+                  const speedPct = event.target.valueAsNumber;
+                  update({
+                    ...draft,
+                    speedPct,
+                    theme: {
+                      ...draft.theme,
+                      backdrop: scaleBackdrop(base, speedPct / 100, draft.amountPct / 100, currentBackdrop.strength),
+                    },
+                  });
+                }} />
+            </label>
+            <label>{t.backdropAmount} {draft.amountPct}%
+              <input type="range" disabled={locked} min={25} max={150} value={draft.amountPct}
+                onChange={event => {
+                  const amountPct = event.target.valueAsNumber;
+                  update({
+                    ...draft,
+                    amountPct,
+                    theme: {
+                      ...draft.theme,
+                      backdrop: scaleBackdrop(base, draft.speedPct / 100, amountPct / 100, currentBackdrop.strength),
+                    },
+                  });
+                }} />
+            </label>
+          </>}
+        </>;
+      })()}
       <div aria-live="polite">
         {problems.length > 0 && <ul>{problems.map(({ mode, role, key, suggestion }) =>
           <li key={mode + role}>{t.problem(t.modes[mode], t.roles[role])}{' '}

@@ -19,6 +19,7 @@ import { UnsavedContext } from './unsaved.ts';
 import { Welcome } from './welcome.tsx';
 import { activeTheme, defaultThemes, themeCollectionSchema, type Mode, type Theme } from '../shared/themes.ts';
 import { applyTheme } from './apply-theme.ts';
+import { BackdropCanvas } from './backdrop.tsx';
 import { Themes } from './themes.tsx';
 import { themeText } from '../shared/theme-text.ts';
 import './fonts.css';
@@ -382,6 +383,10 @@ function Workspace({ token, name, controls }: {
   }, [token]);
 
   const mode = controls.resolveAppearance(preferences.appearance);
+  const chosenTheme = activeTheme(themes);
+  const previewTheme = selected === 'settings' ? draft : undefined;
+  const shownTheme = previewTheme?.theme ?? chosenTheme.theme;
+  const shownMode = previewTheme?.mode ?? (selected === 'settings' ? setupMode : undefined) ?? mode;
 
   useLayoutEffect(() => {
     document.documentElement.dataset.motion = preferences.motion;
@@ -389,12 +394,8 @@ function Workspace({ token, name, controls }: {
 
   useLayoutEffect(() => {
     if (welcome === 'loading') return;
-    const chosen = activeTheme(themes);
-    const preview = selected === 'settings' ? draft : undefined;
-    applyTheme(preview?.theme ?? chosen.theme,
-      preview?.mode ?? (selected === 'settings' ? setupMode : undefined) ?? mode,
-      !preview && chosen.id === 'calm');
-  }, [draft, mode, selected, setupMode, themes, welcome]);
+    applyTheme(shownTheme, shownMode, !previewTheme && chosenTheme.id === 'calm');
+  }, [chosenTheme.id, previewTheme, shownMode, shownTheme, welcome]);
 
   useLayoutEffect(() => {
     if (welcome === 'done') main.current?.focus();
@@ -506,6 +507,7 @@ function Workspace({ token, name, controls }: {
 
   return (
     <UnsavedContext.Provider value={report}>
+      {welcome !== 'loading' && <BackdropCanvas backdrop={shownTheme.backdrop} motion={preferences.motion} mode={shownMode} />}
       <div className="workspace-frame">
         <div className="workspace" inert={welcome !== 'done'} data-starting={welcome === 'loading' || undefined}>
           <div className="nav-slot">

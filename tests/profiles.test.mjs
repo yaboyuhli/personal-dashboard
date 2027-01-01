@@ -9,7 +9,8 @@ import { z } from 'zod';
 import { moduleDatabase } from '../src/core/database.ts';
 import { Profiles } from '../src/core/profiles.ts';
 import { changeHomeWidget, defaultHomeLayout, mergeHomeLayout, setHomeWidgetHidden } from '../src/shared/home-layout.ts';
-import { builtInThemes, checkReadability, contrast, defaultThemes, pageGlow, suggestColor } from '../src/shared/themes.ts';
+import { backdropPresets, backdropSchema } from '../src/shared/backdrop.ts';
+import { builtInThemes, checkReadability, contrast, defaultThemes, pageGlow, suggestColor, themeSchema } from '../src/shared/themes.ts';
 
 test('profile preferences upgrade, validate, and stay with their profile', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
@@ -156,6 +157,32 @@ test('themes upgrade, validate, stay with their profile, and check readability',
   assert.ok(pageGlow(plain, 100, ['#767676']) < 2);
   const suggestion = suggestColor('#cccccc', ['#ffffff']);
   assert.ok(suggestion && contrast(suggestion, '#ffffff') >= 4.5);
+
+  // Moving backdrop validation and presets
+  const withoutBackdrop = { ...builtInThemes[1].theme };
+  delete withoutBackdrop.backdrop;
+  assert.equal(themeSchema.safeParse(withoutBackdrop).success, true);
+  for (const preset of Object.values(backdropPresets)) {
+    assert.equal(backdropSchema.safeParse(preset).success, true);
+  }
+  const baseLayer = backdropPresets.fire.layers[0];
+  const flameLayer = backdropPresets.fire.layers[1];
+  for (const invalidBackdrop of [
+    { strength: 101, layers: [baseLayer] },
+    { strength: 50, layers: [] },
+    { strength: 50, layers: [baseLayer, baseLayer, baseLayer, baseLayer] },
+    { strength: 50, layers: [flameLayer, flameLayer] },
+    { strength: 50, layers: [{ ...flameLayer, size: [4, 40] }] },
+    { strength: 50, layers: [{ ...flameLayer, size: [10, 101] }] },
+    { strength: 50, layers: [{ ...baseLayer, amount: 150 }, { ...baseLayer, amount: 101 }] },
+    { strength: 50, layers: [{ ...baseLayer, amount: 151 }] },
+    { strength: 50, layers: [{ ...baseLayer, size: [40, 20] }] },
+    { strength: 50, layers: [{ ...baseLayer, life: [5, 2] }] },
+    { strength: 50, layers: [{ ...baseLayer, colors: [] }] },
+    { strength: 50, layers: [{ ...baseLayer, colors: ['#111111', '#222222', '#333333', '#444444', '#555555'] }] },
+    { strength: 50, layers: [{ ...baseLayer, shape: 'square' }] },
+    { strength: 50, layers: [baseLayer], extra: true },
+  ]) assert.equal(backdropSchema.safeParse(invalidBackdrop).success, false);
 });
 
 test('Home layouts upgrade, validate, merge, and stay with their profile', async t => {

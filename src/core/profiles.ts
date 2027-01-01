@@ -7,6 +7,7 @@ import type { ActiveProfile, CallResult, ErrorCode, PendingApproval, Permission,
 import type { Database } from '../shared/database.ts';
 import type { RegisteredOperation } from '../shared/modules.ts';
 import { searchQueryLimit, type SearchContribution, type SearchResults } from '../shared/search.ts';
+import type { CalendarContribution, CalendarResults } from '../shared/calendar.ts';
 import { dueAt } from '../shared/dates.ts';
 import type { DueResults, NotificationContribution } from '../shared/notifications.ts';
 import { moduleDatabase, openDatabase } from './database.ts';
@@ -34,6 +35,16 @@ const dueItems = z.array(z.strictObject({
   id: z.string().regex(/\S/),
   title: z.string().regex(/\S/),
   due_at: dueAt,
+})).refine(items => new Set(items.map(({ id }) => id)).size === items.length);
+const calendarRange = z.strictObject({ start: dueAt, end: dueAt }).refine(({ start, end }) => {
+  const duration = Date.parse(end) - Date.parse(start);
+  return duration > 0 && duration <= 62 * 86_400_000;
+});
+const calendarItems = z.array(z.strictObject({
+  id: z.string().regex(/\S/),
+  title: z.string().regex(/\S/),
+  at: dueAt,
+  done: z.boolean(),
 })).refine(items => new Set(items.map(({ id }) => id)).size === items.length);
 const completionInput = z.json();
 const preferences = z.strictObject({
@@ -383,6 +394,32 @@ export class Profiles {
     if (this.session(token) !== session) return changed;
     return { ok: true, value: {
       hits: groups.flatMap(group => group ?? []),
+      incomplete: groups.some(group => group === null),
+    } };
+  }
+
+  async calendar(contributions: readonly { id: string; contribution: CalendarContribution }[],
+    token: unknown, input: unknown): Promise<CallResult<CalendarResults>> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const range = calendarRange.safeParse(input);
+    if (!range.success) return invalid;
+    const { start, end } = range.data;
+    const groups = await Promise.all(contributions.map(async ({ id, contribution }) => {
+      try {
+        const database = session.databases.get(id);
+        if (!database) throw new Error('Missing module database');
+        const items = calendarItems.parse(await contribution({ start, end }, database));
+        if (items.some(({ at }) => at < start || at >= end)) throw new Error('Calendar item outside range');
+        return items.map(item => ({ ...item, moduleId: id }));
+      } catch {
+        return null;
+      }
+    }));
+    if (this.session(token) !== session) return changed;
+    const items = groups.flatMap(group => group ?? []).sort((a, b) => a.at.localeCompare(b.at));
+    return { ok: true, value: {
+      items: items.slice(0, 1000), count: items.length,
       incomplete: groups.some(group => group === null),
     } };
   }

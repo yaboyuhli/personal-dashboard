@@ -17,16 +17,17 @@ try {
 import type { ComponentType } from 'react';
 import type { WidgetContribution } from '../window/widget.ts';
 
-type PageProps = { token: string; itemId?: string };
-const entries: { default: ComponentType<PageProps>; widgets?: readonly WidgetContribution[] }[] =
+type PageProps = { token: string; itemId?: string; initialDue?: string };
+const entries: { default: ComponentType<PageProps>; widgets?: readonly WidgetContribution[]; calendarAdd?: string }[] =
   [${modules.map((_, index) => `ui${index}`).join(', ')}];
 
 export const modules: {
   manifest: { id: string; navigation: number; translations: { en: Record<string, string> } };
   Page: ComponentType<PageProps>;
   widgets: readonly WidgetContribution[];
+  calendarAdd?: string;
 }[] = [
-${modules.map((_, index) => `  { manifest: manifest${index}, Page: entries[${index}].default, widgets: entries[${index}].widgets ?? [] },`).join('\n')}
+${modules.map((_, index) => `  { manifest: manifest${index}, Page: entries[${index}].default, widgets: entries[${index}].widgets ?? [], calendarAdd: entries[${index}].calendarAdd },`).join('\n')}
 ];
 modules.sort((a, b) => a.manifest.navigation - b.manifest.navigation);
 `);
@@ -34,6 +35,7 @@ modules.sort((a, b) => a.manifest.navigation - b.manifest.navigation);
   await writeFile(new URL('core.ts', directory), `${imports(['contracts', 'core'])}
 import { register } from '../shared/modules.ts';
 import type { Migrations } from '../core/profiles.ts';
+import type { CalendarContribution } from '../shared/calendar.ts';
 import type { SearchContribution } from '../shared/search.ts';
 import type { NotificationContribution } from '../shared/notifications.ts';
 
@@ -46,7 +48,7 @@ export const operationLabels: ReadonlyMap<string, string> = new Map(${JSON.strin
     .filter(([name]) => name.startsWith(data.id + '.'))),
 )});
 
-const coreEntries: { default: unknown; migrations?: readonly string[]; search?: SearchContribution; notifications?: NotificationContribution }[] =
+const coreEntries: { default: unknown; migrations?: readonly string[]; search?: SearchContribution; notifications?: NotificationContribution; calendar?: CalendarContribution }[] =
   [${modules.map((_, index) => `core${index}`).join(', ')}];
 const ids = [${modules.map(module => JSON.stringify(module.data.id)).join(', ')}];
 export const searches = ids.flatMap((id, index) => {
@@ -55,6 +57,10 @@ export const searches = ids.flatMap((id, index) => {
 });
 export const notifications = ids.flatMap((id, index) => {
   const contribution = coreEntries[index].notifications;
+  return contribution ? [{ id, contribution }] : [];
+});
+export const calendars = ids.flatMap((id, index) => {
+  const contribution = coreEntries[index].calendar;
   return contribution ? [{ id, contribution }] : [];
 });
 export const migrations: Migrations[] = ids

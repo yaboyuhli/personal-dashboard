@@ -46,6 +46,8 @@ Modules can export a core search contribution, which the generated registry disc
 
 Modules may contribute dated open items and name a write operation to complete them. The active profile's window reads up to 100 due items in time order, their full count, and the next due time, with an indication if a module's results are missing. Home and the Due dialog show the list, and reminders appear only while the app is open.
 
+Modules may export a calendar range read and a window label for opening their add form with a proposed local date and time. The generated registries discover both. The checked window bridge reads only the active profile, returning at most 1,000 items from a range of at most 62 days in time order, with the full count and any partial failure. Calendar uses local days and opens module pages through the shell's unsaved-changes check. Calendar reads are outside the AI gateway.
+
 ### Changes
 
 After a successful draft, write or external operation from the window or AI gateway, core sends a `data-changed` event with only the module ID. It groups changes within one event-loop turn by module and only sends for the active profile. Pages can refresh when their module changes or the window becomes visible. Returning to a page shows its last data at once. They keep showing the current data during refresh and report errors alongside it. Equal results leave the view unchanged, and late results from superseded requests or closed pages are discarded.

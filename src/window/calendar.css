@@ -1,0 +1,117 @@
+.calendar-toolbar,
+.calendar-controls,
+.calendar-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.calendar-controls {
+  margin-block-end: var(--space-3);
+}
+
+.calendar-toolbar {
+  column-gap: var(--space-4);
+  row-gap: 0;
+}
+
+.calendar-controls button[aria-pressed='true'] {
+  color: var(--text-primary);
+  font-weight: 600;
+  background: var(--accent-soft);
+  border-color: var(--border-subtle);
+}
+
+.calendar-grid,
+.calendar-grid thead,
+.calendar-grid tbody {
+  display: block;
+}
+
+.calendar-grid tr {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin-block-end: var(--space-1);
+}
+
+.calendar-grid th {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.calendar-grid td {
+  display: flex;
+  padding: 0;
+}
+
+.calendar-grid button {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  inline-size: 100%;
+  min-block-size: var(--space-7);
+  padding-inline: var(--space-1);
+  gap: var(--space-1);
+  text-align: center;
+}
+
+.calendar-grid [data-outside-month] button {
+  color: var(--text-secondary);
+}
+
+.calendar-grid button[aria-current] {
+  border-color: var(--accent);
+}
+
+.calendar-grid [aria-selected='true'] button {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.calendar-preview,
+.calendar-preview span,
+.calendar-preview small {
+  display: block;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.calendar-preview span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-count {
+  display: none;
+}
+
+.calendar-details {
+  margin-block-start: var(--space-4);
+}
+
+.calendar-item-meta,
+.calendar-count {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+@media (width < 40rem) {
+  .calendar-grid button {
+    font-size: var(--text-xs);
+  }
+
+  .calendar-preview,
+  .calendar-today {
+    display: none;
+  }
+
+  .calendar-grid button[aria-current] > :first-child {
+    text-decoration: underline;
+  }
+
+  .calendar-count {
+    display: inline;
+  }
+}

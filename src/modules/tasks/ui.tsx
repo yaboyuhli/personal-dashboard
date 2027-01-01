@@ -1,14 +1,17 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { dueFormat, localMinute, readDue } from '../../shared/dates.ts';
 import { useLive } from '../../shared/useLive.ts';
+import { useUnsaved } from '../../window/unsaved.ts';
 import type { WidgetContribution } from '../../window/widget.ts';
 import type { Task } from './contracts.ts';
 import en from './en.ts';
 import manifest from './manifest.ts';
 import './tasks.css';
 
-export default function TasksPage({ token, itemId }: { token: string; itemId?: string }) {
-  return <><h1>{en.navigation}</h1><TaskList token={token} itemId={itemId} /></>;
+export const calendarAdd = en.add;
+
+export default function TasksPage({ token, itemId, initialDue }: { token: string; itemId?: string; initialDue?: string }) {
+  return <><h1>{en.navigation}</h1><TaskList token={token} itemId={itemId} initialDue={initialDue} /></>;
 }
 
 function TasksWidget({ token }: { token: string }) {
@@ -19,19 +22,26 @@ export const widgets = [
   { id: 'tasks.next', titleKey: 'nextTasks', size: 'medium', Widget: TasksWidget },
 ] satisfies WidgetContribution[];
 
-function TaskList({ token, itemId, openOnly = false }: { token: string; itemId?: string; openOnly?: boolean }) {
+function TaskList({ token, itemId, initialDue, openOnly = false }: { token: string; itemId?: string; initialDue?: string; openOnly?: boolean }) {
   const { data, error: loadError } = useLive<Task[]>(token, manifest.id, 'tasks.list');
   const tasks = openOnly ? data?.filter(task => !task.done).slice(0, 5) : data;
   const [title, setTitle] = useState('');
-  const [due, setDue] = useState('');
+  const [due, setDue] = useState(initialDue ?? '');
+  const [draftDue, setDraftDue] = useState(initialDue ?? '');
+  useUnsaved(initialDue !== undefined && (title !== '' || due !== draftDue));
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [editor, setEditor] = useState<{ id: string; button: HTMLButtonElement } | null>(null);
   const previousEditor = useRef(editor);
+  const draftTitle = useRef<HTMLInputElement>(null);
   const target = useRef<HTMLInputElement>(null);
   const focused = useRef(false);
   const dueId = useId();
+
+  useLayoutEffect(() => {
+    if (initialDue) draftTitle.current?.focus();
+  }, [initialDue]);
 
   useLayoutEffect(() => {
     if (!editor) previousEditor.current?.button.focus();
@@ -77,6 +87,7 @@ function TaskList({ token, itemId, openOnly = false }: { token: string; itemId?:
     if (await change('tasks.add', { title, ...(due_at ? { due_at } : {}) })) {
       setTitle(current => current === title ? '' : current);
       setDue(current => current === due ? '' : current);
+      setDraftDue('');
     }
     setBusy(false);
   }
@@ -84,7 +95,7 @@ function TaskList({ token, itemId, openOnly = false }: { token: string; itemId?:
   return (
     <>
       <form className="tasks-fields" onSubmit={add}>
-        <label>{en.title} <input required value={title} onChange={event => setTitle(event.target.value)} /></label>
+        <label>{en.title} <input ref={draftTitle} required value={title} onChange={event => setTitle(event.target.value)} /></label>
         <label>{en.optionalDue} <input type="datetime-local" value={due} onChange={event => setDue(event.target.value)} /></label>
         <button className="button-primary" disabled={busy}>{en.add}</button>
       </form>

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Handlers } from '../../shared/modules.ts';
+import type { CalendarContribution } from '../../shared/calendar.ts';
 import type { NotificationContribution } from '../../shared/notifications.ts';
 import { literalSearch, type SearchContribution } from '../../shared/search.ts';
 import type operations from './contracts.ts';
@@ -27,6 +28,11 @@ export const search: SearchContribution = (query, limit, database) => {
   }
   return hits;
 };
+
+export const calendar: CalendarContribution = ({ start, end }, database) =>
+  database.prepare('SELECT id, title, due_at, done FROM reminders_items WHERE due_at >= ? AND due_at < ?')
+    .all(start, end)
+    .map(row => ({ id: String(row.id), title: String(row.title), at: String(row.due_at), done: row.done === 1 }));
 
 export const notifications: NotificationContribution = {
   list: database => database.prepare('SELECT id, title, due_at FROM reminders_items WHERE done = 0').all()

@@ -1,3 +1,4 @@
+import type { CalendarRange, CalendarResults } from './calendar.ts';
 import type { DueResults } from './notifications.ts';
 import type { SearchResults } from './search.ts';
 import type { ThemeCollection } from './themes.ts';
@@ -5,6 +6,7 @@ import type { ProfilePreferences } from './profile-preferences.ts';
 import type { HomeLayout } from './home-layout.ts';
 
 export const callChannel = 'dashboard:call';
+export const calendarChannel = 'dashboard:calendar';
 export const dueChannel = 'dashboard:due';
 export const searchChannel = 'dashboard:search';
 export const profileChannels = {
@@ -52,6 +54,7 @@ export type ActiveProfile = { id: string; token: string };
 export type ProfileList = { profiles: Profile[]; active: ActiveProfile | null; last: string | null };
 
 export interface Dashboard {
+  calendar(token: string, range: CalendarRange): Promise<CallResult<CalendarResults>>;
   due(token: string): Promise<CallResult<DueResults>>;
   search(token: string, query: string): Promise<CallResult<SearchResults>>;
   call(token: string, operation: string, input: unknown): Promise<CallResult>;

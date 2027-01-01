@@ -134,7 +134,7 @@ dialog pre {
   text-align: start;
   text-decoration: underline;
   overflow-wrap: anywhere;
-  color: var(--accent);
+  color: var(--theme-link);
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -156,4 +156,31 @@ dialog pre {
 
 .due-message[data-visible='false'] {
   block-size: 0;
+}
+
+
+.theme-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+
+.theme-actions button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  text-decoration: underline;
+}
+
+.theme-samples {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+.theme-samples span {
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--sample);
 }

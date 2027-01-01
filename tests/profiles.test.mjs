@@ -8,6 +8,7 @@ import test from 'node:test';
 import { z } from 'zod';
 import { moduleDatabase } from '../src/core/database.ts';
 import { Profiles } from '../src/core/profiles.ts';
+import { builtInThemes, checkReadability, contrast, defaultThemes, suggestColor } from '../src/shared/themes.ts';
 import { mergeHomeLayout } from '../src/shared/home-layout.ts';
 
 test('profile preferences upgrade, validate, and stay with their profile', async t => {
@@ -29,7 +30,7 @@ test('profile preferences upgrade, validate, and stay with their profile', async
   const folder = join(root, 'profiles');
   const file = join(folder, created.value.id, 'data.sqlite');
   const db = new DatabaseSync(file);
-  db.exec("DROP TABLE core_preferences; UPDATE core_migrations SET count = 3 WHERE id = 'core'");
+  db.exec("DROP TABLE core_themes; DROP TABLE core_preferences; UPDATE core_migrations SET count = 3 WHERE id = 'core'");
   db.close();
 
   const opened = await profiles.switch(null, created.value.id);
@@ -87,6 +88,65 @@ test('profile preferences upgrade, validate, and stay with their profile', async
   }
 });
 
+test('themes upgrade, validate, stay with their profile, and check readability', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
+  const migrations = [{ id: 'alpha', migrations: [
+    "CREATE TABLE alpha_items (value TEXT); INSERT INTO alpha_items VALUES ('kept')",
+  ] }];
+  const original = new Profiles(root, migrations);
+  const profiles = new Profiles(root, migrations);
+  t.after(async () => {
+    await original.close();
+    await profiles.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const created = await original.create(null, 'Personal', { appearance: 'dark', startPage: 'home' });
+  assert.equal(created.ok, true);
+  await original.close();
+  const file = join(root, 'profiles', created.value.id, 'data.sqlite');
+  const db = new DatabaseSync(file);
+  db.exec("DROP TABLE core_themes; UPDATE core_migrations SET count = 4 WHERE id = 'core'");
+  db.close();
+
+  const opened = await profiles.switch(null, created.value.id);
+  assert.equal(opened.ok, true);
+  const { token } = opened.value;
+  const defaults = { ok: true, value: defaultThemes };
+  assert.deepEqual(profiles.readThemes(token), defaults);
+  const id = '36ac9180-c0bd-4c45-934a-cff128bf6cfe';
+  const theme = { ...builtInThemes[1].theme, name: 'Personal theme' };
+  const value = { active: id, themes: [{ id, theme }] };
+  for (const invalid of [
+    { ...value, active: 'missing' },
+    { ...value, themes: [{ id: 'plum', theme }] },
+    { ...value, themes: Array(51).fill({ id, theme }) },
+    ...[
+      { version: 2 }, { name: '' }, { textFont: 'custom' }, { radius: -1 }, { glow: 1.5 },
+      { light: { ...theme.light, accent: 'red' } }, { css: 'color: red' },
+    ].map(change => ({ ...value, themes: [{ id, theme: { ...theme, ...change } }] })),
+  ]) assert.deepEqual(profiles.saveThemes(token, invalid), { ok: false, code: 'INVALID_INPUT' });
+  assert.deepEqual(profiles.saveThemes(token, value), { ok: true, value: null });
+  assert.deepEqual(profiles.readThemes(token), { ok: true, value });
+
+  const other = await profiles.create(token, 'Work');
+  assert.equal(other.ok, true);
+  assert.deepEqual(profiles.readThemes(other.value.token), defaults);
+  assert.deepEqual(profiles.saveThemes(token, defaultThemes), { ok: false, code: 'PROFILE_CHANGED' });
+  const damage = new DatabaseSync(file);
+  assert.equal(damage.prepare('SELECT value FROM alpha_items').get().value, 'kept');
+  damage.prepare('UPDATE core_themes SET themes = ?').run('{broken');
+  damage.close();
+  const reopened = await profiles.switch(other.value.token, created.value.id);
+  assert.equal(reopened.ok, true);
+  assert.deepEqual(profiles.readThemes(reopened.value.token), defaults);
+  assert.deepEqual(profiles.readPreferences(reopened.value.token), {
+    ok: true, value: { appearance: 'dark', startPage: 'home' },
+  });
+  for (const { id, theme } of builtInThemes) assert.deepEqual(checkReadability(theme, id === 'calm'), []);
+  const suggestion = suggestColor('#cccccc', ['#ffffff']);
+  assert.ok(suggestion && contrast(suggestion, '#ffffff') >= 4.5);
+});
+
 test('Home layouts upgrade, validate, merge, and stay with their profile', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
   const migrations = [{ id: 'alpha', migrations: [
@@ -104,7 +164,7 @@ test('Home layouts upgrade, validate, merge, and stay with their profile', async
   await original.close();
   const file = join(root, 'profiles', created.value.id, 'data.sqlite');
   const db = new DatabaseSync(file);
-  db.exec("DROP TABLE core_preferences; DROP TABLE core_home_layout; UPDATE core_migrations SET count = 2 WHERE id = 'core'");
+  db.exec("DROP TABLE core_themes; DROP TABLE core_preferences; DROP TABLE core_home_layout; UPDATE core_migrations SET count = 2 WHERE id = 'core'");
   db.close();
 
   const opened = await profiles.switch(null, created.value.id);

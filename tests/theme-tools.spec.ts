@@ -14,8 +14,8 @@ const blueFire: Theme = {
   glow: 14,
   backdrop: {
     ...backdropPresets.fire,
-    layers: backdropPresets.fire.layers.map((layer, index) =>
-      index === 0 ? { ...layer, colors: ['#e0f2fe', '#38bdf8', '#1d4ed8'] } : layer),
+    layers: backdropPresets.fire.layers.map(layer =>
+      layer.shape === 'flame' ? { ...layer, colors: ['#e0f2fe', '#38bdf8', '#1d4ed8'] } : layer),
   },
 };
 
@@ -35,10 +35,10 @@ test('the assistant drafts a theme, fixes readability, and only the user keeps o
   let secondDraft = false;
   const fake = await fakeChatGPT({
     onResponse({ input, tools, delta, complete }) {
-      const list = (tools?.[0]?.tools ?? []).map(({ name }) => ({ name }));
+      const list = (tools?.[0]?.tools ?? []).map(({ name, description = '' }) => ({ name, description }));
       const use = (tool: string, id: string, args: unknown) => complete([{
         type: 'function_call', namespace: 'dashboard', call_id: id, arguments: JSON.stringify(args),
-        name: list.find(({ name }) => name === tool)!.name,
+        name: list.find(({ description }) => description.startsWith(tool + ':'))!.name,
       }]);
       const lastUser = input.findLastIndex(entry => 'role' in entry && entry.role === 'user');
       const outputs = input.slice(lastUser + 1).filter(entry => entry.type === 'function_call_output');
@@ -110,6 +110,12 @@ test('the assistant drafts a theme, fixes readability, and only the user keeps o
     const blueFireAccent = await page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
     await expect(page.locator('canvas.workspace-backdrop')).toBeVisible();
+    await expect.poll(() => page.locator('canvas.workspace-backdrop').evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext('2d')!.getImageData(0, Math.round(canvas.height * 0.85), canvas.width, 1);
+      let red = 0, blue = 0;
+      for (let index = 0; index < data.length; index += 4) { red += data[index]; blue += data[index + 2]; }
+      return blue > red * 1.2;
+    })).toBe(true);
 
     const themesRegion = page.getByRole('region', { name: 'Themes', exact: true });
     await expect(themesRegion.getByRole('button', { name: 'Blue Fire', exact: true })).toHaveCount(0);
@@ -145,6 +151,7 @@ test('the assistant drafts a theme, fixes readability, and only the user keeps o
     await expect(keptButton).toHaveAttribute('aria-pressed', 'true');
     await expect(themesRegion.getByRole('button', { name: 'Meadow', exact: true })).toHaveCount(0);
   } finally {
+    await app.evaluate(({ app }) => app.exit(0)).catch(() => {});
     await app.close();
     fake.close();
   }

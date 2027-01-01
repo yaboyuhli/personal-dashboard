@@ -336,16 +336,13 @@ nav[data-searching] .nav-search-trigger {
   overflow: auto;
 }
 
-.workspace-main[data-theme-draft='true'] > main {
-  padding-block-end: 7rem;
+.workspace-main[data-theme-draft] {
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 
 .theme-draft-bar {
-  position: absolute;
-  inset-block-end: var(--space-3);
-  inset-inline: var(--space-3);
-  z-index: 5;
   justify-self: center;
+  margin: var(--space-3);
   inline-size: fit-content;
   max-inline-size: calc(100% - var(--space-6));
   display: flex;
@@ -384,13 +381,11 @@ nav[data-searching] .nav-search-trigger {
   color: var(--text-secondary);
 }
 
-.theme-draft-sr-only {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+/* The open assistant covers the page here, so nothing under it may take the focus. */
+@media (width < 60rem) {
+  .workspace-content[data-chat-open] .theme-draft-bar {
+    visibility: hidden;
+  }
 }
 
 @media (width >= 60rem) {

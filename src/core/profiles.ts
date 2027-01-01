@@ -19,8 +19,8 @@ import { gateway } from './gateway.ts';
 import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
 import { shouldWelcome } from '../shared/welcome-day.ts';
 import { defaultHomeLayout, homeLayoutSchema, readHomeLayout, type HomeLayout } from '../shared/home-layout.ts';
-import { defaultThemes, themeCollectionSchema, themeSchema, type Theme, type ThemeCollection } from '../shared/themes.ts';
-import { readThemeDraft, removeThemeDraft, type themeTools } from './theme-tools.ts';
+import { themeCollectionSchema, themeSchema, type Theme, type ThemeCollection } from '../shared/themes.ts';
+import { freeThemeName, readThemeCollection, readThemeDraft, removeThemeDraft, type themeTools } from './theme-tools.ts';
 import { appearances, defaultPreferences, motions, type ProfilePreferences } from '../shared/profile-preferences.ts';
 
 const uuid = z.uuid();
@@ -559,16 +559,7 @@ export class Profiles {
   readThemes(token: unknown): CallResult<ThemeCollection> {
     const session = this.session(token);
     if (!session) return changed;
-    const stored = session.core.prepare('SELECT themes FROM core_themes WHERE id = 1').get()?.themes;
-    if (typeof stored === 'string') {
-      try {
-        const parsed = themeCollectionSchema.safeParse(JSON.parse(stored));
-        if (parsed.success) return { ok: true, value: parsed.data };
-      } catch {
-        // Unreadable themes use the default collection.
-      }
-    }
-    return { ok: true, value: { ...defaultThemes, themes: [] } };
+    return { ok: true, value: readThemeCollection(session.core) };
   }
 
   saveThemes(token: unknown, input: unknown): CallResult<null> {
@@ -603,11 +594,18 @@ export class Profiles {
       return collection;
     }
     const id = randomUUID();
-    const next = { active: id, themes: [...collection.value.themes, { id, theme: theme.data }] };
-    const saved = this.saveThemes(token, next);
-    if (!saved.ok) return saved;
-    removeThemeDraft(session.core);
-    return { ok: true, value: next };
+    const kept = { ...theme.data, name: freeThemeName(theme.data.name, collection.value) };
+    const next = { active: id, themes: [...collection.value.themes, { id, theme: kept }] };
+    session.core.exec('BEGIN IMMEDIATE');
+    try {
+      const saved = this.saveThemes(token, next);
+      if (saved.ok) removeThemeDraft(session.core);
+      session.core.exec(saved.ok ? 'COMMIT' : 'ROLLBACK');
+      return saved.ok ? { ok: true, value: next } : saved;
+    } catch (error) {
+      session.core.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   setUnsaved(token: unknown, dirty: unknown): CallResult<null> {

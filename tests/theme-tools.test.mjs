@@ -51,6 +51,11 @@ test('an assistant can only show a readable theme draft; the user keeps or disca
   assert.equal(profiles.readThemeDraft(token).value, null);
   assert.equal((await tools.call('themes_list', null, signal)).current.name, 'Green fire');
 
+  await tools.call('themes_draft', { theme: second }, signal);
+  const twice = profiles.decideThemeDraft(token, second, true).value;
+  assert.equal(twice.themes.at(-1).theme.name, 'Green fire 2');
+  profiles.saveThemes(token, kept);
+
   await tools.call('themes_draft', { theme: first }, signal);
   assert.deepEqual(profiles.decideThemeDraft(token, first, false).value, kept);
   assert.equal(profiles.readThemeDraft(token).value, null);

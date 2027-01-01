@@ -46,7 +46,7 @@ export const themeText = {
   askPrompt: 'Design a theme: ',
   permissionNeeded: 'Your assistant does not have permission to design themes yet. Grant it under Permissions below.',
   draftRegion: 'Theme draft',
-  draftTrying: (name: string) => `Trying: ${name}`,
+  draftTrying: (name: string, version: number) => `Trying: ${name}` + (version > 1 ? `, version ${version}` : ''),
   draftKeep: 'Keep',
   draftDiscard: 'Discard',
   draftAsk: 'Ask for changes',

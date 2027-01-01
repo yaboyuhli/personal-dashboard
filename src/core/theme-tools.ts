@@ -1,7 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import type { Operation } from '../shared/modules.ts';
-import { activeTheme, builtInThemes, checkReadability, themeCollectionSchema, themeSchema, type Theme } from '../shared/themes.ts';
+import {
+  activeTheme, builtInThemes, checkReadability, defaultThemes, themeCollectionSchema, themeSchema, type Theme, type ThemeCollection,
+} from '../shared/themes.ts';
 
 // What an assistant may do with themes: read how they are built and leave one draft. The user sees the
 // draft as a preview and keeps or discards it; the assistant cannot do either.
@@ -41,6 +43,26 @@ export function checkTheme(input: unknown): { theme: Theme } | { problems: strin
   return problems.length ? { problems } : { theme: parsed.data };
 }
 
+// Unreadable themes use the default collection.
+export function readThemeCollection(database: DatabaseSync): ThemeCollection {
+  const stored = database.prepare('SELECT themes FROM core_themes WHERE id = 1').get()?.themes;
+  try {
+    const parsed = typeof stored === 'string' && themeCollectionSchema.safeParse(JSON.parse(stored));
+    if (parsed && parsed.success) return parsed.data;
+  } catch {
+    // Same as no themes.
+  }
+  return { ...defaultThemes, themes: [] };
+}
+
+// Two themes with one name could not be told apart in Settings.
+export function freeThemeName(name: string, collection: ThemeCollection) {
+  const taken = new Set([...builtInThemes, ...collection.themes].map(({ theme }) => theme.name.toLowerCase()));
+  let free = name;
+  for (let number = 2; taken.has(free.toLowerCase()); number++) free = name.slice(0, 36).trim() + ' ' + number;
+  return free;
+}
+
 export function readThemeDraft(database: DatabaseSync): Theme | null {
   const stored = database.prepare('SELECT theme FROM core_theme_draft WHERE id = 1').get()?.theme;
   try {
@@ -63,10 +85,9 @@ export function themeTools(database: DatabaseSync, changed: () => void) {
       guide, format: z.toJSONSchema(themeSchema, { io: 'input', reused: 'ref' }), example: builtInThemes.find(({ id }) => id === 'ember')!.theme,
     })),
     operation('themes.list', 'read', z.null(), () => {
-      const stored = database.prepare('SELECT themes FROM core_themes WHERE id = 1').get()?.themes;
-      const collection = themeCollectionSchema.safeParse(typeof stored === 'string' ? JSON.parse(stored) : undefined);
-      const current = activeTheme(collection.success ? collection.data : { active: 'plum', themes: [] });
-      const all = [...builtInThemes, ...(collection.success ? collection.data.themes : [])];
+      const collection = readThemeCollection(database);
+      const current = activeTheme(collection);
+      const all = [...builtInThemes, ...collection.themes];
       return { current: current.theme, others: all.filter(({ id }) => id !== current.id).map(({ theme }) => theme.name) };
     }),
     operation('themes.draft', 'draft', z.strictObject({ theme: draft }), input => {

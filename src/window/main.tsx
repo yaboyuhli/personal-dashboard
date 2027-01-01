@@ -331,6 +331,7 @@ function Workspace({ token, name, controls }: {
   const [draftMessage, setDraftMessage] = useState('');
   const [decidingDraft, setDecidingDraft] = useState(false);
   const draftReadVersion = useRef(0);
+  const shownDraft = useRef({ text: '', version: 0 });
   const [setupMode, setSetupMode] = useState<Mode>();
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [preferenceError, setPreferenceError] = useState('');
@@ -368,27 +369,31 @@ function Workspace({ token, name, controls }: {
     syncUnsaved();
   }, [syncUnsaved]);
 
+  const closeDraft = useCallback(() => {
+    shownDraft.current = { text: '', version: 0 };
+    setAssistantDraft(null);
+    setDraftMode(undefined);
+    setDraftMessage('');
+  }, []);
+
   const readDraft = useCallback(async () => {
     const request = ++draftReadVersion.current;
     const result = await window.dashboard.readThemeDraft(token);
     if (request !== draftReadVersion.current || !result.ok) return undefined;
     if (result.value === null) {
-      setAssistantDraft(null);
-      setDraftMode(undefined);
-      setDraftMessage('');
+      closeDraft();
       return null;
     }
     const parsed = themeSchema.safeParse(result.value);
     if (!parsed.success) return undefined;
-    setAssistantDraft(previous => {
-      if (JSON.stringify(previous) !== JSON.stringify(parsed.data)) {
-        setDraftMode(undefined);
-        setDraftMessage('');
-      }
-      return parsed.data;
-    });
+    const text = JSON.stringify(parsed.data);
+    if (shownDraft.current.text !== text) {
+      shownDraft.current = { text, version: shownDraft.current.version + 1 };
+      setAssistantDraft(parsed.data);
+      setDraftMessage('');
+    }
     return parsed.data;
-  }, [token]);
+  }, [closeDraft, token]);
 
   useEffect(() => {
     let active = true;
@@ -423,8 +428,8 @@ function Workspace({ token, name, controls }: {
   const activeAssistantDraft = !editorPreview ? assistantDraft : null;
   const shownTheme = editorPreview?.theme ?? activeAssistantDraft ?? chosenTheme.theme;
   const shownMode = editorPreview?.mode
-    ?? (activeAssistantDraft ? (draftMode ?? mode) : undefined)
     ?? (selected === 'settings' ? setupMode : undefined)
+    ?? (activeAssistantDraft ? draftMode : undefined)
     ?? mode;
 
   useLayoutEffect(() => {
@@ -445,10 +450,10 @@ function Workspace({ token, name, controls }: {
     if (result.ok) {
       const checked = themeCollectionSchema.safeParse(result.value);
       if (checked.success) setThemes(checked.data);
-      setAssistantDraft(null);
-      setDraftMode(undefined);
-      setDraftMessage('');
+      draftReadVersion.current++;
+      closeDraft();
       setDecidingDraft(false);
+      void readDraft();
       return;
     }
     const latest = await readDraft();
@@ -650,7 +655,7 @@ function Workspace({ token, name, controls }: {
                       {preferenceError && <p role="alert">{preferenceError}</p>}
                     </section>
                     <Themes key={editorVisit} token={token} value={themes} change={setThemes} preview={setDraft}
-                      mode={mode} disabled={controls.busy || themeReadError} permissionVersion={permissionVersion} />
+                      mode={mode} disabled={controls.busy || themeReadError || decidingDraft} permissionVersion={permissionVersion} />
                     {themeReadError && <p role="alert">{themeText.readError}</p>}
                     <ProfilePicker {...controls} guard={guardProfile} previewAppearance={setSetupMode} />
                     <Permissions token={token} onChange={() => setPermissionVersion(version => version + 1)} />
@@ -659,11 +664,14 @@ function Workspace({ token, name, controls }: {
               </main>
               {welcome === 'done' && activeAssistantDraft && (
                 <section className="theme-draft-bar" aria-label={themeText.draftRegion}>
-                  <span className="theme-draft-title">{themeText.draftTrying(activeAssistantDraft.name)}</span>
+                  <span className="theme-draft-title" role="status">{themeText.draftTrying(activeAssistantDraft.name, shownDraft.current.version)}</span>
                   <div className="theme-draft-modes" role="group" aria-label={en.appearance}>
                     {modes.map(option => (
                       <button key={option} type="button" aria-pressed={shownMode === option}
-                        disabled={decidingDraft} onClick={() => setDraftMode(option)}>
+                        disabled={decidingDraft} onClick={() => {
+                          setSetupMode(undefined);
+                          setDraftMode(option);
+                        }}>
                         {themeText.modes[option]}
                       </button>
                     ))}
@@ -689,9 +697,6 @@ function Workspace({ token, name, controls }: {
                     <p className="theme-draft-message">{themeText.draftLimit}</p>
                   )}
                   {draftMessage && <p className="theme-draft-message" role="status">{draftMessage}</p>}
-                  <div className="theme-draft-sr-only" role="status" aria-live="polite" aria-atomic="true">
-                    {themeText.draftTrying(activeAssistantDraft.name)}
-                  </div>
                 </section>
               )}
             </div>

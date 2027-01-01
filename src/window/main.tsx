@@ -35,6 +35,7 @@ import './motion.css';
 
 document.title = en.title;
 document.documentElement.dataset.motion = 'calm';
+document.documentElement.dataset.platform = /Mac/i.test(navigator.platform) ? 'mac' : 'other';
 
 const startPages = [
   { id: 'home', label: en.home },
@@ -49,6 +50,14 @@ const subscribeNarrow = (change: () => void) => {
 const isNarrow = () => narrowWorkspace.matches;
 
 const systemScheme = window.matchMedia('(prefers-color-scheme: dark)');
+const forcedColors = window.matchMedia('(forced-colors: active)');
+
+function resolveTitleBarSymbol(fallback?: string): string | undefined {
+  if (!forcedColors.matches) return fallback;
+  const match = getComputedStyle(document.body).color.match(/\d+/g);
+  if (!match || match.length < 3) return fallback;
+  return '#' + match.slice(0, 3).map(n => Number(n).toString(16).padStart(2, '0')).join('');
+}
 
 function PreferenceFields({ value, change, disabled, preview }: {
   value: ProfilePreferences;
@@ -269,6 +278,7 @@ function DashboardHome({ token, name, due }: { token: string; name: string; due:
 
 type ProfileControls = {
   resolveAppearance: (appearance: ProfilePreferences['appearance']) => 'light' | 'dark';
+  forced: boolean;
   list: ProfileList | null;
   busy: boolean;
   error: string;
@@ -483,8 +493,10 @@ function Workspace({ token, name, controls, updates }: {
 
   useLayoutEffect(() => {
     if (welcome === 'loading') return;
-    applyTheme(shownTheme, shownMode, !editorPreview && !activeAssistantDraft && chosenTheme.id === 'calm');
-  }, [activeAssistantDraft, chosenTheme.id, editorPreview, shownMode, shownTheme, welcome]);
+    const themeSymbol = applyTheme(shownTheme, shownMode, !editorPreview && !activeAssistantDraft && chosenTheme.id === 'calm');
+    const symbolColor = resolveTitleBarSymbol(themeSymbol);
+    if (symbolColor) void window.dashboard.setTitleBarColor(symbolColor);
+  }, [activeAssistantDraft, chosenTheme.id, controls.forced, editorPreview, shownMode, shownTheme, welcome]);
 
   async function decideDraft(keep: boolean) {
     if (!activeAssistantDraft || decidingDraft) return;
@@ -853,6 +865,7 @@ function Workspace({ token, name, controls, updates }: {
 
 function Shell() {
   const [systemDark, setSystemDark] = useState(systemScheme.matches);
+  const [forced, setForced] = useState(forcedColors.matches);
   const [setupMode, setSetupMode] = useState<Mode>();
   const [starting, setStarting] = useState(true);
   const [list, setList] = useState<ProfileList | null>(null);
@@ -864,10 +877,16 @@ function Shell() {
   const bridge = window.dashboard;
 
   useEffect(() => {
-    const update = () => setSystemDark(systemScheme.matches);
-    systemScheme.addEventListener('change', update);
-    update();
-    return () => systemScheme.removeEventListener('change', update);
+    const updateScheme = () => setSystemDark(systemScheme.matches);
+    const updateForced = () => setForced(forcedColors.matches);
+    systemScheme.addEventListener('change', updateScheme);
+    forcedColors.addEventListener('change', updateForced);
+    updateScheme();
+    updateForced();
+    return () => {
+      systemScheme.removeEventListener('change', updateScheme);
+      forcedColors.removeEventListener('change', updateForced);
+    };
   }, []);
 
   const resolveAppearance = useCallback((appearance: ProfilePreferences['appearance']) =>
@@ -876,9 +895,11 @@ function Shell() {
   useLayoutEffect(() => {
     if (!starting && !list?.active) {
       document.documentElement.dataset.motion = 'calm';
-      applyTheme(activeTheme(defaultThemes).theme, setupMode ?? resolveAppearance('system'), false);
+      const themeSymbol = applyTheme(activeTheme(defaultThemes).theme, setupMode ?? resolveAppearance('system'), false);
+      const symbolColor = resolveTitleBarSymbol(themeSymbol);
+      if (symbolColor) void window.dashboard.setTitleBarColor(symbolColor);
     }
-  }, [starting, list?.active, resolveAppearance, setupMode]);
+  }, [forced, starting, list?.active, resolveAppearance, setupMode]);
 
   async function refresh() {
     const result = await bridge.listProfiles();
@@ -943,15 +964,23 @@ function Shell() {
   };
 
   const active = list?.active;
-  const controls = { list, busy, error, activate, resolveAppearance };
+  const controls = { list, busy, error, activate, resolveAppearance, forced };
   if (starting) return null;
-  if (active) return <Workspace key={active.token} token={active.token}
-    name={list.profiles.find(profile => profile.id === active.id)?.name ?? ''} controls={controls} updates={updates} />;
 
   return (
-    <main className="profile-screen">
-      <ProfilePicker {...controls} guard={action => action()} previewAppearance={setSetupMode} />
-    </main>
+    <div className="app-shell">
+      <div className="titlebar">
+        <span className="titlebar-title">{en.title}</span>
+      </div>
+      {active ? (
+        <Workspace key={active.token} token={active.token}
+          name={list.profiles.find(profile => profile.id === active.id)?.name ?? ''} controls={controls} updates={updates} />
+      ) : (
+        <main className="profile-screen">
+          <ProfilePicker {...controls} guard={action => action()} previewAppearance={setSetupMode} />
+        </main>
+      )}
+    </div>
   );
 }
 

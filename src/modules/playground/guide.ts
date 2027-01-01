@@ -19,11 +19,16 @@ Recipe
 Values
 - A value is fixed, {"state": id}, {"count": data, "where": [...]} or {"calculate": "sum", "of": data, "field": field, "where": [...]}.
 - A text can be a list of values that are joined, for example ["Total: ", {"count": "sets"}].
-- "today" and "this_week" in a condition compare a date field with the current day or week. In values of add_entry, the word "today" in a date field becomes the current day.
+- "today", "this_week" and "this_month" in a condition compare a date field with the current day, week or month. In values of add_entry, the word "today" in a date field becomes the current day.
 - A form can save more than the user types: "also" gives the other fields a value, such as {"muscle": {"state": "picked"}, "day": "today"}. Ask only for what the user alone knows.
+
+Charts
+- "chart" shows a number over time as a line or bars. "shares" shows how a whole is divided by a field, as a ring with a legend, such as money by category; without "field" it counts entries.
+- Never draw a chart by hand from fixed shapes: it would not follow the numbers.
 
 Drawings
 - A drawing has its own width and height; shapes use those coordinates and later shapes lie on top.
+- In a row, a drawing is as wide in pixels as its own width; elsewhere it fills the widget.
 - A shape with "press" works as a button and needs a name that says what it is. Use colour rules so that the picked or active shape looks different.
 - Build recognisable pictures from several simple paths. Draw symmetrical things symmetrically.
 - Movement is calm and optional. The user can turn it off, so never use it as the only sign of something.

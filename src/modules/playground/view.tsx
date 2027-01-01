@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type F
 import { Icon } from '../../window/icons.tsx';
 import { motionOff } from '../../window/useGlide.ts';
 import type { Action, Collection, Field, Part, Recipe, Scalar, Shape } from './recipe.ts';
-import { colorOf, compare, localDay, runActions, select, textOf, valueOf, type Context, type Entries } from './values.ts';
+import { colorOf, compare, localDay, runActions, select, sharesOf, textOf, valueOf, type Context, type Entries } from './values.ts';
 import { viewText } from './view-text.ts';
 import './view.css';
 
@@ -274,6 +274,9 @@ function PartView(props: PartProps) {
           setSaving={setSaving}
         />
       );
+
+    case 'shares':
+      return <Shares part={part} context={context} />;
 
     case 'chart':
       return <EntryChart part={part} context={context} />;
@@ -756,6 +759,53 @@ function EntryChart({
   );
 }
 
+// Clear of each other in the light and the dark mode; every share is also named with its number.
+const shareColors = ['#e07a5f', '#3d85c6', '#57a773', '#8d7cc3', '#dfa93b', '#3fa7a7', '#d46a9f', '#8a8f98'] as const;
+
+function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; context: Context }) {
+  const { total, shares } = sharesOf(context, part, viewText.shareNames);
+  if (!shares.length) {
+    return (
+      <div className="rv-chart">
+        <span className="rv-number-label" dir="auto">{part.name}</span>
+        <p className="rv-empty">{viewText.noData}</p>
+      </div>
+    );
+  }
+  const amount = (value: number) => textOf(context, [value]) + (part.unit ? ' ' + part.unit : '');
+  const colors = part.colors ?? shareColors;
+  const colorAt = (index: number) => colorOf(context, colors[index % colors.length]);
+  const around = 2 * Math.PI * 38;
+  const gap = shares.length > 1 ? 1.5 : 0;
+  let start = 0;
+  return (
+    <div className="rv-chart">
+      <span className="rv-number-label" dir="auto">{part.name}</span>
+      <div className="rv-shares">
+        <svg className="rv-shares-ring" viewBox="0 0 100 100" role="img"
+          aria-label={viewText.shareTotal(part.name, amount(total))}>
+          {shares.map(({ key, share }, index) => {
+            const offset = start;
+            start += share;
+            return <circle key={key} className="rv-share" cx="50" cy="50" r="38" stroke={colorAt(index)}
+              strokeDasharray={`${Math.max(0.5, share * around - gap)} ${around}`} strokeDashoffset={-offset * around} />;
+          })}
+          <text className="rv-shares-total" x="50" y="50">{textOf(context, [total])}</text>
+        </svg>
+        <ul className="rv-shares-list">
+          {shares.map(({ key, label, value, share }, index) => (
+            <li key={key}>
+              <svg className="rv-share-dot" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="5" fill={colorAt(index)} /></svg>
+              <span className="rv-share-name" dir="auto">{label}</span>
+              <span className="rv-share-value">{amount(value)} · {Math.round(share * 100)}%</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 function formatTimer(totalSeconds: number): string {
   const s = Math.max(0, Math.ceil(totalSeconds));
   const hrs = Math.floor(s / 3600);
@@ -874,7 +924,7 @@ function DrawingPart({
   return (
     <svg
       className="rv-drawing"
-      style={{ '--rv-ratio': part.height / part.width } as CSSProperties}
+      style={{ '--rv-ratio': part.height / part.width, '--rv-width': `${part.width}px` } as CSSProperties}
       data-press={part.shapes.some(({ press }) => press) || undefined}
       viewBox={`0 0 ${part.width} ${part.height}`}
       role="group"

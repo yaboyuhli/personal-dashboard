@@ -1,4 +1,4 @@
-import { matchesType, type Action, type Collection, type Color, type Condition, type Field, type PlainColor, type Recipe, type Scalar, type Text, type Value } from './recipe.ts';
+import { matchesType, type Action, type Collection, type Color, type Condition, type Field, type Part, type PlainColor, type Recipe, type Scalar, type Text, type Value } from './recipe.ts';
 
 export type Entries = readonly {
   id: string;
@@ -178,6 +178,8 @@ export function select(context: Context, collectionId: string, where?: readonly 
       } else if (cond.is === 'this_week') {
         const day = toLocalDay(val, cache.today);
         if (day === null || day < cache.weekStart || day > cache.weekEnd) { ok = false; break; }
+      } else if (cond.is === 'this_month') {
+        if (toLocalDay(val, cache.today)?.slice(0, 7) !== cache.today.slice(0, 7)) { ok = false; break; }
       } else {
         let lhs = val;
         let rhs = target;
@@ -262,6 +264,37 @@ function formatNumber(context: Context, n: number): string {
     cache.numberFormat = new Intl.NumberFormat(lang, { maximumFractionDigits: 2 });
   }
   return cache.numberFormat.format(n);
+}
+
+export type Share = { key: string; label: string; value: number; share: number };
+
+// The whole divided by one field: sums of a number field, or how many entries. Biggest first; what comes
+// after the seventh is put together, so that the parts always add up to the whole.
+export function sharesOf(
+  context: Context,
+  { of, by, field, where }: Pick<Extract<Part, { part: 'shares' }>, 'of' | 'by' | 'field' | 'where'>,
+  names: { blank: string; rest: string },
+) {
+  const sums = new Map<Scalar, number>();
+  for (const { values } of select(context, of, where)) {
+    const amount = field === undefined ? 1 : values[field];
+    if (typeof amount !== 'number' || !(amount > 0) || !Number.isFinite(amount)) continue;
+    const group = values[by] === undefined || values[by] === '' ? null : values[by];
+    sums.set(group, (sums.get(group) ?? 0) + amount);
+  }
+  const sorted = [...sums].sort((a, b) => b[1] - a[1]);
+  const shown = (sorted.length > 8 ? sorted.slice(0, 7) : sorted).map(([group, value]) => ({
+    key: typeof group + String(group), label: group === null ? names.blank : textOf(context, [group]), value,
+  }));
+  if (sorted.length > 8) {
+    shown.push({ key: 'rest', label: names.rest, value: sorted.slice(7).reduce((sum, [, value]) => sum + value, 0) });
+  }
+  const biggest = Math.max(0, ...shown.map(({ value }) => value)); // measured against it, huge numbers stay finite
+  const parts = shown.reduce((sum, { value }) => sum + value / biggest, 0);
+  return {
+    total: shown.reduce((sum, { value }) => sum + value, 0),
+    shares: shown.map((entry): Share => ({ ...entry, share: entry.value / biggest / parts })),
+  };
 }
 
 export function textOf(context: Context, text: Text): string {

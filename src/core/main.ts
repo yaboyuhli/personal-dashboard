@@ -1,7 +1,8 @@
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, ipcMain, session } from 'electron';
-import { operations } from '../generated/core.ts';
-import { callChannel, type CallResult } from '../shared/bridge.ts';
+import { app, BrowserWindow, ipcMain, session, type IpcMainInvokeEvent } from 'electron';
+import { migrations, operations } from '../generated/core.ts';
+import { callChannel, profileChannels, type CallResult } from '../shared/bridge.ts';
+import { Profiles } from './profiles.ts';
 
 const windowDirectory = new URL(/* @vite-ignore */ './window/', import.meta.url);
 const page = new URL('index.html', windowDirectory);
@@ -35,29 +36,30 @@ if (!app.requestSingleInstanceLock()) {
     window.focus();
   });
 
-  ipcMain.handle(callChannel, async (event, name: unknown, input: unknown): Promise<CallResult> => {
-    try {
-      const contents = window?.webContents;
-      const frame = event.senderFrame;
-      if (!contents || event.sender !== contents || !frame ||
-          frame !== contents.mainFrame || frame.url !== page.href) {
-        return { ok: false, code: 'FORBIDDEN' };
-      }
-      if (typeof name !== 'string' || !Object.hasOwn(operations, name)) {
-        return { ok: false, code: 'UNKNOWN_OPERATION' };
-      }
-      const operation = operations[name];
-      if (operation.risk !== 'read') return { ok: false, code: 'FORBIDDEN' };
-      const parsed = await operation.input.safeParseAsync(input);
-      if (!parsed.success) return { ok: false, code: 'INVALID_INPUT' };
-      const result = await operation.output.safeParseAsync(await operation.run(parsed.data));
-      return result.success ? { ok: true, value: result.data } : { ok: false, code: 'FAILED' };
-    } catch {
-      return { ok: false, code: 'FAILED' };
-    }
-  });
-
   void app.whenReady().then(() => {
+    const profiles = new Profiles(app.getPath('userData'), migrations);
+    function register(channel: string, action: (...args: unknown[]) => CallResult | Promise<CallResult>) {
+      ipcMain.handle(channel, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<CallResult> => {
+        const contents = window?.webContents;
+        const frame = event.senderFrame;
+        if (!contents || event.sender !== contents || !frame ||
+            frame !== contents.mainFrame || frame.url !== page.href) {
+          return { ok: false, code: 'FORBIDDEN' };
+        }
+        try {
+          return await action(...args);
+        } catch {
+          return { ok: false, code: 'FAILED' };
+        }
+      });
+    }
+
+    register(callChannel, (token, name, input) => profiles.call(operations, token, name, input));
+    register(profileChannels.list, () => ({ ok: true, value: profiles.list() }));
+    register(profileChannels.create, (token, name) => profiles.create(token, name));
+    register(profileChannels.switch, (token, id) => profiles.switch(token, id));
+    app.on('before-quit', () => profiles.close());
+
     const local = session.defaultSession;
     local.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
     local.setPermissionCheckHandler(() => false);

@@ -9,6 +9,7 @@ test('module checker reports the file and reason for broken modules', async () =
   try {
     const cases = [
       ['missing core', { 'alpha/core.ts': null }, 'alpha/core', /expected exactly one/],
+      ['reserved id', { 'alpha/manifest.ts': manifest('core') }, 'alpha/manifest.ts', /reserved module id/],
       ['duplicate id', { 'beta/manifest.ts': manifest('alpha') }, 'beta/manifest.ts', /duplicate module id/],
       ['folder mismatch', { 'alpha/manifest.ts': manifest('other') }, 'alpha/manifest.ts', /differs from module id/],
       ['duplicate operation', { 'alpha/contracts.ts': contracts('alpha.list', 'alpha.list') }, 'alpha/contracts.ts', /duplicate operation name/],

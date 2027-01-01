@@ -16,6 +16,8 @@ export const fontStacks: Record<FontName, string> = {
 };
 export const modes = ['light', 'dark'] as const;
 export type Mode = typeof modes[number];
+export const themeFrames = ['soft', 'tech', 'holo'] as const;
+export type ThemeFrame = typeof themeFrames[number];
 export const themeLimit = 50;
 export const radiusLimit = 24;
 export const glowLimit = 100;
@@ -30,11 +32,12 @@ export const themeSchema = z.strictObject({
   textFont: z.enum(fontNames),
   radius: z.number().int().min(0).max(radiusLimit),
   glow: z.number().int().min(0).max(glowLimit),
+  frame: z.enum(themeFrames).optional(),
   backdrop: backdropSchema.optional(),
 });
 export type Theme = z.infer<typeof themeSchema>;
 export type Palette = Theme['light'];
-const builtInIds = ['calm', 'plum', 'forest', 'sand', 'ember', 'night'] as const;
+const builtInIds = ['calm', 'plum', 'forest', 'sand', 'ember', 'night', 'neon', 'orbit', 'hologram', 'terminal'] as const;
 const ownId = z.uuid();
 export const themeCollectionSchema = z.strictObject({
   active: z.union([z.enum(builtInIds), ownId]),
@@ -49,9 +52,10 @@ function colors(background: string, card: string, text: string, accent: string, 
 }
 
 function preset(name: string, light: Palette, dark: Palette, headingFont: Theme['headingFont'],
-  textFont: Theme['textFont'], radius: number, glow: number, backdrop?: Backdrop): Theme {
+  textFont: Theme['textFont'], radius: number, glow: number, backdrop?: Backdrop, frame?: ThemeFrame): Theme {
   return themeSchema.parse({
     version: 1, name, light, dark, headingFont, textFont, radius, glow,
+    ...(frame ? { frame } : {}),
     ...(backdrop ? { backdrop } : {}),
   });
 }
@@ -77,6 +81,22 @@ export const builtInThemes = [
     colors('#eef4fc', '#f8fbff', '#13203d', '#2c56a8', '#5a86d6'),
     colors('#0b1021', '#141c36', '#eef3ff', '#8bb4ff', '#6e8fff'), 'clean', 'sans', 14, 16,
     backdropPresets.stars) },
+  { id: 'neon', theme: preset(themeText.presets.neon,
+    colors('#faf5ff', '#ffffff', '#1e1033', '#a21caf', '#0891b2'),
+    colors('#0e0a1a', '#17112b', '#f5f0ff', '#f472b6', '#22d3ee'), 'clean', 'sans', 6, 22,
+    { ...backdropPresets.grid, react: 'light' }, 'tech') },
+  { id: 'orbit', theme: preset(themeText.presets.orbit,
+    colors('#f0f7ff', '#ffffff', '#0c1c36', '#0369a1', '#0284c7'),
+    colors('#070c16', '#0f172a', '#e8f4ff', '#38bdf8', '#22d3ee'), 'mono', 'sans', 6, 18,
+    { ...backdropPresets.network, react: 'pull' }, 'tech') },
+  { id: 'hologram', theme: preset(themeText.presets.hologram,
+    colors('#f4f7fb', '#ffffff', '#141926', '#0f766e', '#9333ea'),
+    colors('#101218', '#191d26', '#eef4f8', '#5eead4', '#c084fc'), 'clean', 'sans', 12, 20,
+    { ...backdropPresets.aurora, react: 'light' }, 'holo') },
+  { id: 'terminal', theme: preset(themeText.presets.terminal,
+    colors('#f2fbf4', '#ffffff', '#0a2614', '#15803d', '#16a34a'),
+    colors('#060a07', '#0d1510', '#dcfce7', '#4ade80', '#22c55e'), 'mono', 'mono', 2, 14,
+    backdropPresets.code, 'tech') },
 ];
 
 export function activeTheme(value: ThemeCollection) {

@@ -1,10 +1,10 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import {
-  backdropPresetNames, backdropPresets, matchBackdropPreset, scaleBackdrop, type Backdrop,
+  backdropPresetNames, backdropPresets, backdropReacts, matchBackdropPreset, scaleBackdrop, type Backdrop,
 } from '../shared/backdrop.ts';
 import {
   activeTheme, builtInThemes, checkReadability, defaultThemes, fontNames, glowLimit, modes, radiusLimit,
-  themeLimit, themeSchema, type Mode, type Palette, type Theme, type ThemeCollection,
+  themeFrames, themeLimit, themeSchema, type Mode, type Palette, type Theme, type ThemeCollection,
 } from '../shared/themes.ts';
 import { themeText as t } from '../shared/theme-text.ts';
 import { useUnsaved } from './unsaved.ts';
@@ -150,6 +150,12 @@ export function Themes({ token, value, change, preview, mode, disabled, permissi
             update({ ...draft, theme: { ...draft.theme, [key]: event.target.valueAsNumber } })
           } />
       </label>)}
+      <label>{t.frame}
+        <select disabled={locked} value={draft.theme.frame ?? 'soft'} onChange={event => {
+          const frame = themeFrames.find(option => option === event.target.value);
+          if (frame) update({ ...draft, theme: { ...draft.theme, frame } });
+        }}>{themeFrames.map(frame => <option key={frame} value={frame}>{t.frames[frame]}</option>)}</select>
+      </label>
       {(() => {
         const choice = matchBackdropPreset(draft.theme.backdrop);
         const currentBackdrop = draft.theme.backdrop;
@@ -215,6 +221,18 @@ export function Themes({ token, value, change, preview, mode, disabled, permissi
                     },
                   });
                 }} />
+            </label>
+            <label>{t.backdropReact}
+              <select disabled={locked} value={currentBackdrop.react ?? 'none'} onChange={event => {
+                const react = backdropReacts.find(option => option === event.target.value);
+                if (!react) return;
+                const nextBase = { ...base, react };
+                update({
+                  ...draft,
+                  backdropBase: nextBase,
+                  theme: { ...draft.theme, backdrop: { ...currentBackdrop, react } },
+                });
+              }}>{backdropReacts.map(react => <option key={react} value={react}>{t.reacts[react]}</option>)}</select>
             </label>
           </>}
         </>;

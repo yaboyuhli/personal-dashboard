@@ -54,6 +54,7 @@ export function applyTheme(input: Theme, mode: Mode, calm: boolean) {
     '--welcome-glow': glow,
   };
   const hasBackdrop = !!theme.backdrop && theme.backdrop.strength > 0;
+  const frame = theme.frame ?? 'soft';
   const tokens = {
     ...decorations,
     ...(calm ? calmTokens[mode] : {}),
@@ -65,7 +66,7 @@ export function applyTheme(input: Theme, mode: Mode, calm: boolean) {
     '--backdrop-opacity': hasBackdrop ? String(theme.backdrop!.strength / 100) : '0',
     '--heading-weight': theme.headingFont === 'elegant' ? '400' : '600',
     '--heading-scale': theme.headingFont === 'elegant' ? '1.15' : '1',
-    '--heading-spacing': theme.headingFont === 'elegant' ? '0' : '-0.015em',
+    '--heading-spacing': frame === 'tech' ? '0.06em' : (theme.headingFont === 'elegant' ? '0' : '-0.015em'),
     '--theme-link': c.link,
     '--field-border': field,
     '--focus-ring-color': ring,
@@ -74,6 +75,7 @@ export function applyTheme(input: Theme, mode: Mode, calm: boolean) {
   for (const [name, value] of Object.entries(tokens)) {
     document.documentElement.style.setProperty(name, value);
   }
+  document.documentElement.dataset.frame = frame;
   if (hasBackdrop) document.documentElement.dataset.backdrop = 'true';
   else delete document.documentElement.dataset.backdrop;
 }

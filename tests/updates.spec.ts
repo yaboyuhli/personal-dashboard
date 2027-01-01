@@ -7,7 +7,7 @@ test('checks for updates on click, opens the release page, and notices daily upd
   const server = createServer((_request, response) => {
     requests++;
     response.writeHead(200, { 'Content-Type': 'application/json' });
-    response.end(JSON.stringify({ tag_name: 'v9.0.0' }));
+    response.end(JSON.stringify({ tag_name: 'v99.0.0' }));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -44,12 +44,12 @@ test('checks for updates on click, opens the release page, and notices daily upd
       const about = page.getByRole('region', { name: 'About', exact: true });
       await about.getByRole('button', { name: 'Check for a new version', exact: true }).click();
 
-      await expect(about.getByText('Version 9.0.0 is available.', { exact: true })).toBeVisible();
+      await expect(about.getByText('Version 99.0.0 is available.', { exact: true })).toBeVisible();
       expect(requests).toBe(1);
 
       await about.getByRole('button', { name: 'Open the download page', exact: true }).click();
       const opened = await app.evaluate(() => (globalThis as { __opened?: string[] }).__opened);
-      expect(opened).toEqual(['https://github.com/yaboyuhli/personal-dashboard/releases/tag/v9.0.0']);
+      expect(opened).toEqual(['https://github.com/yaboyuhli/personal-dashboard/releases/tag/v99.0.0']);
 
       const automatic = about.getByRole('checkbox', { name: 'Check once a day when the app opens', exact: true });
       await automatic.check();
@@ -61,7 +61,7 @@ test('checks for updates on click, opens the release page, and notices daily upd
     const restarted = await launch();
     try {
       const page = await restarted.firstWindow();
-      const notice = page.getByRole('navigation').getByRole('button', { name: 'Version 9.0.0 is available', exact: true });
+      const notice = page.getByRole('navigation').getByRole('button', { name: 'Version 99.0.0 is available', exact: true });
       await expect(notice).toBeVisible();
       expect(requests).toBe(2);
 

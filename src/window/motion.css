@@ -224,15 +224,26 @@ dialog[open]::backdrop {
 
 /* Assistant panel: only its entrance moves, because the page takes its column back at once. */
 .chat-panel {
+  --chat-enter-x: var(--motion-distance);
+  --chat-enter-y: 0px;
   transition:
     opacity var(--motion-normal) var(--motion-ease),
     transform var(--motion-normal) var(--motion-ease);
 }
 
+.chat-panel:dir(rtl) {
+  --chat-enter-x: calc(-1 * var(--motion-distance));
+}
+
+.chat-panel[data-place='bottom'] {
+  --chat-enter-x: 0px;
+  --chat-enter-y: var(--motion-distance);
+}
+
 @starting-style {
   .chat-panel:not([hidden]) {
     opacity: 0;
-    transform: translateX(var(--motion-distance));
+    transform: translate(var(--chat-enter-x), var(--chat-enter-y));
   }
 }
 

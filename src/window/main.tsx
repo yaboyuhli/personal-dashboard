@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { modules } from '../generated/window.ts';
 import type { ActiveProfile, CallResult, PendingApproval, Permission, ProfileList } from '../shared/bridge.ts';
@@ -11,7 +11,7 @@ import { About, type UpdateControls } from './about.tsx';
 import aboutText from './about-text.ts';
 import { Calendar } from './calendar.tsx';
 import calendarText from './calendar-text.ts';
-import { ChatPanel } from './chat.tsx';
+import { ChatPanel, useWorkspaceSize } from './chat.tsx';
 import chatText from './chat-text.ts';
 import { DueDialog, DueList, DueMessage, useDue } from './due.tsx';
 import { Home } from './home.tsx';
@@ -41,6 +41,13 @@ const startPages = [
   ...modules.filter(({ Page }) => Page)
     .map(({ manifest }) => ({ id: 'module:' + manifest.id, label: manifest.translations.en.navigation })),
 ];
+const narrowWorkspace = window.matchMedia('(width < 60rem)');
+const subscribeNarrow = (change: () => void) => {
+  narrowWorkspace.addEventListener('change', change);
+  return () => narrowWorkspace.removeEventListener('change', change);
+};
+const isNarrow = () => narrowWorkspace.matches;
+
 const systemScheme = window.matchMedia('(prefers-color-scheme: dark)');
 
 function PreferenceFields({ value, change, disabled, preview }: {
@@ -329,6 +336,9 @@ function Workspace({ token, name, controls, updates }: {
 }) {
   const [selected, select] = useState('home');
   const [preferences, setPreferences] = useState(defaultPreferences);
+  const savedPreferences = useRef(defaultPreferences);
+  const preferenceRequest = useRef(0);
+  const preferenceQueue = useRef(Promise.resolve());
   const [assistant, setAssistant] = useState<AssistantSettings>(defaultAssistant);
   const [assistantReadError, setAssistantReadError] = useState(false);
   const [themes, setThemes] = useState(defaultThemes);
@@ -349,6 +359,17 @@ function Workspace({ token, name, controls, updates }: {
   const due = useDue(token);
   const dueButton = useRef<HTMLButtonElement>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatLarge, setChatLarge] = useState(false);
+  const narrow = useSyncExternalStore(subscribeNarrow, isNarrow);
+  const workspaceContent = useRef<HTMLDivElement>(null);
+  const workspaceSize = useWorkspaceSize(workspaceContent);
+  const shortBottom = preferences.assistantPlace === 'bottom' && workspaceSize.height < 400;
+  const automaticChatCover = narrow || shortBottom;
+  const chatCoversPage = chatOpen && (automaticChatCover || chatLarge);
+  const automaticChatCoverRef = useRef(automaticChatCover);
+  useLayoutEffect(() => {
+    automaticChatCoverRef.current = automaticChatCover;
+  }, [automaticChatCover]);
   const [permissionVersion, setPermissionVersion] = useState(0);
   const chatButton = useRef<HTMLButtonElement>(null);
   const [searching, setSearching] = useState(false);
@@ -421,6 +442,7 @@ function Workspace({ token, name, controls, updates }: {
     ]).then(([stored, result, collection, storedAssistant]) => {
       if (!active) return;
       if (stored.ok) {
+        savedPreferences.current = stored.value;
         setPreferences(stored.value);
         select(startPages.some(({ id }) => id === stored.value.startPage) ? stored.value.startPage : 'home');
       } else {
@@ -497,7 +519,7 @@ function Workspace({ token, name, controls, updates }: {
       focusAbout.current = false;
       aboutHeading.current?.focus();
     }
-  }, [selected]);
+  }, [selected, chatCoversPage]);
 
   const openSearch = useCallback((opener?: HTMLElement | null) => {
     if (searching) {
@@ -549,7 +571,7 @@ function Workspace({ token, name, controls, updates }: {
       if (selected === 'settings') return;
       guard(() => {
         setTarget(undefined);
-        select('settings');
+        revealPage('settings');
       });
     }
     window.addEventListener('dashboard:ask-assistant', onAskAssistant);
@@ -571,17 +593,34 @@ function Workspace({ token, name, controls, updates }: {
   }
 
   async function savePreferences(next: ProfilePreferences) {
+    const request = ++preferenceRequest.current;
+    setPreferences(next);
     setSavingPreferences(true);
     setPreferenceError('');
-    const result = await window.dashboard.savePreferences(token, next);
-    if (result.ok) setPreferences(next);
-    else setPreferenceError(en.preferenceSaveError);
+    const save = preferenceQueue.current.then(async () => {
+      const result = await window.dashboard.savePreferences(token, next);
+      if (result.ok) savedPreferences.current = next;
+      return result.ok;
+    });
+    preferenceQueue.current = save.then(() => {}, () => {});
+    const saved = await save.catch(() => false);
+    if (request !== preferenceRequest.current) return;
+    if (!saved) {
+      setPreferences(savedPreferences.current);
+      setPreferenceError(en.preferenceSaveError);
+    }
     setSavingPreferences(false);
+  }
+
+  function revealPage(id: string) {
+    setChatLarge(false);
+    if (automaticChatCoverRef.current) setChatOpen(false);
+    select(id);
   }
 
   function openModule(moduleId: string, destination: { itemId?: string; initialDue?: string }) {
     guard(() => {
-      select('module:' + moduleId);
+      revealPage('module:' + moduleId);
       setTarget(previous => ({ ...destination, visit: (previous?.visit ?? 0) + 1 }));
     });
   }
@@ -649,9 +688,10 @@ function Workspace({ token, name, controls, updates }: {
                         aria-current={selected === id ? 'page' : undefined}
                         onClick={() => {
                           if (searching) closeSearch(false);
-                          if (selected !== id) guard(() => {
+                          if (selected === id) revealPage(id);
+                          else guard(() => {
                             setTarget(undefined);
-                            select(id);
+                            revealPage(id);
                           });
                         }}>
                         <Icon name={icon} />
@@ -665,12 +705,15 @@ function Workspace({ token, name, controls, updates }: {
                     onClick={() => {
                       if (searching) closeSearch(false);
                       if (selected === 'settings') {
-                        aboutHeading.current?.focus();
+                        if (chatCoversPage) {
+                          focusAbout.current = true;
+                          revealPage('settings');
+                        } else aboutHeading.current?.focus();
                       } else {
                         guard(() => {
                           setTarget(undefined);
                           focusAbout.current = true;
-                          select('settings');
+                          revealPage('settings');
                         });
                       }
                     }}>
@@ -680,8 +723,8 @@ function Workspace({ token, name, controls, updates }: {
               </div>
             </nav>
           </div>
-          <div className="workspace-content" data-chat-open={chatOpen || undefined}>
-            <div className="workspace-main" data-theme-draft={(welcome === 'done' && !!activeAssistantDraft) || undefined}>
+          <div ref={workspaceContent} className="workspace-content" data-chat-cover={chatCoversPage || undefined}>
+            <div className="workspace-main" inert={chatCoversPage} data-theme-draft={(welcome === 'done' && !!activeAssistantDraft) || undefined}>
               <main ref={main} tabIndex={-1}>
                 <div key={welcome === 'done' ? selected : 'welcome'} className="page-view">
                   {welcome === 'done' && selected === 'home' && <DashboardHome token={token} name={name}
@@ -755,20 +798,26 @@ function Workspace({ token, name, controls, updates }: {
               token={token}
               assistantName={assistant.name}
               open={chatOpen}
+              dock={preferences}
+              changeDock={dock => void savePreferences({ ...preferences, ...dock })}
+              large={chatLarge && !automaticChatCover}
+              setLarge={setChatLarge}
+              narrow={narrow}
+              coversPage={chatCoversPage}
+              workspaceSize={workspaceSize}
               close={() => {
+                setChatLarge(false);
                 setChatOpen(false);
                 chatButton.current?.focus();
               }}
               openSettings={() => {
-                const narrow = window.matchMedia('(width < 60rem)').matches;
                 if (selected === 'settings') {
-                  if (narrow) setChatOpen(false);
+                  revealPage('settings');
                   return;
                 }
                 guard(() => {
                   setTarget(undefined);
-                  select('settings');
-                  if (narrow) setChatOpen(false);
+                  revealPage('settings');
                 });
               }}
               onDirtyChange={reportChatDirty}

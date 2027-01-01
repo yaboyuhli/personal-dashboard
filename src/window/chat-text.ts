@@ -1,6 +1,11 @@
 export default {
   title: 'Assistant',
   close: 'Close',
+  moveBottom: 'Move to the bottom',
+  moveSide: 'Move to the side',
+  makeLarge: 'Make large',
+  makeNormal: 'Make normal again',
+  resize: 'Resize assistant panel',
   connectTitle: 'Connect ChatGPT',
   connectNotice: 'Your message, the assistant settings, the date and time, which permissions are off, and whatever allowed tools read are sent to OpenAI. Nothing is sent before you write.',
   paidPlanNotice: 'A paid ChatGPT plan is needed.',

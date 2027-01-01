@@ -16,7 +16,7 @@ const range = (min: number, max: number) =>
     .refine(([low, high]) => low <= high);
 
 // For shape 'flame' (a continuous noise field, not discrete pieces):
-// amount controls how closed/dense the fire is, size[1] (max) is height in percent of the window (1..100),
+// amount controls how closed/dense the fire is, size is height in percent of the window (5..100),
 // speed controls upward rise, sway controls how much tongues lean and wander, direction stays 0,
 // and life, fade, grow and from are ignored.
 export const backdropLayerSchema = z.strictObject({
@@ -33,13 +33,20 @@ export const backdropLayerSchema = z.strictObject({
   fade: z.enum(backdropFades),
   grow: z.number().min(-100).max(100),
   blend: z.enum(backdropBlends),
-});
+}).refine(
+  ({ shape, size }) => shape !== 'flame' || (size[0] >= 5 && size[1] <= 100),
+  'Flame size must be between 5 and 100',
+);
 
 export const backdropSchema = z.strictObject({
   strength: z.number().min(0).max(100),
   layers: z.array(backdropLayerSchema).min(1).max(3),
 }).refine(
   ({ layers }) => layers.reduce((sum, layer) => sum + layer.amount, 0) <= backdropPieceLimit,
+  'Total backdrop pieces may not exceed 250',
+).refine(
+  ({ layers }) => layers.filter(layer => layer.shape === 'flame').length <= 1,
+  'At most one flame layer is allowed',
 );
 
 export type BackdropLayer = z.infer<typeof backdropLayerSchema>;

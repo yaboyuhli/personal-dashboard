@@ -1,5 +1,8 @@
 import { useState, type CSSProperties } from 'react';
 import {
+  backdropPresetNames, backdropPresets, matchBackdropPreset, scaleBackdrop, type Backdrop,
+} from '../shared/backdrop.ts';
+import {
   activeTheme, builtInThemes, checkReadability, defaultThemes, fontNames, glowLimit, modes, radiusLimit,
   themeLimit, themeSchema, type Mode, type Palette, type Theme, type ThemeCollection,
 } from '../shared/themes.ts';
@@ -7,6 +10,11 @@ import { themeText as t } from '../shared/theme-text.ts';
 import { useUnsaved } from './unsaved.ts';
 
 const paletteKeys = Object.keys(t.colors) as (keyof Palette)[];
+
+function backdropPercent(current: number, base: number, min: number, max: number) {
+  if (base <= 0) return 100;
+  return Math.max(min, Math.min(max, Math.round((current / base) * 100)));
+}
 
 export function Themes({ token, value, change, preview, mode, disabled }: {
   token: string;
@@ -16,7 +24,7 @@ export function Themes({ token, value, change, preview, mode, disabled }: {
   mode: Mode;
   disabled: boolean;
 }) {
-  const [draft, setDraft] = useState<{ id: string; theme: Theme; mode: Mode }>();
+  const [draft, setDraft] = useState<{ id: string; theme: Theme; mode: Mode; customBackdrop?: Backdrop }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   useUnsaved(!!draft);
@@ -63,10 +71,19 @@ export function Themes({ token, value, change, preview, mode, disabled }: {
     </div>
     {!draft && <div className="theme-actions">
       <button type="button" disabled={locked || value.themes.length >= themeLimit} onClick={() =>
-        update({ id: crypto.randomUUID(), mode, theme: { ...current.theme, name: t.copyName(current.theme.name) } })
+        update({
+          id: crypto.randomUUID(),
+          mode,
+          theme: { ...current.theme, name: t.copyName(current.theme.name) },
+          customBackdrop: matchBackdropPreset(current.theme.backdrop) === 'custom' ? current.theme.backdrop : undefined,
+        })
       }>{t.copy}</button>
       {owned && <>
-        <button type="button" disabled={locked} onClick={() => update({ ...current, mode })}>{t.edit}</button>
+        <button type="button" disabled={locked} onClick={() => update({
+          ...current,
+          mode,
+          customBackdrop: matchBackdropPreset(current.theme.backdrop) === 'custom' ? current.theme.backdrop : undefined,
+        })}>{t.edit}</button>
         <button type="button" disabled={locked} onClick={() => {
           if (window.confirm(t.confirm(current.theme.name))) void save({
             active: defaultThemes.active, themes: value.themes.filter(({ id }) => id !== current.id),
@@ -109,6 +126,68 @@ export function Themes({ token, value, change, preview, mode, disabled }: {
             update({ ...draft, theme: { ...draft.theme, [key]: event.target.valueAsNumber } })
           } />
       </label>)}
+      {(() => {
+        const choice = matchBackdropPreset(draft.theme.backdrop);
+        const base = choice !== 'none' && choice !== 'custom' ? backdropPresets[choice] : draft.customBackdrop;
+        const currentBackdrop = draft.theme.backdrop;
+        const speedPct = currentBackdrop && base
+          ? backdropPercent(currentBackdrop.layers[0].speed, base.layers[0].speed, 25, 200)
+          : 100;
+        const amountPct = currentBackdrop && base
+          ? backdropPercent(currentBackdrop.layers[0].amount, base.layers[0].amount, 25, 150)
+          : 100;
+        return <>
+          <label>{t.backdrop}
+            <select disabled={locked} value={choice} onChange={event => {
+              const nextChoice = event.target.value;
+              if (nextChoice === 'none') {
+                const { backdrop: _, ...rest } = draft.theme;
+                update({ ...draft, theme: rest });
+                return;
+              }
+              const presetName = backdropPresetNames.find(name => name === nextChoice);
+              if (presetName) {
+                update({ ...draft, theme: { ...draft.theme, backdrop: backdropPresets[presetName] } });
+              }
+            }}>
+              <option value="none">{t.backdrops.none}</option>
+              {backdropPresetNames.map(name => <option key={name} value={name}>{t.backdrops[name]}</option>)}
+              {choice === 'custom' && <option value="custom">{t.backdrops.custom}</option>}
+            </select>
+          </label>
+          {currentBackdrop && <>
+            <label>{t.backdropStrength} {Math.round(currentBackdrop.strength)}
+              <input type="range" disabled={locked} min={0} max={100}
+                value={Math.round(currentBackdrop.strength)} onChange={event => update({
+                  ...draft,
+                  theme: { ...draft.theme, backdrop: { ...currentBackdrop, strength: event.target.valueAsNumber } },
+                })} />
+            </label>
+            {base && <>
+              <label>{t.backdropSpeed} {speedPct}%
+                <input type="range" disabled={locked} min={25} max={200} value={speedPct}
+                  onChange={event => update({
+                    ...draft,
+                    theme: {
+                      ...draft.theme,
+                      backdrop: scaleBackdrop(base, event.target.valueAsNumber / 100, amountPct / 100, currentBackdrop.strength),
+                    },
+                  })} />
+              </label>
+              <label>{t.backdropAmount} {amountPct}%
+                <input type="range" disabled={locked} min={25} max={150} value={amountPct}
+                  onChange={event => update({
+                    ...draft,
+                    theme: {
+                      ...draft.theme,
+                      backdrop: scaleBackdrop(base, speedPct / 100, event.target.valueAsNumber / 100, currentBackdrop.strength),
+                    },
+                  })} />
+              </label>
+            </>}
+          </>}
+        </>;
+      })()}
       <div aria-live="polite">
         {problems.length > 0 && <ul>{problems.map(({ mode, role, key, suggestion }) =>
           <li key={mode + role}>{t.problem(t.modes[mode], t.roles[role])}{' '}

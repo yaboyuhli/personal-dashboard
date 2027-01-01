@@ -105,7 +105,25 @@ dialog pre {
   color: var(--text-secondary);
 }
 
+.workspace-backdrop {
+  position: fixed;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  z-index: 0;
+  pointer-events: none;
+  opacity: var(--backdrop-opacity, 0);
+}
+
+@media (forced-colors: active) {
+  .workspace-backdrop {
+    display: none;
+  }
+}
+
 .workspace-frame {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   block-size: 100vh;

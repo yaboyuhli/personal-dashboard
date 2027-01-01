@@ -1,3 +1,4 @@
+import { backdropOpacity } from '../shared/backdrop.ts';
 import { renderColors, fontStacks, pageGlow, suggestColor, themeSchema, type Mode, type Theme } from '../shared/themes.ts';
 import { calmTokens } from './calm-tokens.ts';
 
@@ -61,6 +62,7 @@ export function applyTheme(input: Theme, mode: Mode, calm: boolean) {
     '--font-sans': fontStacks[theme.textFont],
     '--font-heading': fontStacks[theme.headingFont],
     '--page-glow': tint(p.glow, pageGlow(p, theme.glow, [p.text, c.muted, c.link])),
+    '--backdrop-opacity': String(backdropOpacity(p, theme.backdrop, [p.text, c.muted, c.link]) / 100),
     '--heading-weight': theme.headingFont === 'elegant' ? '400' : '600',
     '--heading-scale': theme.headingFont === 'elegant' ? '1.15' : '1',
     '--heading-spacing': theme.headingFont === 'elegant' ? '0' : '-0.015em',
@@ -72,4 +74,5 @@ export function applyTheme(input: Theme, mode: Mode, calm: boolean) {
   for (const [name, value] of Object.entries(tokens)) {
     document.documentElement.style.setProperty(name, value);
   }
+  document.documentElement.dataset.backdrop = Number(tokens['--backdrop-opacity']) > 0 ? 'true' : 'false';
 }

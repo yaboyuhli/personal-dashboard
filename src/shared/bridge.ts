@@ -1,4 +1,5 @@
 import type { SearchResults } from './search.ts';
+import type { ProfilePreferences } from './profile-preferences.ts';
 import type { HomeLayout } from './home-layout.ts';
 
 export const callChannel = 'dashboard:call';
@@ -15,6 +16,10 @@ export const welcomeChannel = 'dashboard:welcome';
 export const homeLayoutChannels = {
   read: 'dashboard:home-layout:read',
   save: 'dashboard:home-layout:save',
+} as const;
+export const preferenceChannels = {
+  read: 'dashboard:preferences:read',
+  save: 'dashboard:preferences:save',
 } as const;
 export const unsavedChannel = 'dashboard:unsaved';
 export const accessChannels = {
@@ -53,9 +58,11 @@ export interface Dashboard {
   welcome(token: string): Promise<CallResult<boolean>>;
   readHomeLayout(token: string): Promise<CallResult<HomeLayout>>;
   saveHomeLayout(token: string, layout: HomeLayout): Promise<CallResult<null>>;
+  readPreferences(token: string): Promise<CallResult<ProfilePreferences>>;
+  savePreferences(token: string, preferences: ProfilePreferences): Promise<CallResult<null>>;
   setUnsaved(token: string, dirty: boolean): Promise<CallResult>;
   listProfiles(): Promise<CallResult<ProfileList>>;
-  createProfile(token: string | null, name: string): Promise<CallResult<ActiveProfile>>;
+  createProfile(token: string | null, name: string, preferences: ProfilePreferences): Promise<CallResult<ActiveProfile>>;
   switchProfile(token: string | null, id: string): Promise<CallResult<ActiveProfile>>;
 }
 

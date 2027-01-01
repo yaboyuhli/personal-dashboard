@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,6 +9,83 @@ import { z } from 'zod';
 import { moduleDatabase } from '../src/core/database.ts';
 import { Profiles } from '../src/core/profiles.ts';
 import { mergeHomeLayout } from '../src/shared/home-layout.ts';
+
+test('profile preferences upgrade, validate, and stay with their profile', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
+  const migrations = [{ id: 'alpha', migrations: [
+    "CREATE TABLE alpha_items (value TEXT); INSERT INTO alpha_items VALUES ('kept')",
+  ] }];
+  const original = new Profiles(root, migrations);
+  const profiles = new Profiles(root, migrations);
+  t.after(async () => {
+    await original.close();
+    await profiles.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const created = await original.create(null, 'Personal');
+  assert.equal(created.ok, true);
+  await original.close();
+  const folder = join(root, 'profiles');
+  const file = join(folder, created.value.id, 'data.sqlite');
+  const db = new DatabaseSync(file);
+  db.exec("DROP TABLE core_preferences; UPDATE core_migrations SET count = 3 WHERE id = 'core'");
+  db.close();
+
+  const opened = await profiles.switch(null, created.value.id);
+  assert.equal(opened.ok, true);
+  const { token } = opened.value;
+  const defaults = { ok: true, value: { appearance: 'system', startPage: 'home' } };
+  const preferences = { appearance: 'dark', startPage: 'module:removed' };
+  const invalid = { ok: false, code: 'INVALID_INPUT' };
+  assert.deepEqual(profiles.readPreferences(token), defaults);
+  for (const input of [
+    { ...preferences, appearance: 'auto' }, { ...preferences, startPage: 'settings' },
+    { ...preferences, extra: true }, { appearance: 'dark' },
+  ]) assert.deepEqual(profiles.savePreferences(token, input), invalid);
+  assert.deepEqual(await profiles.create(token, 'Invalid', { ...preferences, startPage: 'settings' }), invalid);
+  assert.deepEqual(profiles.savePreferences(token, preferences), { ok: true, value: null });
+  assert.deepEqual(profiles.readPreferences(token), { ok: true, value: preferences });
+
+  const lastFile = join(root, 'last-profile.json');
+  const savedLast = readFileSync(lastFile);
+  renameSync(lastFile, lastFile + '.saved');
+  mkdirSync(lastFile); // Block the atomic rename of the startup preference.
+  let other;
+  try {
+    other = await profiles.create(token, 'Work');
+    assert.equal(other.ok, true);
+    assert.deepEqual(profiles.list().active, other.value);
+    assert.equal(profiles.list().last, other.value.id);
+    assert.deepEqual(profiles.readPreferences(other.value.token), defaults);
+  } finally {
+    rmSync(lastFile, { recursive: true });
+    renameSync(lastFile + '.saved', lastFile);
+  }
+  assert.deepEqual(readFileSync(lastFile), savedLast);
+
+  assert.deepEqual(profiles.readPreferences(token), { ok: false, code: 'PROFILE_CHANGED' });
+  assert.deepEqual(profiles.savePreferences(token, defaults.value), { ok: false, code: 'PROFILE_CHANGED' });
+  const damage = new DatabaseSync(file);
+  assert.equal(damage.prepare('SELECT value FROM alpha_items').get().value, 'kept');
+  damage.prepare('UPDATE core_preferences SET preferences = ?').run('{"appearance":"dark","startPage":"settings"}');
+  damage.close();
+  const reopened = await profiles.switch(other.value.token, created.value.id);
+  assert.equal(reopened.ok, true);
+  assert.deepEqual(profiles.readPreferences(reopened.value.token), defaults);
+
+  const broken = new Profiles(root, [{ id: 'alpha', migrations: ['invalid SQL'] }]);
+  try {
+    const previous = await broken.switch(null, created.value.id);
+    assert.equal(previous.ok, true);
+    assert.equal((await broken.create(previous.value.token, 'Incomplete', preferences)).ok, false);
+    assert.deepEqual(broken.list().active, previous.value);
+    assert.deepEqual(broken.readPreferences(previous.value.token), defaults);
+    assert.deepEqual(readdirSync(folder).sort(), [created.value.id, other.value.id].sort());
+  } finally {
+    await broken.close();
+  }
+});
 
 test('Home layouts upgrade, validate, merge, and stay with their profile', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
@@ -27,7 +104,7 @@ test('Home layouts upgrade, validate, merge, and stay with their profile', async
   await original.close();
   const file = join(root, 'profiles', created.value.id, 'data.sqlite');
   const db = new DatabaseSync(file);
-  db.exec("DROP TABLE core_home_layout; UPDATE core_migrations SET count = 2 WHERE id = 'core'");
+  db.exec("DROP TABLE core_preferences; DROP TABLE core_home_layout; UPDATE core_migrations SET count = 2 WHERE id = 'core'");
   db.close();
 
   const opened = await profiles.switch(null, created.value.id);

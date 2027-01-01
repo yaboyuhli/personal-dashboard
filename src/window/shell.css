@@ -55,7 +55,8 @@ main > section + section {
   inline-size: min(100%, 26rem);
 }
 
-form {
+form,
+.preference-fields {
   display: grid;
   justify-items: start;
   gap: var(--space-2);
@@ -63,6 +64,7 @@ form {
 }
 
 form > label,
+.preference-fields > label,
 form > div:has(label) {
   inline-size: min(100%, 42rem);
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
@@ -12,6 +12,7 @@ import { gateway } from './gateway.ts';
 import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
 import { shouldWelcome } from '../shared/welcome-day.ts';
 import { homeLayoutLimit, widgetSizes, type HomeLayout } from '../shared/home-layout.ts';
+import { appearances, defaultPreferences, type ProfilePreferences } from '../shared/profile-preferences.ts';
 
 const uuid = z.uuid();
 const nameSchema = z.string().trim().min(1).max(60);
@@ -32,6 +33,17 @@ const homeLayout = z.array(z.strictObject({
   hidden: z.boolean(),
 })).max(homeLayoutLimit).refine(entries => new Set(entries.map(({ id }) => id)).size === entries.length);
 
+const preferences = z.strictObject({
+  appearance: z.enum(appearances),
+  startPage: z.string().regex(/^(?:home|module:[a-z][a-z0-9]*)$/),
+});
+
+function storePreferences(db: DatabaseSync, value: ProfilePreferences) {
+  db.prepare(
+    'INSERT INTO core_preferences VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET preferences = excluded.preferences',
+  ).run(JSON.stringify(value));
+}
+
 export type Migrations = { id: string; migrations: readonly string[] };
 
 const coreMigrations: Migrations = {
@@ -40,6 +52,7 @@ const coreMigrations: Migrations = {
     'CREATE TABLE core_permissions (name TEXT NOT NULL PRIMARY KEY) STRICT',
     'CREATE TABLE core_welcome (id INTEGER PRIMARY KEY CHECK (id = 1), day TEXT NOT NULL) STRICT',
     'CREATE TABLE core_home_layout (id INTEGER PRIMARY KEY CHECK (id = 1), layout TEXT NOT NULL) STRICT',
+    'CREATE TABLE core_preferences (id INTEGER PRIMARY KEY CHECK (id = 1), preferences TEXT NOT NULL) STRICT',
   ],
 };
 
@@ -189,15 +202,33 @@ export class Profiles {
     return this.queue;
   }
 
-  create(token: unknown, name: unknown) {
+  create(token: unknown, name: unknown, input: unknown = defaultPreferences) {
     return this.enqueue(token, async () => {
       const parsed = nameSchema.safeParse(name);
-      if (!parsed.success) return invalid;
+      const setup = preferences.safeParse(input);
+      if (!parsed.success || !setup.success) return invalid;
       const id = randomUUID();
       const folder = join(this.directory, id);
-      mkdirSync(folder, { recursive: true });
-      writeJson(join(folder, 'profile.json'), { name: parsed.data });
-      return this.open(id);
+      const staging = folder + '.creating';
+      mkdirSync(staging, { recursive: true });
+      try {
+        const file = join(staging, 'data.sqlite');
+        migrate(file, this.modules, new Map());
+        const db = openDatabase(file);
+        try {
+          storePreferences(db, setup.data);
+        } finally {
+          db.close();
+        }
+        writeJson(join(staging, 'profile.json'), { name: parsed.data });
+        renameSync(staging, folder);
+      } catch (error) {
+        rmSync(staging, { recursive: true, force: true });
+        throw error;
+      }
+      const opened = await this.open(id, true);
+      if (!opened.ok) rmSync(folder, { recursive: true, force: true });
+      return opened;
     });
   }
 
@@ -230,42 +261,46 @@ export class Profiles {
     this.closeSession();
   }
 
-  private async open(id: string): Promise<CallResult<ActiveProfile>> {
-    this.closeSession();
-    this.remember(id, true);
+  private async open(id: string, creating = false): Promise<CallResult<ActiveProfile>> {
+    if (!creating) {
+      this.closeSession();
+      this.remember(id, true);
+    }
     const folder = join(this.directory, id);
     const paths = { file: join(folder, 'data.sqlite'), backups: join(folder, 'backups') };
     let core: DatabaseSync | undefined;
     try {
-      try {
-        await recoverInterrupted(paths);
-      } catch {
-        return { ok: false, code: 'RESTORE_FAILED' };
+      if (!creating) {
+        try {
+          await recoverInterrupted(paths);
+        } catch {
+          return { ok: false, code: 'RESTORE_FAILED' };
+        }
+        let counts: Map<string, number>;
+        try {
+          counts = readCounts(paths.file);
+        } catch {
+          return { ok: false, code: 'DAMAGED_DATA' };
+        }
+        const known = new Map(this.modules.map(({ id, migrations }) => [id, migrations.length]));
+        for (const [name, count] of counts) {
+          if (count > (known.get(name) ?? 0)) return { ok: false, code: 'NEWER_DATA' };
+        }
+        await upgradeSafely({
+          ...paths,
+          needed: this.modules.some(({ id, migrations }) => (counts.get(id) ?? 0) < migrations.length),
+          upgrade: file => migrate(file, this.modules, counts),
+          check: file => {
+            const recorded = readCounts(file);
+            for (const [name, count] of known) {
+              if (recorded.get(name) !== count) throw new Error('Incomplete migration');
+            }
+            for (const [name, count] of recorded) {
+              if ((known.get(name) ?? 0) !== count) throw new Error('Unexpected migration count');
+            }
+          },
+        });
       }
-      let counts: Map<string, number>;
-      try {
-        counts = readCounts(paths.file);
-      } catch {
-        return { ok: false, code: 'DAMAGED_DATA' };
-      }
-      const known = new Map(this.modules.map(({ id, migrations }) => [id, migrations.length]));
-      for (const [name, count] of counts) {
-        if (count > (known.get(name) ?? 0)) return { ok: false, code: 'NEWER_DATA' };
-      }
-      await upgradeSafely({
-        ...paths,
-        needed: this.modules.some(({ id, migrations }) => (counts.get(id) ?? 0) < migrations.length),
-        upgrade: file => migrate(file, this.modules, counts),
-        check: file => {
-          const recorded = readCounts(file);
-          for (const [name, count] of known) {
-            if (recorded.get(name) !== count) throw new Error('Incomplete migration');
-          }
-          for (const [name, count] of recorded) {
-            if ((known.get(name) ?? 0) !== count) throw new Error('Unexpected migration count');
-          }
-        },
-      });
 
       const connection = core = openDatabase(paths.file);
       const databases = new Map(this.modules.filter(module => module.id !== 'core')
@@ -308,13 +343,14 @@ export class Profiles {
         onChange: this.tools.onApprovalChange,
       });
       const identity = { id, token: randomUUID() };
+      if (creating) this.closeSession();
       this.active = { ...identity, controller, core, databases, gateway: toolGateway, operationSucceeded, dirty: false };
       this.remember(id, false);
       return { ok: true, value: identity };
     } catch (error) {
       return { ok: false, code: upgradeCode(error) };
     } finally {
-      if (!this.active) core?.close();
+      if (this.active?.core !== core) core?.close();
     }
   }
 
@@ -381,6 +417,30 @@ export class Profiles {
     session.core.prepare(
       'INSERT INTO core_home_layout VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET layout = excluded.layout',
     ).run(JSON.stringify(parsed.data));
+    return { ok: true, value: null };
+  }
+
+  readPreferences(token: unknown): CallResult<ProfilePreferences> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const stored = session.core.prepare('SELECT preferences FROM core_preferences WHERE id = 1').get()?.preferences;
+    if (typeof stored === 'string') {
+      try {
+        const parsed = preferences.safeParse(JSON.parse(stored));
+        if (parsed.success) return { ok: true, value: parsed.data };
+      } catch {
+        // Unreadable preferences use the defaults.
+      }
+    }
+    return { ok: true, value: { ...defaultPreferences } };
+  }
+
+  savePreferences(token: unknown, input: unknown): CallResult<null> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const parsed = preferences.safeParse(input);
+    if (!parsed.success) return invalid;
+    storePreferences(session.core, parsed.data);
     return { ok: true, value: null };
   }
 

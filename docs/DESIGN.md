@@ -51,6 +51,8 @@ After a successful draft, write or external operation from the window or AI gate
 ## 4. Profiles and data
 - One folder per profile: database, secrets, assets, backups.
 - Switching profiles cancels work, ends AI sessions, drops pending approvals and closes the database. Late results from the old profile are thrown away.
+- Profile creation saves appearance and the first page together before the profile is listed. Settings saves both preferences per profile through the checked window bridge. Missing or damaged preferences use the system appearance and Home.
+- The shell applies appearance before showing the workspace and opens the stored page after the daily welcome. It opens Home if that page is unavailable, keeping the stored choice.
 - The PIN locks the screen. It does not encrypt data, and the app says so.
 - Before a data upgrade: back up, upgrade in a transaction, check, keep the backup. A failure restores it. An older app refuses newer data.
 - Exports separate layouts from personal records and never contain secrets.

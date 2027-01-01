@@ -1,0 +1,483 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import type { ChatSessionStatus } from '../shared/chat.ts';
+import chatText from './chat-text.ts';
+import en from './en.ts';
+import './chat.css';
+
+const MAX_MESSAGE_LENGTH = 20_000;
+
+type Message = {
+  id: number;
+  role: 'user' | 'assistant';
+  text: string;
+};
+
+function ConfirmDialog({ title, body, confirmLabel, danger, onConfirm, onCancel }: {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const cancelBtn = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    const el = dialog.current;
+    el?.showModal();
+    cancelBtn.current?.focus();
+    return () => el?.close();
+  }, []);
+
+  return (
+    <dialog ref={dialog} aria-labelledby="chat-confirm-heading" onCancel={event => {
+      event.preventDefault();
+      onCancel();
+    }}>
+      <h2 id="chat-confirm-heading">{title}</h2>
+      <p>{body}</p>
+      <button ref={cancelBtn} type="button" onClick={onCancel}>{chatText.cancel}</button>{' '}
+      <button type="button" className={danger ? 'button-danger' : 'button-primary'} onClick={onConfirm}>
+        {confirmLabel}
+      </button>
+    </dialog>
+  );
+}
+
+export function ChatPanel({ token, open, close, openSettings, onDirtyChange, permissionVersion }: {
+  token: string;
+  open: boolean;
+  close: () => void;
+  openSettings: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+  permissionVersion: number;
+}) {
+  const [status, setStatus] = useState<ChatSessionStatus | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [draft, setDraft] = useState('');
+  const [replying, setReplying] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [error, setError] = useState('');
+  const [announcement, setAnnouncement] = useState('');
+  const [hasPermission, setHasPermission] = useState<boolean | null>(null);
+  const [confirm, setConfirm] = useState<'new' | 'disconnect' | null>(null);
+
+  const nextId = useRef(1);
+  const conversationIdRef = useRef<string | null>(null);
+  const activeReplyIdRef = useRef<string | null>(null);
+  const pendingSendRef = useRef(false);
+  const assistantMsgIdRef = useRef<number | null>(null);
+  const lastUserMessageRef = useRef('');
+  const accumulatedTextRef = useRef('');
+  const stopPollTimer = useRef<number | null>(null);
+  const listRef = useRef<HTMLOListElement>(null);
+  const atEndRef = useRef(true);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const connectBtnRef = useRef<HTMLButtonElement>(null);
+  const askAgainBtnRef = useRef<HTMLButtonElement>(null);
+  const cancelSignInBtnRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(false);
+  const needsFocusRef = useRef(false);
+
+  const connected = Boolean(status?.signedIn && status?.allowed);
+  const tooLong = draft.length > MAX_MESSAGE_LENGTH;
+  const busy = replying || stopping || signingIn || disconnecting || Boolean(status?.accountBusy);
+
+  useEffect(() => {
+    onDirtyChange(draft.trim().length > 0);
+  }, [draft, onDirtyChange]);
+
+  useEffect(() => () => {
+    onDirtyChange(false);
+    if (stopPollTimer.current !== null) window.clearTimeout(stopPollTimer.current);
+  }, [onDirtyChange]);
+
+  const refreshStatus = useCallback(async () => {
+    const result = await window.dashboard.chatStatus(token);
+    if (result.ok) {
+      setStatus(result.value);
+      conversationIdRef.current = result.value.conversationId;
+      if (result.value.replyId === null) {
+        setReplying(false);
+        setStopping(false);
+      }
+    } else {
+      setError(en.errors[result.code]);
+    }
+    return result;
+  }, [token]);
+
+  const refreshPermissions = useCallback(async () => {
+    const result = await window.dashboard.listPermissions(token);
+    if (result.ok) {
+      setHasPermission(result.value.some(permission => permission.granted));
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void refreshStatus();
+  }, [refreshStatus]);
+
+  useEffect(() => {
+    void refreshPermissions();
+  }, [permissionVersion, refreshPermissions]);
+
+  useLayoutEffect(() => {
+    const opening = open && !wasOpenRef.current;
+    if (opening) {
+      needsFocusRef.current = true;
+    } else if (!open) {
+      needsFocusRef.current = false;
+    }
+    wasOpenRef.current = open;
+
+    if (!open || !needsFocusRef.current || !status) return;
+    needsFocusRef.current = false;
+    if (!opening && document.activeElement?.closest('main')) return;
+    if (signingIn || status.accountBusy) {
+      cancelSignInBtnRef.current?.focus();
+    } else if (status.signedIn && status.allowed) {
+      inputRef.current?.focus();
+    } else if (status.signedIn && !status.allowed) {
+      askAgainBtnRef.current?.focus();
+    } else {
+      connectBtnRef.current?.focus();
+    }
+  }, [open, status, signingIn]);
+
+  useEffect(() => {
+    const unsubscribe = window.dashboard.onChatEvent(event => {
+      if (conversationIdRef.current && event.conversationId !== conversationIdRef.current) return;
+      if (pendingSendRef.current && activeReplyIdRef.current === null) {
+        activeReplyIdRef.current = event.replyId;
+        pendingSendRef.current = false;
+      } else if (activeReplyIdRef.current !== event.replyId) {
+        return;
+      }
+
+      if (event.state === 'started') {
+        setReplying(true);
+        setAnnouncement(chatText.replying);
+      } else if (event.state === 'delta') {
+        accumulatedTextRef.current += event.text;
+        const msgId = assistantMsgIdRef.current;
+        if (msgId !== null) {
+          setMessages(previous => previous.map(message =>
+            message.id === msgId ? { ...message, text: message.text + event.text } : message));
+        }
+      } else if (event.state === 'completed') {
+        activeReplyIdRef.current = null;
+        pendingSendRef.current = false;
+        setReplying(false);
+        setAnnouncement(accumulatedTextRef.current);
+      } else if (event.state === 'cancelled') {
+        activeReplyIdRef.current = null;
+        pendingSendRef.current = false;
+        setReplying(false);
+        setAnnouncement(accumulatedTextRef.current || en.errors.CHAT_CANCELLED);
+      } else if (event.state === 'failed') {
+        activeReplyIdRef.current = null;
+        pendingSendRef.current = false;
+        setReplying(false);
+        setError(en.errors[event.code]);
+        setDraft(current => current === '' ? lastUserMessageRef.current : current);
+        setAnnouncement(en.errors[event.code]);
+        if (event.code === 'CHAT_SIGN_IN_REQUIRED') {
+          setStatus(previous => previous ? { ...previous, signedIn: false } : previous);
+        } else if (event.code === 'CHAT_PLAN_REQUIRED') {
+          setStatus(previous => previous ? { ...previous, allowed: false } : previous);
+        }
+      }
+    });
+    return unsubscribe;
+  }, [token]);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list && atEndRef.current) {
+      list.scrollTop = list.scrollHeight;
+    }
+  }, [messages]);
+
+  const hasMessages = messages.length > 0;
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const observer = new ResizeObserver(() => {
+      if (atEndRef.current) list.scrollTop = list.scrollHeight;
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [hasMessages]);
+
+  function handleListScroll() {
+    const list = listRef.current;
+    if (!list) return;
+    atEndRef.current = list.scrollHeight - list.scrollTop - list.clientHeight <= 24;
+  }
+
+  async function startSignIn(consent: boolean) {
+    setError('');
+    setSigningIn(true);
+    const result = await window.dashboard.chatSignIn(token, consent);
+    setSigningIn(false);
+    if (!result.ok && result.code !== 'CHAT_CANCELLED') {
+      setError(en.errors[result.code]);
+    }
+    const next = await refreshStatus();
+    if (next.ok && next.value.signedIn && next.value.allowed && open) {
+      needsFocusRef.current = true;
+    }
+  }
+
+  async function cancelSignIn() {
+    await window.dashboard.chatCancel(token);
+  }
+
+  async function send() {
+    const text = draft.trim();
+    if (!text || tooLong || busy) return;
+    setError('');
+    lastUserMessageRef.current = draft;
+    setDraft('');
+    const userId = nextId.current++;
+    const assistantId = nextId.current++;
+    assistantMsgIdRef.current = assistantId;
+    accumulatedTextRef.current = '';
+    pendingSendRef.current = true;
+    activeReplyIdRef.current = null;
+    atEndRef.current = true;
+    setReplying(true);
+    setAnnouncement(chatText.replying);
+    setMessages(previous => [
+      ...previous,
+      { id: userId, role: 'user', text: draft },
+      { id: assistantId, role: 'assistant', text: '' },
+    ]);
+
+    const result = await window.dashboard.chatSend(token, draft);
+    if (!result.ok) {
+      pendingSendRef.current = false;
+      activeReplyIdRef.current = null;
+      setReplying(false);
+      setError(en.errors[result.code]);
+      setDraft(current => current === '' ? lastUserMessageRef.current : current);
+      if (result.code === 'CHAT_SIGN_IN_REQUIRED') {
+        setStatus(previous => previous ? { ...previous, signedIn: false } : previous);
+      } else if (result.code === 'CHAT_PLAN_REQUIRED') {
+        setStatus(previous => previous ? { ...previous, allowed: false } : previous);
+      }
+      return;
+    }
+    conversationIdRef.current = result.value.conversationId;
+    if (pendingSendRef.current) {
+      activeReplyIdRef.current = result.value.replyId;
+      pendingSendRef.current = false;
+    }
+  }
+
+  async function stop() {
+    setStopping(true);
+    await window.dashboard.chatCancel(token);
+    const poll = async () => {
+      const result = await window.dashboard.chatStatus(token);
+      if (!result.ok || result.value.replyId === null) {
+        if (result.ok) {
+          setStatus(result.value);
+          conversationIdRef.current = result.value.conversationId;
+        }
+        setReplying(false);
+        setStopping(false);
+        stopPollTimer.current = null;
+        return;
+      }
+      stopPollTimer.current = window.setTimeout(() => void poll(), 50);
+    };
+    void poll();
+  }
+
+  async function startNewConversation() {
+    setConfirm(null);
+    setError('');
+    const result = await window.dashboard.chatNewConversation(token);
+    if (result.ok) {
+      conversationIdRef.current = result.value;
+      activeReplyIdRef.current = null;
+      pendingSendRef.current = false;
+      assistantMsgIdRef.current = null;
+      accumulatedTextRef.current = '';
+      setMessages([]);
+      setReplying(false);
+      setStopping(false);
+      setAnnouncement('');
+      inputRef.current?.focus();
+    } else {
+      setError(en.errors[result.code]);
+    }
+  }
+
+  async function disconnect() {
+    setConfirm(null);
+    setError('');
+    setDisconnecting(true);
+    const result = await window.dashboard.chatSignOut(token);
+    setDisconnecting(false);
+    if (!result.ok) {
+      setError(en.errors[result.code]);
+    }
+    setMessages([]);
+    setDraft('');
+    await refreshStatus();
+  }
+
+  function handlePanelKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      close();
+    }
+  }
+
+  function handleInputKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+      event.preventDefault();
+      void send();
+    }
+  }
+
+  return (
+    <aside id="chat-panel" className="chat-panel" aria-label={chatText.title} hidden={!open} onKeyDown={handlePanelKeyDown}>
+      <header className="chat-header">
+        <h2>{chatText.title}</h2>
+        <div className="chat-header-actions">
+          {connected && (
+            <button type="button" disabled={busy || messages.length === 0}
+              onClick={() => messages.length > 0 ? setConfirm('new') : void startNewConversation()}>
+              {chatText.newConversation}
+            </button>
+          )}
+          <button type="button" onClick={close}>{chatText.close}</button>
+        </div>
+      </header>
+
+      {status && !status.persistent && (
+        <div className="chat-notice" role="status"><p>{en.chatTemporarySignIn}</p></div>
+      )}
+      {status?.reconnect && (
+        <div className="chat-notice" role="status"><p>{en.chatReconnect}</p></div>
+      )}
+      {connected && hasPermission === false && (
+        <div className="chat-notice">
+          <p>{chatText.noPermissions}</p>
+          <button type="button" onClick={openSettings}>{chatText.openSettings}</button>
+        </div>
+      )}
+
+      <div className="chat-body">
+        {messages.length > 0 && (
+          <ol ref={listRef} className="plain-list chat-messages" aria-label={chatText.conversation} onScroll={handleListScroll}>
+            {messages.map(message => (
+              <li key={message.id} className="chat-message" data-role={message.role}>
+                <span className="chat-role">{message.role === 'user' ? chatText.you : chatText.assistant}</span>
+                <p className="chat-text" dir="auto">{message.text}</p>
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {!status && <div className="chat-connect"><p role="status">{chatText.loading}</p></div>}
+
+        {status && (signingIn || status.accountBusy) && (
+          <div className="chat-connect">
+            <p role="status">{chatText.signingIn}</p>
+            <button ref={cancelSignInBtnRef} type="button" onClick={() => void cancelSignIn()}>
+              {chatText.cancel}
+            </button>
+          </div>
+        )}
+
+        {status && !signingIn && !status.accountBusy && !status.signedIn && (
+          <div className="chat-connect">
+            <p>{chatText.connectNotice}</p>
+            <p>{chatText.paidPlanNotice}</p>
+            <button ref={connectBtnRef} type="button" className="button-primary"
+              onClick={() => void startSignIn(false)}>
+              {chatText.connect}
+            </button>
+          </div>
+        )}
+
+        {status && !signingIn && !status.accountBusy && status.signedIn && !status.allowed && (
+          <div className="chat-connect">
+            <p>{chatText.planRequired}</p>
+            <button ref={askAgainBtnRef} type="button" className="button-primary"
+              onClick={() => void startSignIn(true)}>
+              {chatText.askAgain}
+            </button>
+          </div>
+        )}
+
+        {connected && !signingIn && !status?.accountBusy && messages.length === 0 && (
+          <div className="chat-messages">
+            <p className="chat-empty">{chatText.emptyConversation}</p>
+          </div>
+        )}
+      </div>
+
+      {error && <p className="chat-error" role="alert">{error}</p>}
+
+      {connected && (
+        <div className="chat-composer">
+          <label className="chat-sr-only" htmlFor="chat-message-input">{chatText.messageLabel}</label>
+          <textarea id="chat-message-input" ref={inputRef} dir="auto" value={draft}
+            placeholder={chatText.messagePlaceholder}
+            onChange={event => setDraft(event.target.value)}
+            onKeyDown={handleInputKeyDown} />
+          {tooLong && <p className="chat-validation" role="alert">{chatText.messageTooLong}</p>}
+          <div className="chat-composer-actions">
+            <div className="chat-composer-main">
+              {replying ? (
+                <button type="button" disabled={stopping} onClick={() => void stop()}>{chatText.stop}</button>
+              ) : (
+                <button type="button" className="button-primary"
+                  disabled={busy || !draft.trim() || tooLong}
+                  onClick={() => void send()}>
+                  {chatText.send}
+                </button>
+              )}
+            </div>
+            <button type="button" disabled={busy} onClick={() => setConfirm('disconnect')}>
+              {chatText.disconnect}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="chat-sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
+
+      {confirm === 'new' && (
+        <ConfirmDialog
+          title={chatText.newConversationConfirmTitle}
+          body={chatText.newConversationConfirmBody}
+          confirmLabel={chatText.startNew}
+          onConfirm={() => void startNewConversation()}
+          onCancel={() => setConfirm(null)}
+        />
+      )}
+      {confirm === 'disconnect' && (
+        <ConfirmDialog
+          title={chatText.disconnectConfirmTitle}
+          body={chatText.disconnectConfirmBody}
+          confirmLabel={chatText.disconnect}
+          danger
+          onConfirm={() => void disconnect()}
+          onCancel={() => setConfirm(null)}
+        />
+      )}
+    </aside>
+  );
+}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 
-export async function fakeChatGPT() {
+export async function fakeChatGPT(options = {}) {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const access = 'fake-private-access-token';
   const refresh = 'fake-private-refresh-token';
@@ -110,6 +110,11 @@ export async function fakeChatGPT() {
           }
           const delta = text => event({ type: 'response.output_text.delta', delta: text });
           const complete = (output = []) => event({ type: 'response.completed', response: { output } });
+          if (options.onResponse) {
+            options.onResponse({ input, tools, delta, complete, event, res });
+            res.end();
+            return;
+          }
           const call = (id, text) => ({
             type: 'function_call', namespace: 'dashboard', name: 'tool_0', call_id: id,
             arguments: JSON.stringify(text),

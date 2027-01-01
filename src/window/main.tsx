@@ -7,6 +7,8 @@ import { leaveText } from '../shared/leave-text.ts';
 import en from './en.ts';
 import { Calendar } from './calendar.tsx';
 import calendarText from './calendar-text.ts';
+import { ChatPanel } from './chat.tsx';
+import chatText from './chat-text.ts';
 import { DueDialog, DueList, DueMessage, useDue } from './due.tsx';
 import { Home } from './home.tsx';
 import { Search } from './search.tsx';
@@ -84,7 +86,7 @@ function ApprovalDialog({ approval, decide }: {
   );
 }
 
-function Permissions({ token }: { token: string }) {
+function Permissions({ token, onChange }: { token: string; onChange: () => void }) {
   const bridge = window.dashboard;
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [error, setError] = useState('');
@@ -109,6 +111,7 @@ function Permissions({ token }: { token: string }) {
     if (result.ok) {
       setPermissions(previous => previous.map(permission =>
         permission.name === name ? { ...permission, granted } : permission));
+      onChange();
     } else {
       setError(en.permissionError);
     }
@@ -295,17 +298,29 @@ function Workspace({ token, name, controls }: {
   const [dueOpen, setDueOpen] = useState(false);
   const due = useDue(token);
   const dueButton = useRef<HTMLButtonElement>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [permissionVersion, setPermissionVersion] = useState(0);
+  const chatButton = useRef<HTMLButtonElement>(null);
   const [searching, setSearching] = useState(false);
   const [welcome, setWelcome] = useState<'loading' | 'show' | 'done'>('loading');
   const [pending, setPending] = useState<(() => void) | null>(null);
-  const dirty = useRef(false);
+  const pageDirty = useRef(false);
+  const chatDirty = useRef(false);
   const main = useRef<HTMLElement>(null);
   const Page = modules.find(({ manifest }) => 'module:' + manifest.id === selected)?.Page;
-  const report = useCallback((value: boolean) => {
-    if (dirty.current === value) return;
-    dirty.current = value;
-    void window.dashboard.setUnsaved(token, value);
+  const syncUnsaved = useCallback(() => {
+    void window.dashboard.setUnsaved(token, pageDirty.current || chatDirty.current);
   }, [token]);
+  const report = useCallback((value: boolean) => {
+    if (pageDirty.current === value) return;
+    pageDirty.current = value;
+    syncUnsaved();
+  }, [syncUnsaved]);
+  const reportChatDirty = useCallback((value: boolean) => {
+    if (chatDirty.current === value) return;
+    chatDirty.current = value;
+    syncUnsaved();
+  }, [syncUnsaved]);
 
   useEffect(() => {
     let active = true;
@@ -343,19 +358,29 @@ function Workspace({ token, name, controls }: {
 
   useEffect(() => {
     if (welcome !== 'done' || controls.busy || pending || searching) return;
-    function openSearch(event: KeyboardEvent) {
+    function shortcuts(event: KeyboardEvent) {
       if (event.defaultPrevented || event.altKey || event.shiftKey ||
-          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' ||
-          document.querySelector('dialog[open]')) return;
-      event.preventDefault();
-      setSearching(true);
+          !(event.ctrlKey || event.metaKey) || document.querySelector('dialog[open]')) return;
+      const key = event.key.toLowerCase();
+      if (key === 'k') {
+        event.preventDefault();
+        setSearching(true);
+      } else if (key === 'j') {
+        event.preventDefault();
+        setChatOpen(open => !open);
+      }
     }
-    window.addEventListener('keydown', openSearch);
-    return () => window.removeEventListener('keydown', openSearch);
+    window.addEventListener('keydown', shortcuts);
+    return () => window.removeEventListener('keydown', shortcuts);
   }, [welcome, controls.busy, pending, searching]);
 
   function guard(action: () => void) {
-    if (dirty.current) setPending(() => action);
+    if (pageDirty.current) setPending(() => action);
+    else action();
+  }
+
+  function guardProfile(action: () => void) {
+    if (pageDirty.current || chatDirty.current) setPending(() => action);
     else action();
   }
 
@@ -393,6 +418,9 @@ function Workspace({ token, name, controls }: {
                 event.currentTarget.focus();
                 setSearching(true);
               }}>{en.search.title}</button>
+            <button ref={chatButton} type="button" aria-expanded={chatOpen} aria-controls="chat-panel"
+              aria-keyshortcuts="Control+J Meta+J" disabled={controls.busy}
+              onClick={() => setChatOpen(open => !open)}>{chatText.title}</button>
             <button ref={dueButton} type="button" aria-haspopup="dialog" disabled={controls.busy}
               onClick={() => setDueOpen(true)}>{en.due.count(due.results?.count ?? 0)}</button>
             {(selected !== 'home' || !due.results?.count) && (due.failed || due.results?.incomplete) &&
@@ -414,31 +442,55 @@ function Workspace({ token, name, controls }: {
               ))}
             </ul>
           </nav>
-          <main ref={main} tabIndex={-1}>
-            {welcome === 'done' && selected === 'home' && <DashboardHome token={token} name={name}
-              due={due.results?.count ? <section aria-labelledby="home-due-heading">
-                <h2 id="home-due-heading">{en.due.now}</h2>
-                <DueList {...dueList} />
-              </section> : null} />}
-            {welcome === 'done' && selected === 'calendar' && <Calendar token={token} choose={choose}
-              add={(id, initialDue) => openModule(id, { initialDue })} />}
-            {welcome === 'done' && Page && <Page key={target?.visit ?? 0} token={token}
-              itemId={target?.itemId} initialDue={target?.initialDue} />}
-            {selected === 'settings' && <>
-              <h1>{en.settings}</h1>
-              <section className="preference-fields" aria-labelledby="profile-preferences-heading">
-                <h2 id="profile-preferences-heading">{en.profilePreferences}</h2>
-                <PreferenceFields value={preferences} change={next => void savePreferences(next)}
-                  disabled={savingPreferences || controls.busy} />
-                {preferenceError && <p role="alert">{preferenceError}</p>}
-              </section>
-              <Themes key={editorVisit} token={token} value={themes} change={setThemes} preview={setDraft}
-                mode={mode} disabled={controls.busy || themeReadError} />
-              {themeReadError && <p role="alert">{themeText.readError}</p>}
-              <ProfilePicker {...controls} guard={guard} previewAppearance={setSetupMode} />
-              <Permissions token={token} />
-            </>}
-          </main>
+          <div className="workspace-content" data-chat-open={chatOpen || undefined}>
+            <main ref={main} tabIndex={-1}>
+              {welcome === 'done' && selected === 'home' && <DashboardHome token={token} name={name}
+                due={due.results?.count ? <section aria-labelledby="home-due-heading">
+                  <h2 id="home-due-heading">{en.due.now}</h2>
+                  <DueList {...dueList} />
+                </section> : null} />}
+              {welcome === 'done' && selected === 'calendar' && <Calendar token={token} choose={choose}
+                add={(id, initialDue) => openModule(id, { initialDue })} />}
+              {welcome === 'done' && Page && <Page key={target?.visit ?? 0} token={token}
+                itemId={target?.itemId} initialDue={target?.initialDue} />}
+              {selected === 'settings' && <>
+                <h1>{en.settings}</h1>
+                <section className="preference-fields" aria-labelledby="profile-preferences-heading">
+                  <h2 id="profile-preferences-heading">{en.profilePreferences}</h2>
+                  <PreferenceFields value={preferences} change={next => void savePreferences(next)}
+                    disabled={savingPreferences || controls.busy} />
+                  {preferenceError && <p role="alert">{preferenceError}</p>}
+                </section>
+                <Themes key={editorVisit} token={token} value={themes} change={setThemes} preview={setDraft}
+                  mode={mode} disabled={controls.busy || themeReadError} />
+                {themeReadError && <p role="alert">{themeText.readError}</p>}
+                <ProfilePicker {...controls} guard={guardProfile} previewAppearance={setSetupMode} />
+                <Permissions token={token} onChange={() => setPermissionVersion(version => version + 1)} />
+              </>}
+            </main>
+            <ChatPanel
+              token={token}
+              open={chatOpen}
+              close={() => {
+                setChatOpen(false);
+                chatButton.current?.focus();
+              }}
+              openSettings={() => {
+                const narrow = window.matchMedia('(width < 60rem)').matches;
+                if (selected === 'settings') {
+                  if (narrow) setChatOpen(false);
+                  return;
+                }
+                guard(() => {
+                  setTarget(undefined);
+                  select('settings');
+                  if (narrow) setChatOpen(false);
+                });
+              }}
+              onDirtyChange={reportChatDirty}
+              permissionVersion={permissionVersion}
+            />
+          </div>
         </div>
         <DueMessage results={due.results} openedAt={due.openedAt} paused={welcome !== 'done' || controls.busy || !!pending || searching || dueOpen}
           choose={choose} />

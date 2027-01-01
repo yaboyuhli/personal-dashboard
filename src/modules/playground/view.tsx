@@ -568,16 +568,20 @@ function EntryList({
   setSaving: (saving: boolean) => void;
 }) {
   const [shown, setShown] = useState(50);
-  const weekRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const emptyRef = useRef<HTMLParagraphElement>(null);
+  const removalFocus = useRef<{ removed: HTMLButtonElement; candidates: HTMLButtonElement[] } | null>(null);
   const todayRef = useRef<HTMLLIElement>(null);
   const pendingToday = useRef(false);
   const day = part.part === 'week' ? localDay(context.now) : null;
+  let rows = select(context, part.of, part.where);
+  const hasWeekEntries = part.part === 'week' && rows.length > 0;
 
   function revealToday() {
-    const week = weekRef.current;
+    const week = listRef.current;
     const today = todayRef.current;
     if (!pendingToday.current || !week || !today || week.matches(':hover, :focus-within')) return;
-    pendingToday.current = false;
+    pendingToday.current = !hasWeekEntries;
     const top = week.getBoundingClientRect().top + week.clientTop;
     const row = today.getBoundingClientRect();
     if (row.top < top || row.height > week.clientHeight) week.scrollTop += row.top - top;
@@ -586,8 +590,20 @@ function EntryList({
 
   useLayoutEffect(() => {
     pendingToday.current = day !== null;
-    revealToday();
   }, [day]);
+  useLayoutEffect(() => {
+    revealToday();
+  }, [day, hasWeekEntries]);
+
+  useLayoutEffect(() => {
+    const focus = removalFocus.current;
+    if (!focus || locked || focus.removed.isConnected) return;
+    removalFocus.current = null;
+    if (document.activeElement !== document.body) return;
+    const target = focus.candidates.find(button => button.isConnected && !button.disabled)
+      ?? listRef.current ?? emptyRef.current;
+    target?.focus();
+  });
   const col = context.recipe.data.find(c => c.id === part.of);
   const fieldsById = new Map(col?.fields.map(f => [f.id, f]) ?? []);
   const formatCell = (fieldId: string, raw: Scalar | undefined) => {
@@ -603,11 +619,17 @@ function EntryList({
       className="rv-list-remove"
       disabled={locked}
       aria-label={viewText.removeItem(label)}
-      onClick={async () => {
+      onClick={async event => {
         if (locked) return;
+        const removed = event.currentTarget;
+        const buttons = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('.rv-list-remove') ?? []);
+        const index = buttons.indexOf(removed);
+        const hadFocus = document.activeElement === removed;
         setSaving(true);
         try {
-          await onRemove(entry.id);
+          if (await onRemove(entry.id) && hadFocus) {
+            removalFocus.current = { removed, candidates: [...buttons.slice(index + 1), ...buttons.slice(0, index).reverse()] };
+          }
         } finally {
           setSaving(false);
         }
@@ -658,12 +680,11 @@ function EntryList({
     );
   };
 
-  let rows = select(context, part.of, part.where);
   if (part.part === 'week') {
     const today = valueOf(context, { today: 'weekday' });
     const weekday = part.weekday;
     return (
-      <ul ref={weekRef} className="rv-week" aria-label={part.name} tabIndex={0}
+      <ul ref={listRef} className="rv-week" aria-label={part.name} tabIndex={0}
         onPointerLeave={revealToday} onBlur={() => requestAnimationFrame(revealToday)}>
         {weekdays.map(day => {
           const groups = new Map<string, Entries[number][]>();
@@ -686,7 +707,7 @@ function EntryList({
                       const details = part.details?.map(field => formatCell(field, entry.values[field])).filter(Boolean).join(', ');
                       return (
                         <span key={entry.id} className="rv-week-entry">
-                          <span dir="auto">{details}{details && index < entries.length - 1 ? ',' : ''}</span>
+                          <span dir="auto">{details}{!part.can_remove && details && index < entries.length - 1 ? ',' : ''}</span>
                           {removeButton(entry, [day, title, details].filter(Boolean).join(', '))}
                         </span>
                       );
@@ -701,13 +722,13 @@ function EntryList({
     );
   }
 
-  if (rows.length === 0) return <p className="rv-empty" dir="auto">{part.empty ?? viewText.emptyList}</p>;
+  if (rows.length === 0) return <p ref={emptyRef} tabIndex={-1} className="rv-empty" dir="auto">{part.empty ?? viewText.emptyList}</p>;
   if (part.sort) rows = sorted(context, part.of, rows, part.sort);
   else if (part.newest_first) rows = [...rows].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
   const hasMore = part.limit === undefined && rows.length > shown;
   return (
     <>
-      <ul className="rv-list">{rows.slice(0, part.limit ?? shown).map(renderEntry)}</ul>
+      <ul ref={listRef} tabIndex={-1} className="rv-list">{rows.slice(0, part.limit ?? shown).map(renderEntry)}</ul>
       {hasMore && (
         <button type="button" onClick={() => setShown(n => n + 50)}>{viewText.showMore}</button>
       )}

@@ -449,7 +449,7 @@ const trainingWeek: Recipe = {
   version: 1,
   title: 'Training week',
   icon: 'barbell',
-  size: { w: 5, h: 21 },
+  size: { w: 5, h: 24 },
   data: [
     { id: 'plan', name: 'Training plan', fields: [
       { id: 'weekday', name: 'Weekday', type: 'choice', choices: [...weekdays], required: true },
@@ -487,7 +487,7 @@ const trainingWeek: Recipe = {
     { part: 'column', show_if: { state: 'muscle', is: 'equal', than: '' }, parts: [
       { part: 'text', text: 'Pick a muscle', style: 'small' },
     ] },
-    { part: 'row', align: 'spread', gap: 'small', show_if: { state: 'muscle', is: 'not_equal', than: '' }, parts: [
+    { part: 'row', align: 'spread', gap: 'normal', show_if: { state: 'muscle', is: 'not_equal', than: '' }, parts: [
       { part: 'text', text: ['Picked: ', { state: 'muscle' }] },
       { part: 'number', name: 'Days rested', value: muscleRest, color: {
         rules: [{ if: muscleRest, is: 'more', than: 3, color: 'accent' }, { if: muscleRest, is: 'less', than: 4, color: 'text' }],

@@ -27,7 +27,7 @@ Values
 Lists
 - A list shows entries in the order they were saved, or the latest first with "newest_first". "sort" orders them by a field instead: "up" is soonest, lowest or A first.
 - "days_left" names a date field and shows how far away it is, such as "in 15 days", for countdowns and deadlines.
-- "week" groups entries Monday through Sunday by a choice field with exactly those seven English names. Build plans as editable data with one entry per weekday and muscle or meal, and give samples for all seven days.
+- "week" groups entries Monday through Sunday by a required choice field with exactly those seven English names. Build plans as editable data with one entry per weekday and muscle or meal, and give samples for all seven days.
 
 Charts
 - "chart" shows a number over time as a line or bars. "shares" shows how a whole is divided by a field, as a ring with a legend, such as money by category; without "field" it counts entries.

@@ -325,6 +325,7 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
           if (weekday && (weekday.type !== 'choice' || weekday.choices?.length !== weekdays.length || !weekdays.every(day => weekday.choices?.includes(day)))) {
             found.push(`"${item.weekday}" in "${item.of}" must be a choice field with exactly the seven English weekday names`);
           }
+          if (weekday && !weekday.required) found.push(`"${item.weekday}" in "${item.of}" must be required for a week part`);
         } else {
           if (item.check) needField(item.of, item.check, 'yesno');
           if (item.days_left) needField(item.of, item.days_left, 'date');

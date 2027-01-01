@@ -100,6 +100,9 @@ test('weekday conditions and weeks explain incompatible choices', () => {
   assert.match(checkRecipe(recipe).problems.join(' '), /weekday.*choice field with exactly the seven English weekday names/);
   const choices = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   recipe.data[0].fields.at(-1).choices = choices;
+  assert.match(checkRecipe(recipe).problems.join(' '), /weekday.*must be required for a week part/);
+  recipe.data[0].fields.at(-1).required = true;
+  for (const sample of recipe.data[0].samples) sample.weekday = 'Monday';
   assert.equal(checkRecipe(recipe).ok, true);
   const rows = choices.map(weekday => ({ id: weekday, collection: 'drinks', values: { weekday }, created_at: '' }));
   const sunday = makeContext(recipe, rows, undefined, new Date(2026, 4, 31, 23, 59));

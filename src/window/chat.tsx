@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import type { ChatSessionStatus } from '../shared/chat.ts';
 import chatText from './chat-text.ts';
 import en from './en.ts';
+import { motionOff, openDialogFromTrigger } from './useGlide.ts';
 import './chat.css';
 
 const MAX_MESSAGE_LENGTH = 20_000;
@@ -10,7 +11,32 @@ type Message = {
   id: number;
   role: 'user' | 'assistant';
   text: string;
+  streamed?: boolean;
 };
+
+function AssistantLight({ state, size }: { state: 'idle' | 'thinking' | 'replying'; size: 'small' | 'large' }) {
+  return (
+    <span className="chat-light" data-state={state} data-size={size} aria-hidden="true">
+      <span className="chat-light-layer chat-light-a" />
+      <span className="chat-light-layer chat-light-b" />
+      <span className="chat-light-layer chat-light-c" />
+      <span className="chat-light-layer chat-light-core" />
+    </span>
+  );
+}
+
+function StreamingText({ text }: { text: string }) {
+  if (!text) return null;
+  const parts = text.match(/\S+|\s+/g);
+  if (!parts) return <>{text}</>;
+  return (
+    <>
+      {parts.map((part, index) =>
+        /^\s+$/.test(part) ? part : <span key={index} className="chat-word">{part}</span>,
+      )}
+    </>
+  );
+}
 
 function ConfirmDialog({ title, body, confirmLabel, danger, onConfirm, onCancel }: {
   title: string;
@@ -25,7 +51,7 @@ function ConfirmDialog({ title, body, confirmLabel, danger, onConfirm, onCancel 
 
   useLayoutEffect(() => {
     const el = dialog.current;
-    el?.showModal();
+    openDialogFromTrigger(el);
     cancelBtn.current?.focus();
     return () => el?.close();
   }, []);
@@ -255,7 +281,7 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
     setMessages(previous => [
       ...previous,
       { id: userId, role: 'user', text: draft },
-      { id: assistantId, role: 'assistant', text: '' },
+      { id: assistantId, role: 'assistant', text: '', streamed: !motionOff() },
     ]);
 
     const result = await window.dashboard.chatSend(token, draft);
@@ -378,12 +404,20 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
       <div className="chat-body">
         {messages.length > 0 && (
           <ol ref={listRef} className="plain-list chat-messages" aria-label={chatText.conversation} onScroll={handleListScroll}>
-            {messages.map(message => (
-              <li key={message.id} className="chat-message" data-role={message.role}>
-                <span className="chat-role">{message.role === 'user' ? chatText.you : chatText.assistant}</span>
-                <p className="chat-text" dir="auto">{message.text}</p>
-              </li>
-            ))}
+            {messages.map(message => {
+              const streaming = replying && message.role === 'assistant' && message.id === assistantMsgIdRef.current;
+              return (
+                <li key={message.id} className="chat-message" data-role={message.role}>
+                  <span className="chat-role">
+                    {streaming && <AssistantLight state={message.text ? 'replying' : 'thinking'} size="small" />}
+                    {message.role === 'user' ? chatText.you : chatText.assistant}
+                  </span>
+                  <p className="chat-text" dir="auto" data-streaming={streaming || undefined}>
+                    {message.streamed ? <StreamingText text={message.text} /> : message.text}
+                  </p>
+                </li>
+              );
+            })}
           </ol>
         )}
 
@@ -420,7 +454,8 @@ export function ChatPanel({ token, open, close, openSettings, onDirtyChange, per
         )}
 
         {connected && !signingIn && !status?.accountBusy && messages.length === 0 && (
-          <div className="chat-messages">
+          <div className="chat-messages chat-empty-state">
+            <AssistantLight state="idle" size="large" />
             <p className="chat-empty">{chatText.emptyConversation}</p>
           </div>
         )}

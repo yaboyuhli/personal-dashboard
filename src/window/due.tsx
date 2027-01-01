@@ -3,6 +3,7 @@ import { modules } from '../generated/window.ts';
 import { dueFormat } from '../shared/dates.ts';
 import type { DueItem, DueResults } from '../shared/notifications.ts';
 import en from './en.ts';
+import { openDialogFromTrigger } from './useGlide.ts';
 
 const text = en.due;
 const openDialog = 'dialog[open], [role="alertdialog"]';
@@ -93,7 +94,7 @@ export function DueDialog({ close, choose, ...props }: ListProps & { close: () =
   const closeButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const element = dialog.current;
-    element?.showModal();
+    openDialogFromTrigger(element);
     closeButton.current?.focus();
     return () => element?.close();
   }, []);

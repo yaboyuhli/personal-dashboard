@@ -97,8 +97,9 @@ nav ul button[aria-current='page'] {
 
 /* Dialogs */
 dialog {
+  transform-origin: var(--dialog-ox, 50%) var(--dialog-oy, 50%);
   opacity: 0;
-  transform: translateY(var(--motion-distance));
+  transform: scale(0.96);
   transition:
     opacity var(--motion-normal) var(--motion-ease),
     transform var(--motion-normal) var(--motion-ease),
@@ -108,14 +109,21 @@ dialog {
 
 dialog[open] {
   opacity: 1;
-  transform: translateY(0);
+  transform: scale(1);
 }
 
 @starting-style {
   dialog[open] {
     opacity: 0;
-    transform: translateY(var(--motion-distance));
+    transform: scale(0.96);
   }
+}
+
+dialog[data-immediate='true'],
+dialog[data-immediate='true']::backdrop {
+  transition: none;
+  transform: none;
+  opacity: 1;
 }
 
 dialog::backdrop {

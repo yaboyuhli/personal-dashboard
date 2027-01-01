@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { welcomeText } from './welcome-text.ts';
 import './welcome.css';
 
 const HOLD_MS = 1650;
 const FADE_MS = 350;
+
+const WORD_OFFSETS = [
+  { x: -250, y: -130 },
+  { x: 240, y: -115 },
+  { x: -290, y: 5 },
+  { x: 285, y: 20 },
+  { x: -215, y: 125 },
+  { x: 205, y: 135 },
+] as const;
 
 export interface WelcomeProps {
   name: string;
@@ -58,6 +67,20 @@ export function Welcome({ name, onDone }: WelcomeProps) {
       onClick={skip}
     >
       <div className="welcome-content">
+        <div className="welcome-words" aria-hidden="true">
+          {welcomeText.words.map((word, index) => {
+            const { x, y } = WORD_OFFSETS[index];
+            return (
+              <span
+                key={word}
+                className="welcome-word"
+                style={{ '--x': x, '--y': y, '--i': index } as CSSProperties}
+              >
+                {word}
+              </span>
+            );
+          })}
+        </div>
         <div className="welcome-ring" aria-hidden="true" />
         <h1 className="welcome-greeting" role="status" aria-live="polite" aria-atomic="true">
           {welcomeText.greetingPrefix}

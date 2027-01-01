@@ -3,6 +3,7 @@ import { modules } from '../generated/window.ts';
 import type { CallResult } from '../shared/bridge.ts';
 import { searchQueryLimit, type SearchHit, type SearchResults } from '../shared/search.ts';
 import en from './en.ts';
+import { openDialogFromTrigger } from './useGlide.ts';
 
 export function Search({ token, close, choose }: {
   token: string;
@@ -19,7 +20,7 @@ export function Search({ token, close, choose }: {
 
   useLayoutEffect(() => {
     const element = dialog.current;
-    element?.showModal();
+    openDialogFromTrigger(element);
     input.current?.focus();
     return () => element?.close();
   }, []);

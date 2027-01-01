@@ -201,6 +201,7 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
       await expect(page.getByRole('status').filter({ hasText: '6 columns wide, 13 rows high' })).toBeAttached();
 
       await move.scrollIntoViewIfNeeded();
+      await notes.evaluate(widget => Promise.allSettled(widget.getAnimations().map(({ finished }) => finished)));
       const handle = (await move.boundingBox())!;
       const gap = await widgets.evaluate(grid => parseFloat(getComputedStyle(grid).columnGap));
       const cell = ((await widgets.boundingBox())!.width + gap) / 12;
@@ -392,5 +393,85 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     const cancel = restarted.windows()[0]?.locator('.home-header').getByRole('button', { name: 'Cancel', exact: true });
     if (await cancel?.isVisible()) await cancel.click({ timeout: 2_000 });
     await restarted.close();
+  }
+});
+
+test('task widget leaving, unticking, focus transfer, motion off, and widget drag', async ({}, testInfo) => {
+  const app = await electron.launch({
+    args: [`--user-data-dir=${testInfo.outputPath('data')}`, 'out/electron/main.mjs'],
+  });
+  try {
+    const page = await app.firstWindow();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
+    await page.getByLabel('Profile name').fill('Motion');
+    await page.getByRole('button', { name: 'Create profile' }).click();
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+
+    const widget = page.getByRole('region', { name: 'Next tasks' });
+    const title = widget.getByLabel('Task title');
+    const add = widget.getByRole('button', { name: 'Add task', exact: true });
+
+    for (let i = 1; i <= 7; i++) {
+      await title.fill(`Task ${i}`);
+      await add.click();
+    }
+    const first = widget.getByRole('checkbox', { name: 'Task 1' });
+    const second = widget.getByRole('checkbox', { name: 'Task 2' });
+    const third = widget.getByRole('checkbox', { name: 'Task 3' });
+    await expect(first).toBeVisible();
+
+    // With seven open tasks, unticking during leaving keeps the first row visible.
+    await first.focus();
+    await first.press('Space');
+    await expect(widget.locator('li', { hasText: 'Task 1' })).toHaveAttribute('data-leaving', 'hold');
+    await expect(first).toBeVisible();
+    await first.press('Space');
+    await expect(first).not.toBeChecked();
+    await page.waitForTimeout(800);
+    await expect(first).toBeVisible();
+
+    // Completing a focused task removes it and moves focus to the next task.
+    await first.focus();
+    await first.press('Space');
+    await expect(widget.locator('li', { hasText: 'Task 1' })).toHaveAttribute('data-leaving', 'hold');
+    await expect(first).toHaveCount(0, { timeout: 3_000 });
+    await expect(second).toBeFocused();
+
+    // Pointer-dragging the first widget below the second keeps the move.
+    const widgets = page.getByRole('group', { name: 'Widgets', exact: true });
+    await page.getByRole('button', { name: 'Customize', exact: true }).click();
+    const firstWidget = widgets.locator('section.home-widget').nth(0);
+    const secondWidget = widgets.locator('section.home-widget').nth(1);
+    const firstHeader = firstWidget.locator('.home-widget-header');
+    const firstBox = (await firstHeader.boundingBox())!;
+    const secondBox = (await secondWidget.boundingBox())!;
+    await page.mouse.move(firstBox.x + firstBox.width / 2, firstBox.y + firstBox.height / 2);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(secondBox.x + secondBox.width / 2, secondBox.y + secondBox.height + 32, { steps: 8 });
+      await expect(page.locator('.home-drop-outline')).toBeVisible();
+    } finally {
+      await page.mouse.up();
+    }
+    await expect.poll(async () => (await widgets.getByRole('region', { name: 'Next tasks' }).boundingBox())!.y)
+      .toBeGreaterThan(firstBox.y + 32);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+    // With Motion Off, the row leaves immediately without leaving animation.
+    const nav = page.getByRole('navigation');
+    await nav.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('region', { name: 'Profile preferences' }).getByLabel('Motion').selectOption('off');
+    await expect(page.locator('html')).toHaveAttribute('data-motion', 'off');
+    await nav.getByRole('button', { name: 'Home', exact: true }).click();
+
+    await second.focus();
+    await second.press('Space');
+    await expect(widget.locator('li[data-leaving]')).toHaveCount(0);
+    await expect(second).toHaveCount(0);
+    await expect(third).toBeFocused();
+  } finally {
+    const cancel = app.windows()[0]?.locator('.home-header').getByRole('button', { name: 'Cancel', exact: true });
+    if (await cancel?.isVisible()) await cancel.click({ timeout: 2_000 });
+    await app.close();
   }
 });

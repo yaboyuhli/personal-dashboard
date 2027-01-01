@@ -88,7 +88,7 @@ const shape = z.discriminatedUnion('shape', [
   z.strictObject({ shape: z.literal('ellipse'), x: coordinate, y: coordinate, rx: length, ry: length, ...look }),
   z.strictObject({ shape: z.literal('box'), x: coordinate, y: coordinate, w: length, h: length, round: length.optional(), ...look }),
   z.strictObject({ shape: z.literal('line'), x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate, ...look }),
-  z.strictObject({ shape: z.literal('words'), x: coordinate, y: coordinate, text, size: z.number().min(2).max(200), ...look }),
+  z.strictObject({ shape: z.literal('words'), x: coordinate, y: coordinate, text, size: z.number().min(2).max(200), anchor: z.enum(['start', 'middle', 'end']).optional(), ...look }),
 ]).refine(({ press, name }) => !press || name, 'A shape that can be pressed needs a name');
 export type Shape = z.infer<typeof shape>;
 
@@ -101,7 +101,7 @@ const leaf = [
   z.strictObject({ part: z.literal('progress'), name: label, value, goal: value, style: z.enum(['bar', 'ring']), unit: z.string().max(12).optional(), color: color.optional() }),
   z.strictObject({ part: z.literal('button'), name: label, icon: z.enum(iconNames).optional(), strong: z.boolean().optional(), press: actions }),
   z.strictObject({ part: z.literal('input'), name: label, state: id }),
-  z.strictObject({ part: z.literal('form'), to: id, fields: z.array(id).min(1).max(12), button: label }),
+  z.strictObject({ part: z.literal('form'), to: id, fields: z.array(id).min(1).max(12), also: z.record(id, value).optional(), button: label }),
   z.strictObject({
     part: z.literal('list'), of: id, title: id, details: z.array(id).max(4).optional(), check: id.optional(),
     where, newest_first: z.boolean().optional(), limit: z.number().int().min(1).max(50).optional(), empty: words.optional(), can_remove: z.boolean().optional(),
@@ -230,6 +230,14 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
   function checkColor(item?: Color) {
     if (item && typeof item === 'object') for (const rule of item.rules) { checkValue(rule.if); checkValue(rule.than); }
   }
+  function checkEntryValue(to: string, name: string, entry: Value) {
+    needField(to, name);
+    checkValue(entry);
+    const known = collections.get(to)?.fields.find(field => field.id === name);
+    if (known && (entry === null || typeof entry !== 'object') && !matchesType(known, entry)) {
+      found.push(`"${name}" in "${to}" must be a ${known.type}`);
+    }
+  }
   function checkActions(list?: Action[]) {
     for (const item of list ?? []) {
       switch (item.do) {
@@ -238,14 +246,7 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
         case 'toggle': needState(item.state, 'yesno'); break;
         case 'add_entry':
           if (!collections.has(item.to)) found.push(`There is no data "${item.to}"`);
-          for (const [name, entry] of Object.entries(item.values)) {
-            needField(item.to, name);
-            checkValue(entry);
-            const known = collections.get(item.to)?.fields.find(field => field.id === name);
-            if (known && (entry === null || typeof entry !== 'object') && !matchesType(known, entry)) {
-              found.push(`"${name}" in "${item.to}" must be a ${known.type}`);
-            }
-          }
+          for (const [name, entry] of Object.entries(item.values)) checkEntryValue(item.to, name, entry);
           for (const { id, required } of collections.get(item.to)?.fields ?? []) {
             if (required && !Object.hasOwn(item.values, id)) found.push(`Adding to "${item.to}" needs the required field "${id}"`);
           }
@@ -271,7 +272,9 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
       case 'input': needState(item.state); break;
       case 'form': {
         item.fields.forEach(name => needField(item.to, name));
-        const missing = collections.get(item.to)?.fields.find(({ id, required }) => required && !item.fields.includes(id));
+        for (const [name, entry] of Object.entries(item.also ?? {})) checkEntryValue(item.to, name, entry);
+        const missing = collections.get(item.to)?.fields
+          .find(({ id, required }) => required && !item.fields.includes(id) && !Object.hasOwn(item.also ?? {}, id));
         if (missing) found.push(`The form for "${item.to}" needs the required field "${missing.id}"`);
         break;
       }

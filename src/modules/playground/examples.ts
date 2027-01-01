@@ -1,4 +1,8 @@
+import { body } from './body.ts';
 import type { Color, Recipe, Shape } from './recipe.ts';
+
+const passiveParts = new Set(['Head', 'Neck', 'Knees']);
+const muscleChoices = [...new Set(body.map(part => part.muscle).filter(name => !passiveParts.has(name)))];
 
 function muscleFill(muscle: string): Color {
   return {
@@ -21,39 +25,18 @@ function muscleFill(muscle: string): Color {
   };
 }
 
-function musclePath(name: string, d: string): Shape {
-  return {
-    shape: 'path',
-    d,
-    name,
-    fill: muscleFill(name),
-    stroke: 'muted',
-    width: 1.5,
-    press: [{ do: 'set', state: 'picked', to: name }],
-  };
-}
-
 const workoutMuscles: Recipe = {
   version: 1,
   title: "Today's Workout",
   icon: 'barbell',
-  size: { w: 6, h: 16 },
+  size: { w: 7, h: 20 },
   data: [{
     id: 'sets',
     name: 'Workout sets',
     fields: [
-      {
-        id: 'muscle',
-        name: 'Muscle',
-        type: 'choice',
-        choices: [
-          'Chest', 'Shoulders', 'Biceps', 'Forearms', 'Abs', 'Quads',
-          'Upper back', 'Lats', 'Triceps', 'Lower back', 'Glutes', 'Hamstrings',
-        ],
-        required: true,
-      },
+      { id: 'muscle', name: 'Muscle', type: 'choice', choices: muscleChoices, required: true },
       { id: 'exercise', name: 'Exercise', type: 'text', required: true },
-      { id: 'sets', name: 'Sets', type: 'number', required: true },
+      { id: 'sets', name: 'Sets', type: 'number', unit: 'sets', required: true },
       { id: 'weight', name: 'Weight', type: 'number', unit: 'kg' },
       { id: 'day', name: 'Day', type: 'date', required: true },
     ],
@@ -71,32 +54,32 @@ const workoutMuscles: Recipe = {
       {
         part: 'drawing',
         name: 'Muscle map front and back',
-        width: 240,
-        height: 150,
+        width: 220,
+        height: 215,
         shapes: [
-          { shape: 'words', x: 60, y: 12, text: 'Front', size: 10, fill: 'muted' },
-          { shape: 'words', x: 180, y: 12, text: 'Back', size: 10, fill: 'muted' },
-          // Heads
-          { shape: 'circle', x: 60, y: 26, r: 9, fill: 'card', stroke: 'muted', width: 1.5 },
-          { shape: 'circle', x: 180, y: 26, r: 9, fill: 'card', stroke: 'muted', width: 1.5 },
-          // Front muscles (6 groups, symmetrical around x=60)
-          musclePath('Shoulders', 'M36 39 C38 35 45 35 48 39 L46 50 L35 49 Z M84 39 C82 35 75 35 72 39 L74 50 L85 49 Z'),
-          musclePath('Chest', 'M48 40 L60 42 L72 40 L71 57 L60 55 L49 57 Z'),
-          musclePath('Biceps', 'M34 51 L43 52 L41 69 L32 68 Z M86 51 L77 52 L79 69 L88 68 Z'),
-          musclePath('Forearms', 'M31 71 L40 72 L37 92 L29 91 Z M89 71 L80 72 L83 92 L91 91 Z'),
-          musclePath('Abs', 'M50 59 L70 59 L68 88 L52 88 Z'),
-          musclePath('Quads', 'M48 91 L59 91 L57 132 L46 132 Z M72 91 L61 91 L63 132 L74 132 Z'),
-          // Back muscles (6 groups, symmetrical around x=180)
-          musclePath('Upper back', 'M164 38 L180 36 L196 38 L192 54 L168 54 Z'),
-          musclePath('Lats', 'M165 55 L179 55 L177 74 L167 72 Z M195 55 L181 55 L183 74 L193 72 Z'),
-          musclePath('Triceps', 'M154 48 L163 49 L161 69 L152 68 Z M206 48 L197 49 L199 69 L208 68 Z'),
-          musclePath('Lower back', 'M170 74 L190 74 L188 89 L172 89 Z'),
-          musclePath('Glutes', 'M167 90 L179 90 L178 106 L166 104 Z M193 90 L181 90 L182 106 L194 104 Z'),
-          musclePath('Hamstrings', 'M167 108 L178 108 L176 134 L166 134 Z M193 108 L182 108 L184 134 L194 134 Z'),
+          { shape: 'words', x: 55, y: 8, text: 'Front', size: 9, anchor: 'middle', fill: 'muted' },
+          { shape: 'words', x: 165, y: 8, text: 'Back', size: 9, anchor: 'middle', fill: 'muted' },
+          ...body.map<Shape>(part => passiveParts.has(part.muscle)
+            ? { shape: 'path', d: part.d, fill: 'subtle', stroke: 'card', width: 0.6 }
+            : {
+                shape: 'path',
+                d: part.d,
+                name: part.muscle,
+                fill: muscleFill(part.muscle),
+                stroke: 'card',
+                width: 0.6,
+                press: [{ do: 'set', state: 'picked', to: part.muscle }],
+              }),
         ],
       },
-      { part: 'text', text: ['Selected: ', { state: 'picked' }], style: 'small', color: 'muted' },
-      { part: 'form', to: 'sets', fields: ['muscle', 'exercise', 'sets', 'weight', 'day'], button: 'Log set' },
+      { part: 'text', text: [{ state: 'picked' }], style: 'title' },
+      {
+        part: 'form',
+        to: 'sets',
+        fields: ['exercise', 'sets', 'weight'],
+        also: { muscle: { state: 'picked' }, day: 'today' },
+        button: 'Log set',
+      },
       {
         part: 'list',
         of: 'sets',
@@ -139,19 +122,41 @@ const habitWeek: Recipe = {
     gap: 'small',
     parts: [
       {
-        part: 'progress',
-        name: 'Completed this week',
-        style: 'bar',
-        value: {
-          count: 'habits',
-          where: [
-            { field: 'done', is: 'equal', value: true },
-            { field: 'day', is: 'this_week' },
-          ],
-        },
-        goal: { state: 'goal' },
+        part: 'drawing',
+        name: 'Seven days of habits',
+        width: 210,
+        height: 36,
+        shapes: [0, 1, 2, 3, 4, 5, 6].map<Shape>(index => ({
+          shape: 'circle',
+          x: 15 + index * 30,
+          y: 18,
+          r: 10,
+          stroke: 'muted',
+          width: 1.5,
+          fill: {
+            rules: [{
+              if: {
+                count: 'habits',
+                where: [
+                  { field: 'done', is: 'equal', value: true },
+                  { field: 'day', is: 'this_week' },
+                ],
+              },
+              is: 'more',
+              than: index,
+              color: 'accent',
+            }],
+            otherwise: 'subtle',
+          },
+        })),
       },
-      { part: 'form', to: 'habits', fields: ['habit', 'day'], button: 'Add habit' },
+      {
+        part: 'form',
+        to: 'habits',
+        fields: ['habit'],
+        also: { day: 'today' },
+        button: 'Add habit',
+      },
       {
         part: 'list',
         of: 'habits',
@@ -166,29 +171,62 @@ const habitWeek: Recipe = {
   },
 };
 
+function gardenFlower(cx: number, cy: number, stemY: number, minCount: number, petalColor: '#e07a5f' | '#81b29a' | '#f2cc8f' | '#7b9acc' | '#c08497'): Shape[] {
+  const fill: Color = {
+    rules: [{
+      if: { count: 'moods', where: [{ field: 'day', is: 'this_week' }] },
+      is: 'more',
+      than: minCount - 1,
+      color: petalColor,
+    }],
+    otherwise: 'none',
+  };
+  const stemFill: Color = {
+    rules: [{
+      if: { count: 'moods', where: [{ field: 'day', is: 'this_week' }] },
+      is: 'more',
+      than: minCount - 1,
+      color: '#5a8f69',
+    }],
+    otherwise: 'none',
+  };
+  return [
+    { shape: 'line', x1: cx, y1: stemY, x2: cx, y2: cy + 5, stroke: stemFill, width: 2.5 },
+    { shape: 'ellipse', x: cx - 7, y: stemY - 12, rx: 6, ry: 3, fill: stemFill },
+    { shape: 'ellipse', x: cx + 7, y: stemY - 18, rx: 6, ry: 3, fill: stemFill },
+    { shape: 'circle', x: cx, y: cy - 7, r: 5.5, fill, motion: 'sway' },
+    { shape: 'circle', x: cx + 7, y: cy - 2, r: 5.5, fill, motion: 'sway' },
+    { shape: 'circle', x: cx + 4, y: cy + 6, r: 5.5, fill, motion: 'sway' },
+    { shape: 'circle', x: cx - 4, y: cy + 6, r: 5.5, fill, motion: 'sway' },
+    { shape: 'circle', x: cx - 7, y: cy - 2, r: 5.5, fill, motion: 'sway' },
+    { shape: 'circle', x: cx, y: cy, r: 4, fill: { rules: [{ if: { count: 'moods', where: [{ field: 'day', is: 'this_week' }] }, is: 'more', than: minCount - 1, color: '#f4d35e' }], otherwise: 'none' } },
+  ];
+}
+
+const moodButtons: { mood: string; color: '#7b9acc' | '#f2cc8f' | '#81b29a' | '#c08497' | '#e07a5f'; x: number }[] = [
+  { mood: 'Calm', color: '#7b9acc', x: 24 },
+  { mood: 'Happy', color: '#f2cc8f', x: 68 },
+  { mood: 'Focused', color: '#81b29a', x: 112 },
+  { mood: 'Tired', color: '#c08497', x: 156 },
+  { mood: 'Stressed', color: '#e07a5f', x: 200 },
+];
+
 const moodGarden: Recipe = {
   version: 1,
   title: 'Mood Garden',
   icon: 'sun',
-  size: { w: 4, h: 13 },
+  size: { w: 5, h: 13 },
   data: [{
     id: 'moods',
     name: 'Mood entries',
     fields: [
-      {
-        id: 'mood',
-        name: 'Mood',
-        type: 'choice',
-        choices: ['Calm', 'Happy', 'Focused', 'Tired', 'Stressed'],
-        required: true,
-      },
-      { id: 'note', name: 'Note', type: 'text' },
+      { id: 'mood', name: 'Mood', type: 'choice', choices: ['Calm', 'Happy', 'Focused', 'Tired', 'Stressed'], required: true },
       { id: 'day', name: 'Day', type: 'date', required: true },
     ],
     samples: [
-      { mood: 'Calm', note: 'Quiet morning tea', day: 'today' },
-      { mood: 'Focused', note: 'Finished deep work', day: 'today' },
-      { mood: 'Happy', note: 'Sunny walk outside', day: 'today' },
+      { mood: 'Calm', day: 'today' },
+      { mood: 'Focused', day: 'today' },
+      { mood: 'Happy', day: 'today' },
     ],
   }],
   state: [],
@@ -199,57 +237,52 @@ const moodGarden: Recipe = {
       {
         part: 'drawing',
         name: 'Mood garden',
-        width: 200,
-        height: 110,
+        width: 224,
+        height: 118,
         shapes: [
-          { shape: 'circle', x: 168, y: 24, r: 12, fill: 'glow', motion: 'breathe' },
-          { shape: 'path', d: 'M0 92 Q100 76 200 92 L200 110 L0 110 Z', fill: 'subtle' },
-          // Flower 1 (grows at 1+ entries)
-          { shape: 'line', x1: 50, y1: 90, x2: 50, y2: 60, stroke: 'muted', width: 2.5 },
-          {
-            shape: 'circle', x: 50, y: 54, r: 10, motion: 'sway',
-            fill: {
-              rules: [{ if: { count: 'moods', where: [{ field: 'day', is: 'this_week' }] }, is: 'more', than: 0, color: 'accent' }],
-              otherwise: 'card',
-            },
-            stroke: 'muted', width: 1.5,
-          },
-          // Flower 2 (grows at 2+ entries)
-          { shape: 'line', x1: 100, y1: 86, x2: 100, y2: 46, stroke: 'muted', width: 2.5 },
-          {
-            shape: 'circle', x: 100, y: 39, r: 12, motion: 'float',
-            fill: {
-              rules: [{ if: { count: 'moods', where: [{ field: 'day', is: 'this_week' }] }, is: 'more', than: 1, color: 'glow' }],
-              otherwise: 'card',
-            },
-            stroke: 'muted', width: 1.5,
-          },
-          // Flower 3 (grows at 3+ entries)
-          { shape: 'line', x1: 150, y1: 90, x2: 150, y2: 58, stroke: 'muted', width: 2.5 },
-          {
-            shape: 'circle', x: 150, y: 52, r: 10, motion: 'sway',
-            fill: {
-              rules: [{ if: { count: 'moods', where: [{ field: 'day', is: 'this_week' }] }, is: 'more', than: 2, color: 'accent' }],
-              otherwise: 'card',
-            },
-            stroke: 'muted', width: 1.5,
-          },
+          { shape: 'circle', x: 192, y: 24, r: 13, fill: 'glow', motion: 'breathe' },
+          { shape: 'path', d: 'M0 94 Q60 72 130 90 T224 84 L224 118 L0 118 Z', fill: 'subtle', opacity: 0.7 },
+          { shape: 'path', d: 'M0 100 Q112 80 224 100 L224 118 L0 118 Z', fill: 'subtle' },
+          ...gardenFlower(38, 66, 98, 1, '#7b9acc'),
+          ...gardenFlower(82, 54, 94, 2, '#f2cc8f'),
+          ...gardenFlower(124, 62, 95, 3, '#81b29a'),
+          ...gardenFlower(162, 50, 96, 4, '#c08497'),
+          ...gardenFlower(196, 68, 100, 5, '#e07a5f'),
         ],
+      },
+      {
+        part: 'drawing',
+        name: 'Pick your mood',
+        width: 224,
+        height: 46,
+        shapes: moodButtons.flatMap<Shape>(({ mood, color, x }) => [
+          {
+            shape: 'circle',
+            x,
+            y: 16,
+            r: 12,
+            name: `Plant ${mood}`,
+            fill: color,
+            stroke: 'card',
+            width: 1.5,
+            press: [{ do: 'add_entry', to: 'moods', values: { mood, day: 'today' } }],
+          },
+          { shape: 'circle', x, y: 16, r: 4, fill: '#f4d35e' },
+          { shape: 'words', x, y: 40, text: mood, size: 8, anchor: 'middle', fill: 'muted' },
+        ]),
       },
       {
         part: 'number',
         name: 'Blooms this week',
         value: { count: 'moods', where: [{ field: 'day', is: 'this_week' }] },
       },
-      { part: 'form', to: 'moods', fields: ['mood', 'note', 'day'], button: 'Plant mood' },
       {
         part: 'list',
         of: 'moods',
         title: 'mood',
-        details: ['note'],
         newest_first: true,
-        limit: 5,
-        empty: 'Plant your first mood.',
+        limit: 4,
+        empty: 'Tap a flower to plant a mood.',
         can_remove: true,
       },
     ],
@@ -260,7 +293,7 @@ const focusTimer: Recipe = {
   version: 1,
   title: 'Focus Timer',
   icon: 'clock',
-  size: { w: 4, h: 11 },
+  size: { w: 4, h: 12 },
   data: [{
     id: 'sessions',
     name: 'Focus sessions',

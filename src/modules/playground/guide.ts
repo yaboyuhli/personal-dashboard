@@ -20,6 +20,7 @@ Values
 - A value is fixed, {"state": id}, {"count": data, "where": [...]} or {"calculate": "sum", "of": data, "field": field, "where": [...]}.
 - A text can be a list of values that are joined, for example ["Total: ", {"count": "sets"}].
 - "today" and "this_week" in a condition compare a date field with the current day or week. In values of add_entry, the word "today" in a date field becomes the current day.
+- A form can save more than the user types: "also" gives the other fields a value, such as {"muscle": {"state": "picked"}, "day": "today"}. Ask only for what the user alone knows.
 
 Drawings
 - A drawing has its own width and height; shapes use those coordinates and later shapes lie on top.

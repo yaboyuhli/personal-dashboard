@@ -4,7 +4,8 @@ import { base, chatgptAuth, request, type ChatGPTOptions, type TemporaryCredenti
 import { ChatError, type ChatTools, type Provider } from './provider.ts';
 
 const historyLimit = 1_000_000;
-const roundMs = 120_000;
+const roundMs = 300_000; // writing a large widget recipe takes minutes
+const roundLimit = 12; // enough to read the guide, save a draft and correct it a few times
 
 const item = z.object({ type: z.string() }).passthrough();
 const call = z.object({ name: z.string(), call_id: z.string(), arguments: z.string() });
@@ -238,7 +239,7 @@ function chatgpt(folder: string, options: ChatGPTOptions, lifetime: AbortSignal,
             history = input;
             return;
           }
-          if (rounds === 5) throw new ChatError('CHAT_TOOL_LIMIT');
+          if (rounds === roundLimit) throw new ChatError('CHAT_TOOL_LIMIT');
           const unwatch = gate.watchApproval(budget.wait);
           try {
             for (const invocation of calls) {

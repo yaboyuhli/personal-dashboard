@@ -209,11 +209,15 @@ function LeaveDialog({ decide }: { decide: (leave: boolean) => void }) {
   );
 }
 
-const liveWidgetHooks = modules.flatMap(({ useWidgets }) => (useWidgets ? [useWidgets] : []));
+const liveWidgetHooks = modules.flatMap(({ manifest, useWidgets }) =>
+  useWidgets ? [{ moduleId: manifest.id, useWidgets }] : []);
 
 function DashboardHome({ token, name, due }: { token: string; name: string; due: ReactNode }) {
   const [now, setNow] = useState(() => new Date());
-  const liveWidgets = liveWidgetHooks.flatMap(useModuleWidgets => useModuleWidgets(token));
+  const liveResults = liveWidgetHooks.map(({ moduleId, useWidgets }) => ({ moduleId, ...useWidgets(token) }));
+  const widgetsReady = liveResults.every(result => result.status !== 'loading');
+  const readyLiveModules = liveResults.filter(result => result.status === 'ready').map(result => result.moduleId);
+  const liveWidgets = liveResults.flatMap(result => result.widgets);
   useEffect(() => {
     let timer: number;
     function update() {
@@ -230,7 +234,7 @@ function DashboardHome({ token, name, due }: { token: string; name: string; due:
     };
   }, []);
 
-  return <Home token={token} name={name} now={now} due={due} widgets={[
+  return <Home token={token} name={name} now={now} due={due} widgetsReady={widgetsReady} readyLiveModules={readyLiveModules} widgets={[
     ...modules.flatMap(({ manifest, widgets }) =>
       widgets.map(({ id, titleKey, size, Widget }) => ({
         id, title: manifest.translations.en[titleKey], size, content: <Widget key={id} token={token} />,

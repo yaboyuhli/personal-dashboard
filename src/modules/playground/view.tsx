@@ -51,7 +51,7 @@ export function RecipeView({
 
   const run: ActionsRunner = async actions => {
     if (locked) return;
-    const result = runActions(context, actions);
+    const result = runActions({ ...context, now: new Date() }, actions);
     if (result.state !== context.state) {
       onState(result.state);
     }
@@ -242,7 +242,7 @@ function PartView(props: PartProps) {
         <EntryForm
           part={part}
           collection={col}
-          now={context.now}
+          context={context}
           locked={locked}
           onAdd={onAdd}
           setSaving={setSaving}
@@ -266,7 +266,7 @@ function PartView(props: PartProps) {
       return <EntryChart part={part} context={context} />;
 
     case 'timer':
-      return <TimerPart part={part} onRun={onRun} />;
+      return <TimerPart part={part} locked={locked} onRun={onRun} />;
 
     case 'drawing':
       return <DrawingPart part={part} context={context} locked={locked} onRun={onRun} />;
@@ -353,14 +353,14 @@ function StateInput({
 function EntryForm({
   part,
   collection,
-  now,
+  context,
   locked,
   onAdd,
   setSaving,
 }: {
   part: Extract<Part, { part: 'form' }>;
   collection: Collection;
-  now: Date;
+  context: Context;
   locked: boolean;
   onAdd: (collection: string, values: Record<string, Scalar>) => Promise<boolean>;
   setSaving: (saving: boolean) => void;
@@ -372,8 +372,9 @@ function EntryForm({
 
   const emptyDraft = () => {
     const init: Record<string, string | boolean> = {};
+    const today = localDay(new Date());
     for (const f of fields) {
-      init[f.id] = f.type === 'yesno' ? false : f.type === 'date' ? localDay(now) : '';
+      init[f.id] = f.type === 'yesno' ? false : f.type === 'date' ? today : '';
     }
     return init;
   };
@@ -384,9 +385,10 @@ function EntryForm({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (locked) return;
+    const sent = { ...values };
     const payload: Record<string, Scalar> = {};
     for (const f of fields) {
-      const raw = values[f.id];
+      const raw = sent[f.id];
       if (f.type === 'yesno') {
         payload[f.id] = Boolean(raw);
       } else if (f.type === 'number') {
@@ -410,12 +412,30 @@ function EntryForm({
       }
     }
 
+    if (part.also) {
+      const sendContext: Context = { ...context, now: new Date() };
+      const today = localDay(sendContext.now);
+      for (const [key, expr] of Object.entries(part.also)) {
+        let val = valueOf(sendContext, expr);
+        const fieldDef = collection.fields.find(f => f.id === key);
+        if (fieldDef?.type === 'date' && val === 'today') val = today;
+        payload[key] = val;
+      }
+    }
+
     setError(null);
     setSaving(true);
     try {
       const ok = await onAdd(part.to, payload);
       if (ok) {
-        setValues(emptyDraft());
+        const fresh = emptyDraft();
+        setValues(current => {
+          const next = { ...current };
+          for (const f of fields) {
+            if (current[f.id] === sent[f.id]) next[f.id] = fresh[f.id];
+          }
+          return next;
+        });
       } else {
         setError(viewText.saveFailed);
       }
@@ -500,15 +520,16 @@ function EntryList({
   onRemove: (entryId: string) => Promise<boolean>;
   setSaving: (saving: boolean) => void;
 }) {
+  const [shown, setShown] = useState(50);
   const col = context.recipe.data.find(c => c.id === part.of);
   const fieldsById = new Map(col?.fields.map(f => [f.id, f]) ?? []);
-  let rows = [...select(context, part.of, part.where)];
+  const allRows = [...select(context, part.of, part.where)];
   if (part.newest_first) {
-    rows.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+    allRows.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
   }
-  if (part.limit !== undefined) {
-    rows = rows.slice(0, part.limit);
-  }
+  const cap = part.limit ?? shown;
+  const rows = allRows.slice(0, cap);
+  const hasMore = part.limit === undefined && allRows.length > shown;
 
   if (rows.length === 0) {
     return <p className="rv-empty" dir="auto">{part.empty ?? viewText.emptyList}</p>;
@@ -522,63 +543,68 @@ function EntryList({
   };
 
   return (
-    <ul className="rv-list">
-      {rows.map(entry => {
-        const title = formatCell(part.title, entry.values[part.title]);
-        const checked = part.check ? Boolean(entry.values[part.check]) : false;
-        return (
-          <li key={entry.id} className="rv-list-item" data-checked={checked ? 'true' : undefined}>
-            {part.check && (
-              <input
-                type="checkbox"
-                checked={checked}
-                disabled={locked}
-                aria-label={title}
-                onChange={async () => {
-                  if (locked) return;
-                  setSaving(true);
-                  try {
-                    await onEdit(entry.id, { [part.check!]: !checked });
-                  } finally {
-                    setSaving(false);
-                  }
-                }}
-              />
-            )}
-            <div className="rv-list-body">
-              <span className="rv-list-title" dir="auto">{title}</span>
-              {part.details && part.details.length > 0 && (
-                <div className="rv-list-details">
-                  {part.details.map(fid => {
-                    const detail = formatCell(fid, entry.values[fid]);
-                    return detail ? <span key={fid} dir="auto">{detail}</span> : null;
-                  })}
-                </div>
+    <>
+      <ul className="rv-list">
+        {rows.map(entry => {
+          const title = formatCell(part.title, entry.values[part.title]);
+          const checked = part.check ? Boolean(entry.values[part.check]) : false;
+          return (
+            <li key={entry.id} className="rv-list-item" data-checked={checked ? 'true' : undefined}>
+              {part.check && (
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={locked}
+                  aria-label={title}
+                  onChange={async () => {
+                    if (locked) return;
+                    setSaving(true);
+                    try {
+                      await onEdit(entry.id, { [part.check!]: !checked });
+                    } finally {
+                      setSaving(false);
+                    }
+                  }}
+                />
               )}
-            </div>
-            {part.can_remove && (
-              <button
-                type="button"
-                className="rv-list-remove"
-                disabled={locked}
-                aria-label={viewText.removeItem(title)}
-                onClick={async () => {
-                  if (locked) return;
-                  setSaving(true);
-                  try {
-                    await onRemove(entry.id);
-                  } finally {
-                    setSaving(false);
-                  }
-                }}
-              >
-                <Icon name="close" />
-              </button>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+              <div className="rv-list-body">
+                <span className="rv-list-title" dir="auto">{title}</span>
+                {part.details && part.details.length > 0 && (
+                  <div className="rv-list-details">
+                    {part.details.map(fid => {
+                      const detail = formatCell(fid, entry.values[fid]);
+                      return detail ? <span key={fid} dir="auto">{detail}</span> : null;
+                    })}
+                  </div>
+                )}
+              </div>
+              {part.can_remove && (
+                <button
+                  type="button"
+                  className="rv-list-remove"
+                  disabled={locked}
+                  aria-label={viewText.removeItem(title)}
+                  onClick={async () => {
+                    if (locked) return;
+                    setSaving(true);
+                    try {
+                      await onRemove(entry.id);
+                    } finally {
+                      setSaving(false);
+                    }
+                  }}
+                >
+                  <Icon name="close" />
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {hasMore && (
+        <button type="button" onClick={() => setShown(n => n + 50)}>{viewText.showMore}</button>
+      )}
+    </>
   );
 }
 
@@ -590,7 +616,8 @@ function EntryChart({
   context: Context;
 }) {
   const rows = select(context, part.of, part.where);
-  const sliced = part.limit !== undefined ? rows.slice(-part.limit) : rows;
+  const cap = Math.min(part.limit ?? 100, 100);
+  const sliced = rows.slice(-cap);
   const points: { label: string; value: number }[] = [];
   for (const row of sliced) {
     const val = row.values[part.field];
@@ -704,35 +731,52 @@ function formatTimer(totalSeconds: number): string {
 
 function TimerPart({
   part,
+  locked,
   onRun,
 }: {
   part: Extract<Part, { part: 'timer' }>;
+  locked: boolean;
   onRun: ActionsRunner;
 }) {
   const totalMs = part.seconds * 1000;
   const [remainingMs, setRemainingMs] = useState(totalMs);
   const [running, setRunning] = useState(false);
+  const [pendingDone, setPendingDone] = useState(false);
   const endAtRef = useRef<number | null>(null);
   const doneFiredRef = useRef(false);
   const onRunRef = useRef(onRun);
   onRunRef.current = onRun;
 
   useEffect(() => {
+    if (!pendingDone || locked || !part.done) return;
+    setPendingDone(false);
+    void onRunRef.current(part.done);
+  }, [pendingDone, locked, part.done]);
+
+  useEffect(() => {
     if (!running || endAtRef.current === null) return;
-    const id = window.setInterval(() => {
-      const left = Math.max(0, endAtRef.current! - Date.now());
+    const tick = () => {
+      if (endAtRef.current === null) return;
+      const left = Math.max(0, endAtRef.current - Date.now());
       setRemainingMs(left);
       if (left === 0) {
-        window.clearInterval(id);
         endAtRef.current = null;
         setRunning(false);
         if (!doneFiredRef.current && part.done) {
           doneFiredRef.current = true;
-          void onRunRef.current(part.done);
+          setPendingDone(true);
         }
       }
-    }, 200);
-    return () => window.clearInterval(id);
+    };
+    const id = window.setInterval(tick, 200);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [running, part.done]);
 
   const start = () => {
@@ -744,16 +788,20 @@ function TimerPart({
   };
 
   const pause = () => {
-    if (endAtRef.current !== null) {
-      setRemainingMs(Math.max(0, endAtRef.current - Date.now()));
-      endAtRef.current = null;
-    }
+    const left = endAtRef.current !== null ? Math.max(0, endAtRef.current - Date.now()) : remainingMs;
+    endAtRef.current = null;
+    setRemainingMs(left);
     setRunning(false);
+    if (left === 0 && !doneFiredRef.current && part.done) {
+      doneFiredRef.current = true;
+      setPendingDone(true);
+    }
   };
 
   const reset = () => {
     endAtRef.current = null;
     doneFiredRef.current = false;
+    setPendingDone(false);
     setRunning(false);
     setRemainingMs(totalMs);
   };
@@ -812,7 +860,18 @@ function DrawingPart({
         const className = `rv-shape${interactive ? ' rv-shape-btn' : ''}${motionClass}`;
         const onKeyDown = interactive
           ? (e: KeyboardEvent<SVGElement>) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (e.repeat) return;
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void onRun(shape.press!);
+              } else if (e.key === ' ') {
+                e.preventDefault();
+              }
+            }
+          : undefined;
+        const onKeyUp = interactive
+          ? (e: KeyboardEvent<SVGElement>) => {
+              if (e.key === ' ') {
                 e.preventDefault();
                 void onRun(shape.press!);
               }
@@ -833,6 +892,7 @@ function DrawingPart({
                 'aria-pressed': shapePressed(shape, context.state),
                 onClick: () => void onRun(shape.press!),
                 onKeyDown,
+                onKeyUp,
               }
             : shape.name
               ? {}
@@ -871,6 +931,7 @@ function DrawingPart({
                 x={shape.x}
                 y={shape.y}
                 fontSize={shape.size}
+                textAnchor={shape.anchor}
                 fill={shape.fill ? fill : 'var(--text-primary)'}
                 stroke={stroke}
                 strokeWidth={shape.width}
@@ -884,6 +945,7 @@ function DrawingPart({
                 aria-hidden={!interactive && !shape.name ? true : undefined}
                 onClick={interactive ? () => void onRun(shape.press!) : undefined}
                 onKeyDown={onKeyDown}
+                onKeyUp={onKeyUp}
               >
                 {titleEl}
                 {textOf(context, shape.text)}

@@ -132,8 +132,11 @@ export default {
   }),
   // Takes the recipe the user was looking at, so a draft that changed meanwhile is not added unseen.
   'playground.add_to_home': ({ id, recipe }, { database }) => database.transaction(() => {
-    const draft = readRecipe(readWidget(database, id).draft);
+    const widget = readWidget(database, id);
+    const draft = readRecipe(widget.draft);
     if (!draft || JSON.stringify(draft) !== JSON.stringify(recipe)) throw new Error('The draft has changed');
+    const problem = changedType(widget.recipe, draft); // an undone draft may be older than the one on Home
+    if (problem) throw new Error(problem);
     const text = JSON.stringify(draft);
     database.prepare('UPDATE playground_widgets SET draft = ?, recipe = ? WHERE id = ?').run(text, text, id);
     return null;

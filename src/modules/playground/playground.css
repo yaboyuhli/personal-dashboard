@@ -2,6 +2,7 @@
   display: grid;
   gap: var(--space-4);
   min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .pg-permission-banner {
@@ -19,10 +20,11 @@
 
 .pg-layout {
   display: grid;
-  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+  grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
   gap: var(--space-5);
   align-items: start;
   min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 @media (width < 52rem) {
@@ -33,13 +35,8 @@
 
 .pg-sidebar {
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-3);
   min-inline-size: 0;
-}
-
-.pg-sidebar section {
-  display: grid;
-  gap: var(--space-2);
 }
 
 .pg-sidebar h2 {
@@ -93,6 +90,7 @@
   display: grid;
   gap: var(--space-4);
   min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .pg-stage-header {
@@ -118,6 +116,7 @@
 .pg-preview-wrap {
   min-inline-size: 0;
   max-inline-size: 100%;
+  overflow: hidden;
 }
 
 .pg-preview-card {
@@ -165,26 +164,80 @@
   gap: var(--space-2);
 }
 
+.pg-quiet-delete {
+  margin-inline-start: auto;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text-secondary);
+}
+
+.pg-quiet-delete:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--surface-hover);
+}
+
+.pg-details {
+  max-inline-size: 42rem;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+}
+
+.pg-details summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
 .pg-details-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
   gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  max-inline-size: 42rem;
+  margin-block-start: var(--space-3);
+  margin-block-end: 0;
 }
 
-.pg-details-form h3 {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: var(--text-base);
-}
-
-.pg-details-form .pg-details-submit {
+.pg-details-form .pg-details-submit,
+.pg-details-form .pg-note {
   grid-column: 1 / -1;
   justify-self: start;
+}
+
+.pg-examples-section {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.pg-examples-section h2 {
+  font-size: var(--text-base);
+  margin: 0;
+}
+
+.pg-examples-empty {
+  display: grid;
+  gap: var(--space-4);
+  padding-block: var(--space-4);
+  max-inline-size: 48rem;
+}
+
+.pg-examples-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.pg-example-card {
+  inline-size: 100%;
+  justify-content: flex-start;
+  padding: var(--space-3);
+  text-align: start;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
 }
 
 .pg-error {

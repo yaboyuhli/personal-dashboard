@@ -105,6 +105,16 @@ test('saved values survive a removed field and go only when deleted for good', t
   }
 });
 
+test('an undone draft cannot give saved values another type', t => {
+  const { run } = setup(t);
+  const typed = type => change(recipe => { recipe.data[0].fields.push({ id: 'note', name: 'Note', type }); });
+  const id = draftOf(run, typed('yesno'));
+  draftOf(run, typed('text'), id);
+  run('add_to_home', { id, recipe: typed('text') });
+  run('undo', { id });
+  assert.throws(() => run('add_to_home', { id, recipe: typed('yesno') }), /new field id/);
+});
+
 test('a damaged recipe does not hide the other widgets', t => {
   const { run, connection } = setup(t);
   const ids = [draftOf(run, example), draftOf(run, example)];

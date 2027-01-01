@@ -1,11 +1,11 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useLive } from '../../shared/useLive.ts';
-import type { LiveWidget } from '../../window/widget.ts';
+import type { LiveWidgetsResult } from '../../window/widget.ts';
 import type { HomeRecipe, WidgetEntry } from './contracts.ts';
 import en from './en.ts';
 import manifest from './manifest.ts';
 import type { Recipe, Scalar } from './recipe.ts';
-import { startState } from './values.ts';
+import { localDay, startState } from './values.ts';
 import { RecipeView } from './view.tsx';
 
 export class WidgetErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -21,6 +21,52 @@ export class WidgetErrorBoundary extends Component<{ children: ReactNode }, { fa
   }
 }
 
+export function useToday(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer = 0;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      const current = new Date();
+      setNow(prev => (localDay(prev) === localDay(current) ? prev : current));
+      const nextMidnight = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1).getTime();
+      timer = window.setTimeout(schedule, Math.max(1000, nextMidnight - current.getTime() + 1000));
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') schedule();
+    };
+    schedule();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+  return now;
+}
+
+// Per-widget serialized save queue across unmounts so returning to Home never brings back older kept state.
+const saveChains = new Map<string, Promise<void>>();
+const pendingKept = new Map<string, Record<string, Scalar>>();
+
+function enqueueKeepState(
+  token: string,
+  id: string,
+  state: Record<string, Scalar>,
+  onDone?: (ok: boolean, saved: Record<string, Scalar>) => void,
+) {
+  const key = `${token}:${id}`;
+  pendingKept.set(key, state);
+  const previous = saveChains.get(key) ?? Promise.resolve();
+  const next = previous.then(async () => {
+    const result = await window.dashboard.call(token, 'playground.keep_state', { id, state });
+    if (pendingKept.get(key) === state) pendingKept.delete(key);
+    onDone?.(result.ok, state);
+  });
+  saveChains.set(key, next);
+  return next;
+}
+
 function keptValues(recipe: Recipe, state: Record<string, Scalar>): Record<string, Scalar> {
   const kept: Record<string, Scalar> = {};
   for (const item of recipe.state) {
@@ -30,62 +76,89 @@ function keptValues(recipe: Recipe, state: Record<string, Scalar>): Record<strin
 }
 
 function PlaygroundHomeWidget({ token, item }: { token: string; item: HomeRecipe }) {
+  const key = `${token}:${item.id}`;
   const { data: entries, error: loadError } = useLive<WidgetEntry[]>(token, manifest.id, 'playground.entries', { id: item.id });
-  const [state, setState] = useState<Record<string, Scalar>>(() => startState(item.recipe, item.state));
-  const [now, setNow] = useState(() => new Date());
+  const [state, setState] = useState<Record<string, Scalar>>(() =>
+    startState(item.recipe, pendingKept.get(key) ?? item.state));
+  const now = useToday();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const initialKept = keptValues(item.recipe, startState(item.recipe, item.state));
+  const initialKept = keptValues(item.recipe, startState(item.recipe, pendingKept.get(key) ?? item.state));
   const latestKeptRef = useRef<Record<string, Scalar>>(initialKept);
   const savedKeptTextRef = useRef(JSON.stringify(initialKept));
+  const userChangedRef = useRef(new Set<string>());
   const dirtyRef = useRef(false);
-  const savingRef = useRef(false);
   const timerRef = useRef<number>(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    setState(current => startState(item.recipe, current));
-  }, [item.recipe]);
-
-  useEffect(() => {
-    function update() {
-      if (document.visibilityState === 'visible') setNow(new Date());
-    }
-    document.addEventListener('visibilitychange', update);
-    return () => document.removeEventListener('visibilitychange', update);
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
   }, []);
 
-  const flush = useCallback(async () => {
-    if (!dirtyRef.current || savingRef.current) return;
+  // Merge fresh kept values from playground.home for fields the user has not changed since.
+  useEffect(() => {
+    if (pendingKept.has(key)) return;
+    const fresh = startState(item.recipe, item.state);
+    setState(current => {
+      const next = { ...startState(item.recipe, current) };
+      for (const def of item.recipe.state) {
+        if (def.keep && !userChangedRef.current.has(def.id)) {
+          next[def.id] = fresh[def.id];
+        }
+      }
+      return next;
+    });
+    const kept = keptValues(item.recipe, fresh);
+    if (userChangedRef.current.size === 0) {
+      latestKeptRef.current = kept;
+      savedKeptTextRef.current = JSON.stringify(kept);
+    }
+  }, [item.recipe, item.state, key]);
+
+  const flush = useCallback(() => {
+    if (!dirtyRef.current) return;
     const toSave = latestKeptRef.current;
     const text = JSON.stringify(toSave);
     if (text === savedKeptTextRef.current) {
       dirtyRef.current = false;
       return;
     }
-    savingRef.current = true;
     dirtyRef.current = false;
-    const result = await window.dashboard.call(token, 'playground.keep_state', { id: item.id, state: toSave });
-    savingRef.current = false;
-    if (result.ok) savedKeptTextRef.current = text;
-    else setError(en.saveFailed);
-    if (dirtyRef.current) void flush();
+    void enqueueKeepState(token, item.id, toSave, (ok, saved) => {
+      if (!mountedRef.current) return;
+      if (ok) {
+        savedKeptTextRef.current = JSON.stringify(saved);
+        for (const [field, val] of Object.entries(saved)) {
+          if (latestKeptRef.current[field] === val) userChangedRef.current.delete(field);
+        }
+      } else {
+        setError(en.saveFailed);
+      }
+    });
   }, [token, item.id]);
 
   useEffect(() => () => {
     window.clearTimeout(timerRef.current);
-    if (dirtyRef.current) void flush();
+    flush();
   }, [flush]);
 
   const handleState = useCallback((next: Record<string, Scalar>) => {
     setState(next);
     const kept = keptValues(item.recipe, next);
-    const text = JSON.stringify(kept);
-    if (text !== JSON.stringify(latestKeptRef.current)) {
+    let changed = false;
+    for (const def of item.recipe.state) {
+      if (def.keep && kept[def.id] !== latestKeptRef.current[def.id]) {
+        userChangedRef.current.add(def.id);
+        changed = true;
+      }
+    }
+    if (changed) {
       latestKeptRef.current = kept;
       dirtyRef.current = true;
       window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(() => void flush(), 400);
+      timerRef.current = window.setTimeout(flush, 400);
     }
   }, [item.recipe, flush]);
 
@@ -130,12 +203,12 @@ function PlaygroundHomeWidget({ token, item }: { token: string; item: HomeRecipe
   );
 }
 
-export function usePlaygroundWidgets(token: string): readonly LiveWidget[] {
-  const { data } = useLive<HomeRecipe[]>(token, manifest.id, 'playground.home');
+export function usePlaygroundWidgets(token: string): LiveWidgetsResult {
+  const { data, error } = useLive<HomeRecipe[]>(token, manifest.id, 'playground.home');
   const itemsRef = useRef(new Map<string, HomeRecipe>());
   const componentsRef = useRef(new Map<string, ComponentType<{ token: string }>>());
 
-  return useMemo(() => {
+  const widgets = useMemo(() => {
     const items = data ?? [];
     const nextItems = new Map<string, HomeRecipe>();
     for (const item of items) nextItems.set(item.id, item);
@@ -161,4 +234,7 @@ export function usePlaygroundWidgets(token: string): readonly LiveWidget[] {
       };
     });
   }, [data]);
+
+  const status = data !== undefined ? 'ready' : error ? 'error' : 'loading';
+  return { widgets, status };
 }

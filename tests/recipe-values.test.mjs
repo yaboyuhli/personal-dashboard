@@ -93,12 +93,16 @@ test('runActions applies state in order, resolves today and keeps add_to finite'
   const res = runActions(ctx, [
     { do: 'add_to', state: 'goal', amount: 2 },
     { do: 'add_entry', to: 'drinks', values: { glasses: { state: 'goal' }, day: 'today' } },
-    { do: 'add_to', state: 'goal', amount: Number.MAX_VALUE },
   ]);
 
   assert.equal(res.state.goal, 10);
   assert.equal(ctx.state.goal, 8);
   assert.deepEqual(res.add, [{ collection: 'drinks', values: { glasses: 10, day: '2026-01-01' } }]);
+
+  const overflow = runActions(makeContext(example, [], { goal: Number.MAX_VALUE }, now), [
+    { do: 'add_to', state: 'goal', amount: Number.MAX_VALUE },
+  ]);
+  assert.equal(overflow.state.goal, Number.MAX_VALUE);
 });
 
 test('5,000 entries evaluate under 50 ms', () => {

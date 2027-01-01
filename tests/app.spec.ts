@@ -497,7 +497,7 @@ test('builds a Playground widget, keeps entries across restart, hides and restor
     await page.getByRole('button', { name: 'Habit Week' }).click();
     await expect(page.getByText('Sample data', { exact: true })).toBeVisible();
     const preview = page.getByRole('region', { name: 'Habit Week' });
-    await preview.getByLabel('Habit').fill('Sample stretch');
+    await preview.getByLabel('Habit', { exact: true }).fill('Sample stretch');
     await preview.getByRole('button', { name: 'Add habit' }).click();
     await expect(preview.getByText('Sample stretch')).toBeVisible();
 
@@ -508,7 +508,7 @@ test('builds a Playground widget, keeps entries across restart, hides and restor
     await expect(widget).toBeVisible();
 
     // Add a real entry on Home
-    await widget.getByLabel('Habit').fill('Evening walk');
+    await widget.getByLabel('Habit', { exact: true }).fill('Evening walk');
     await widget.getByRole('button', { name: 'Add habit' }).click();
     await expect(widget.getByText('Evening walk')).toBeVisible();
   } finally {

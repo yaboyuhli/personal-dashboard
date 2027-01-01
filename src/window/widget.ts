@@ -17,3 +17,8 @@ export type LiveWidget = {
   size: { w: number; h: number };
   Widget: ComponentType<{ token: string }>;
 };
+
+export type LiveWidgetsResult = {
+  widgets: readonly LiveWidget[];
+  status: 'loading' | 'ready' | 'error';
+};

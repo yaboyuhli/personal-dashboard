@@ -8,7 +8,7 @@ import { openDialogFromTrigger } from '../../window/useGlide.ts';
 import type { WidgetEntry, WidgetSummary } from './contracts.ts';
 import en from './en.ts';
 import { examples } from './examples.ts';
-import { usePlaygroundWidgets, WidgetErrorBoundary } from './home.tsx';
+import { usePlaygroundWidgets, useToday, WidgetErrorBoundary } from './home.tsx';
 import manifest from './manifest.ts';
 import type { Recipe, Scalar } from './recipe.ts';
 import { sampleEntries, startState, type Entries } from './values.ts';
@@ -22,9 +22,10 @@ function statusLabel(item: WidgetSummary) {
   return item.changed ? en.statusChanged : en.statusOnHome;
 }
 
-function DeleteDialog({ title, count, onConfirm, onCancel }: {
+function DeleteDialog({ title, count, loadError, onConfirm, onCancel }: {
   title: string;
-  count: number;
+  count: number | undefined;
+  loadError: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -38,7 +39,12 @@ function DeleteDialog({ title, count, onConfirm, onCancel }: {
     return () => el?.close();
   }, []);
 
-  const entryText = count === 1 ? '1 saved entry' : `${count} saved entries`;
+  const waiting = count === undefined && !loadError;
+  const body = waiting
+    ? en.loadingEntries
+    : loadError
+      ? `This will permanently delete "${title}" and any saved entries (could not check how many).`
+      : `This will permanently delete "${title}" and ${count === 1 ? '1 saved entry' : `${count} saved entries`}.`;
 
   return (
     <dialog ref={dialog} aria-labelledby="pg-delete-heading" onCancel={event => {
@@ -46,64 +52,97 @@ function DeleteDialog({ title, count, onConfirm, onCancel }: {
       onCancel();
     }}>
       <h2 id="pg-delete-heading">{en.deleteHeading}</h2>
-      <p>This will permanently delete "{title}" and {entryText}.</p>
+      <p>{body}</p>
       <div className="pg-actions">
         <button ref={cancelButton} type="button" onClick={onCancel}>{en.deleteCancel}</button>
-        <button type="button" className="button-danger" onClick={onConfirm}>{en.deleteConfirm}</button>
+        <button type="button" className="button-danger" disabled={waiting} onClick={onConfirm}>
+          {en.deleteConfirm}
+        </button>
       </div>
     </dialog>
   );
 }
 
-function PlaygroundWorkspace({ token, summary, onDirtyChange, onDeleted }: {
+function ExampleCards({ creating, onPick }: { creating: boolean; onPick: (recipe: Recipe) => void }) {
+  return (
+    <ul className="plain-list pg-examples-grid">
+      {examples.map(example => (
+        <li key={example.title}>
+          <button type="button" className="pg-example-card" disabled={creating} onClick={() => onPick(example)}>
+            <Icon name={example.icon} />
+            <span className="pg-list-title">{example.title}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyChange, onDeleted }: {
   token: string;
   summary: WidgetSummary;
+  creating: boolean;
+  onPickExample: (recipe: Recipe) => void;
   onDirtyChange: (dirty: boolean) => void;
   onDeleted: () => void;
 }) {
   const { data: readData, error: readError } = useLive<{ id: string; recipe: Recipe }>(
     token, manifest.id, 'playground.read', { id: summary.id },
   );
-  const { data: savedEntries } = useLive<WidgetEntry[]>(
+  const { data: savedEntries, error: entriesError } = useLive<WidgetEntry[]>(
     token, manifest.id, 'playground.entries', { id: summary.id },
   );
   const recipe = readData?.recipe;
   const recipeKey = recipe ? JSON.stringify(recipe) : '';
 
-  const [now] = useState(() => new Date());
+  const now = useToday();
   const [mode, setMode] = useState<'sample' | 'saved'>('sample');
   const [localEntries, setLocalEntries] = useState<Entries>([]);
   const [localState, setLocalState] = useState<Record<string, Scalar>>({});
   const [title, setTitle] = useState('');
-  const [icon, setIcon] = useState<IconName>('sparkles');
+  const [icon, setIcon] = useState<IconName>('target');
   const [width, setWidth] = useState(4);
   const [height, setHeight] = useState(8);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const prevRecipeKeyRef = useRef('');
+  const editedRef = useRef(false);
 
   const resetSample = useCallback((nextRecipe: Recipe) => {
     setLocalEntries(sampleEntries(nextRecipe, new Date()));
     setLocalState(startState(nextRecipe, {}));
   }, []);
 
+  const formDirty = !!recipe && (
+    title !== recipe.title ||
+    icon !== recipe.icon ||
+    (!summary.added && (width !== recipe.size.w || height !== recipe.size.h))
+  );
+  editedRef.current = formDirty;
+
   useEffect(() => {
     if (!recipe) return;
+    const isInitial = prevRecipeKeyRef.current === '';
+    const changedExternally = !isInitial && prevRecipeKeyRef.current !== recipeKey;
+    prevRecipeKeyRef.current = recipeKey;
+
     resetSample(recipe);
-    setTitle(recipe.title);
-    setIcon(recipe.icon);
-    setWidth(recipe.size.w);
-    setHeight(recipe.size.h);
+    if (changedExternally && editedRef.current) {
+      setNotice(en.draftUpdated);
+    } else {
+      setTitle(recipe.title);
+      setIcon(recipe.icon);
+      setWidth(recipe.size.w);
+      setHeight(recipe.size.h);
+    }
   }, [recipeKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!summary.added && mode === 'saved') setMode('sample');
   }, [summary.added, mode]);
 
-  const formDirty = !!recipe && (
-    title !== recipe.title || icon !== recipe.icon || width !== recipe.size.w || height !== recipe.size.h
-  );
   useUnsaved(formDirty);
   useEffect(() => {
     onDirtyChange(formDirty);
@@ -135,7 +174,7 @@ function PlaygroundWorkspace({ token, summary, onDirtyChange, onDeleted }: {
   const readOnlyMutation = useCallback(async () => false, []);
 
   async function addToDashboard() {
-    if (!recipe || busy) return;
+    if (!recipe || busy || formDirty) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -172,7 +211,7 @@ function PlaygroundWorkspace({ token, summary, onDirtyChange, onDeleted }: {
       ...recipe,
       title: title.trim(),
       icon,
-      size: {
+      size: summary.added ? recipe.size : {
         w: Math.max(2, Math.min(12, Math.round(width))),
         h: Math.max(2, Math.min(40, Math.round(height))),
       },
@@ -204,7 +243,7 @@ function PlaygroundWorkspace({ token, summary, onDirtyChange, onDeleted }: {
 
   const showingSaved = summary.added && mode === 'saved';
   const previewStyle = {
-    '--pg-width': `${(recipe.size.w / homeColumns) * 64}rem`,
+    '--pg-width': `${(recipe.size.w / homeColumns) * 60}rem`,
     '--pg-height': `calc(${recipe.size.h * homeRowRem}rem - var(--space-5))`,
   } as CSSProperties;
 
@@ -255,14 +294,14 @@ function PlaygroundWorkspace({ token, summary, onDirtyChange, onDeleted }: {
         <button
           type="button"
           className="button-primary"
-          disabled={busy || (summary.added && !summary.changed)}
+          disabled={busy || formDirty || (summary.added && !summary.changed)}
           onClick={() => void addToDashboard()}
         >
           {summary.added ? en.updateOnDashboard : en.addToDashboard}
         </button>
         <button type="button" disabled={busy} onClick={() => void undoDraft()}>{en.undo}</button>
         <button type="button" disabled={busy} onClick={askAssistant}>{en.askAssistant}</button>
-        <button type="button" className="button-danger" disabled={busy} onClick={() => setConfirmDelete(true)}>
+        <button type="button" className="pg-quiet-delete" disabled={busy} onClick={() => setConfirmDelete(true)}>
           {en.deleteForGood}
         </button>
       </div>
@@ -270,36 +309,48 @@ function PlaygroundWorkspace({ token, summary, onDirtyChange, onDeleted }: {
       {notice && <p role="status" className="pg-note">{notice}</p>}
       {error && <p role="alert" className="pg-error">{error}</p>}
 
-      <form className="pg-details-form" onSubmit={event => void saveDetails(event)}>
-        <h3>{en.editDetails}</h3>
-        <label>
-          {en.fieldTitle}
-          <input type="text" required minLength={1} maxLength={40} value={title} disabled={busy}
-            onChange={event => setTitle(event.target.value)} />
-        </label>
-        <label>
-          {en.fieldIcon}
-          <select value={icon} disabled={busy} onChange={event => setIcon(event.target.value as IconName)}>
-            {iconNames.map(name => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </label>
-        <label>
-          {en.fieldWidth}
-          <input type="number" required min={2} max={12} value={width} disabled={busy}
-            onChange={event => setWidth(Number(event.target.value))} />
-        </label>
-        <label>
-          {en.fieldHeight}
-          <input type="number" required min={2} max={40} value={height} disabled={busy}
-            onChange={event => setHeight(Number(event.target.value))} />
-        </label>
-        <button className="pg-details-submit" disabled={busy || !formDirty}>{en.saveDetails}</button>
-      </form>
+      <details className="pg-details">
+        <summary>{en.editDetails}</summary>
+        <form className="pg-details-form" onSubmit={event => void saveDetails(event)}>
+          <label>
+            {en.fieldTitle}
+            <input type="text" required minLength={1} maxLength={40} value={title} disabled={busy}
+              onChange={event => setTitle(event.target.value)} />
+          </label>
+          <label>
+            {en.fieldIcon}
+            <select value={icon} disabled={busy} onChange={event => setIcon(event.target.value as IconName)}>
+              {iconNames.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+          {summary.added ? (
+            <p className="pg-note">{en.resizeOnHome}</p>
+          ) : <>
+            <label>
+              {en.fieldWidth}
+              <input type="number" required min={2} max={12} value={width} disabled={busy}
+                onChange={event => setWidth(Number(event.target.value))} />
+            </label>
+            <label>
+              {en.fieldHeight}
+              <input type="number" required min={2} max={40} value={height} disabled={busy}
+                onChange={event => setHeight(Number(event.target.value))} />
+            </label>
+          </>}
+          <button className="pg-details-submit" disabled={busy || !formDirty}>{en.saveDetails}</button>
+        </form>
+      </details>
+
+      <section className="pg-examples-section" aria-labelledby="pg-examples-below">
+        <h2 id="pg-examples-below">{en.startFromExample}</h2>
+        <ExampleCards creating={creating} onPick={onPickExample} />
+      </section>
 
       {confirmDelete && (
         <DeleteDialog
           title={recipe.title}
-          count={savedEntries?.length ?? 0}
+          count={savedEntries?.length}
+          loadError={Boolean(entriesError)}
           onConfirm={() => void deleteForever()}
           onCancel={() => setConfirmDelete(false)}
         />
@@ -380,59 +431,54 @@ export default function PlaygroundPage({ token }: { token: string }) {
         </div>
       )}
       {error && <p role="alert" className="pg-error">{error}</p>}
-      <div className="pg-layout">
-        <aside className="pg-sidebar" aria-label={en.navigation}>
-          <section aria-labelledby="pg-my-widgets">
-            <h2 id="pg-my-widgets">{en.myWidgets}</h2>
-            {listError && <p role="alert" className="pg-error">{en.loadFailed}</p>}
-            {!list && !listError && <p role="status" className="pg-note">{en.loading}</p>}
-            {list?.length === 0 && <p className="pg-note">{en.emptyList}</p>}
-            {!!list?.length && (
-              <ul className="plain-list pg-list">
-                {list.map(item => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      aria-current={item.id === selectedId ? 'true' : undefined}
-                      onClick={() => setSelectedId(item.id)}
-                    >
-                      <Icon name={(iconNames.includes(item.icon as IconName) ? item.icon : 'sparkles') as IconName} />
-                      <span className="pg-list-title">{item.title}</span>
-                      <span className="pg-badge">{statusLabel(item)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+      {listError && <p role="alert" className="pg-error">{en.loadFailed}</p>}
+      {!list && !listError && <p role="status" className="pg-note">{en.loading}</p>}
 
-          <section aria-labelledby="pg-examples">
-            <h2 id="pg-examples">{en.startFromExample}</h2>
+      {list && list.length === 0 && (
+        <section className="pg-examples-empty" aria-labelledby="pg-examples-empty-heading">
+          <p className="pg-note">{en.emptyList}</p>
+          <p>{en.emptyIntro}</p>
+          <h2 id="pg-examples-empty-heading">{en.startFromExample}</h2>
+          <ExampleCards creating={creating} onPick={recipe => void startFromExample(recipe)} />
+        </section>
+      )}
+
+      {list && list.length > 0 && (
+        <div className="pg-layout">
+          <aside className="pg-sidebar" aria-labelledby="pg-my-widgets">
+            <h2 id="pg-my-widgets">{en.myWidgets}</h2>
             <ul className="plain-list pg-list">
-              {examples.map(example => (
-                <li key={example.title}>
-                  <button type="button" disabled={creating} onClick={() => void startFromExample(example)}>
-                    <Icon name={example.icon} />
-                    <span className="pg-list-title">{example.title}</span>
+              {list.map(item => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    aria-current={item.id === selectedId ? 'true' : undefined}
+                    onClick={() => setSelectedId(item.id)}
+                  >
+                    <Icon name={(iconNames.includes(item.icon as IconName) ? item.icon : 'target') as IconName} />
+                    <span className="pg-list-title">{item.title}</span>
+                    <span className="pg-badge">{statusLabel(item)}</span>
                   </button>
                 </li>
               ))}
             </ul>
-          </section>
-        </aside>
+          </aside>
 
-        {selectedSummary ? (
-          <PlaygroundWorkspace
-            key={selectedSummary.id}
-            token={token}
-            summary={selectedSummary}
-            onDirtyChange={setFormDirty}
-            onDeleted={() => setSelectedId(null)}
-          />
-        ) : (
-          <p className="pg-note">{en.emptyWorkspace}</p>
-        )}
-      </div>
+          {selectedSummary ? (
+            <PlaygroundWorkspace
+              key={selectedSummary.id}
+              token={token}
+              summary={selectedSummary}
+              creating={creating}
+              onPickExample={recipe => void startFromExample(recipe)}
+              onDirtyChange={setFormDirty}
+              onDeleted={() => setSelectedId(null)}
+            />
+          ) : (
+            <p className="pg-note">{en.emptyWorkspace}</p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

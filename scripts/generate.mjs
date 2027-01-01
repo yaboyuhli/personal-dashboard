@@ -16,17 +16,17 @@ try {
   await writeFile(new URL('window.ts', directory), `${imports(['manifest', 'ui'])}
 import type { ComponentType } from 'react';
 import type { IconName } from '../shared/icons.ts';
-import type { LiveWidget, WidgetContribution } from '../window/widget.ts';
+import type { LiveWidgetsResult, WidgetContribution } from '../window/widget.ts';
 
 type PageProps = { token: string; itemId?: string; initialDue?: string };
-const entries: { default: ComponentType<PageProps>; widgets?: readonly WidgetContribution[]; useWidgets?: (token: string) => readonly LiveWidget[]; calendarAdd?: string }[] =
+const entries: { default: ComponentType<PageProps>; widgets?: readonly WidgetContribution[]; useWidgets?: (token: string) => LiveWidgetsResult; calendarAdd?: string }[] =
   [${modules.map((_, index) => `ui${index}`).join(', ')}];
 
 export const modules: {
   manifest: { id: string; navigation: number; icon: IconName; translations: { en: Record<string, string> } };
   Page: ComponentType<PageProps>;
   widgets: readonly WidgetContribution[];
-  useWidgets?: (token: string) => readonly LiveWidget[];
+  useWidgets?: (token: string) => LiveWidgetsResult;
   calendarAdd?: string;
 }[] = [
 ${modules.map((_, index) => `  { manifest: manifest${index}, Page: entries[${index}].default, widgets: entries[${index}].widgets ?? [], useWidgets: entries[${index}].useWidgets, calendarAdd: entries[${index}].calendarAdd },`).join('\n')}

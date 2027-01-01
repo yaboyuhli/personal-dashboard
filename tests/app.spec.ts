@@ -352,7 +352,7 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
         await page.getByRole('button', { name: previous ? 'Previous month' : 'Next month', exact: true }).click();
         await expect(page.getByRole('heading', { name: month, exact: true })).toBeVisible();
       }
-      await cell.click();
+      await cell.click({ position: { x: 12, y: 12 } }); // The day number; events may cover the middle.
       return page.getByRole('region', { name: label, exact: true });
     }
 

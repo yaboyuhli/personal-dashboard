@@ -287,11 +287,13 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
       </div>
 
       <div className="pg-preview-wrap">
-        <section className="pg-preview-card" style={previewStyle} aria-label={recipe.title}>
-          <header className="pg-preview-header">
-            <Icon name={recipe.icon} />
-            <h2>{recipe.title}</h2>
-          </header>
+        <section className="pg-preview-card" data-frame={recipe.frame} style={previewStyle} aria-label={recipe.title}>
+          {recipe.frame !== 'none' && (
+            <header className="pg-preview-header">
+              <Icon name={recipe.icon} />
+              <h2>{recipe.title}</h2>
+            </header>
+          )}
           <div className="pg-preview-scroll">
             <WidgetErrorBoundary key={`${summary.id}:${recipeKey}`}>
               <RecipeView

@@ -36,6 +36,12 @@ test('the example follows its own format', () => {
   assert.deepEqual(checkRecipe(example), { ok: true, recipe: example });
 });
 
+test('a recipe accepts only the none frame when frame is specified', () => {
+  const recipe = { ...example, frame: 'none' };
+  assert.deepEqual(checkRecipe(recipe), { ok: true, recipe });
+  assert.equal(checkRecipe({ ...recipe, frame: 'soft' }).ok, false);
+});
+
 test('a recipe with mistakes is refused in words and never stored', t => {
   const { run } = setup(t);
   for (const [recipe, problem] of [

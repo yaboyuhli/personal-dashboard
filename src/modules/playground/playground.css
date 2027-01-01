@@ -149,6 +149,17 @@
   background: var(--surface-subtle);
 }
 
+.pg-preview-card[data-frame='none'] {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.pg-preview-card[data-frame='none'] > .pg-preview-scroll {
+  padding: 0;
+}
+
 .pg-preview-header h2 {
   margin: 0;
   font-size: var(--text-base);

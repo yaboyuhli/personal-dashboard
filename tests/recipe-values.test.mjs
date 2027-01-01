@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { example } from '../src/modules/playground/guide.ts';
 import { checkRecipe } from '../src/modules/playground/recipe.ts';
+import { body, bodyShapes } from '../src/modules/playground/body.ts';
 import {
   bodyMarks,
   colorOf,
@@ -21,6 +22,10 @@ function makeContext(recipe, entries, state, now) {
 }
 
 test('body marks use groups and case, ignore unknown names and keep the first matching colour', () => {
+  const names = [...new Set(body.map(({ muscle }) => muscle))];
+  assert.deepEqual(bodyShapes, names.map(muscle => ({
+    muscle, d: body.filter(part => part.muscle === muscle).map(part => part.d).join(' '),
+  })));
   const recipe = structuredClone(example);
   recipe.data[0].fields.push({ id: 'muscle', name: 'Muscle', type: 'text' });
   const rows = ['UPPER BACK', 'back', 'arms', 'Legs', 'Core', 'Rest', 'Neck', 'Chest'].map((muscle, index) => ({

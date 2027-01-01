@@ -30,7 +30,13 @@ export const body = [
   { side: 'back', muscle: 'Calves', d: 'M184.8 207.7 L186.9 207.7 L188.6 210.3 L186.9 225.2 L185.2 231.6 L182.2 214.1 Z' },
 ] as const;
 const passiveParts = new Set(['Head', 'Neck', 'Knees']);
-export const muscleNames: string[] = [...new Set(body.map(({ muscle }) => muscle))].filter(name => !passiveParts.has(name));
+const pathsByMuscle = new Map<string, string>();
+for (const { muscle, d } of body) {
+  const earlier = pathsByMuscle.get(muscle);
+  pathsByMuscle.set(muscle, earlier ? `${earlier} ${d}` : d);
+}
+export const bodyShapes = Array.from(pathsByMuscle, ([muscle, d]) => ({ muscle, d }));
+export const muscleNames = [...pathsByMuscle.keys()].filter(name => !passiveParts.has(name));
 
 const muscleGroups = {
   Back: ['Traps', 'Upper back', 'Lower back'],

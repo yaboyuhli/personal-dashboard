@@ -163,11 +163,17 @@ test('only new Home data gets kept samples, in sample order', t => {
   assert.deepEqual(run('entries', { id: existing }), []);
 });
 
-test('kept samples need content and real dates', () => {
+test('kept samples need content and real dates and must fit the entry limit', () => {
   const kept = change(recipe => { recipe.data[0].keep_samples = true; });
   assert.match(checkRecipe(kept).problems.join(' '), /real date.*today.*keep_samples/);
   kept.data[0].samples = [];
   assert.match(checkRecipe(kept).problems.join(' '), /needs samples.*keep_samples/);
+  const notes = ['a', 'b', 'c', 'd', 'e'];
+  kept.data[0].fields.push(...notes.map(id => ({ id, name: id, type: 'text' })));
+  kept.data[0].samples = [{ ...drink, ...Object.fromEntries(notes.map(id => [id, 'x'.repeat(1_800)])) }];
+  assert.match(checkRecipe(kept).problems.join(' '), /kept sample.*drinks.*too large.*8192/);
+  delete kept.data[0].keep_samples;
+  assert.equal(checkRecipe(kept).ok, true);
 });
 
 test('an undone draft cannot give saved values another type', t => {

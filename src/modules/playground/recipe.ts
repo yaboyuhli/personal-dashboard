@@ -5,6 +5,7 @@ import { muscleChoices, musclesNamed } from './body.ts';
 // A widget is data, never code: everything it can show or do is named here and checked.
 export const recipeSizeLimit = 64 * 1024;
 export const entryLimit = 5_000;
+export const entrySizeLimit = 8 * 1024;
 const nodeLimit = 200;
 const depthLimit = 8;
 
@@ -225,6 +226,9 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
       if (problem) found.push(`Sample: ${problem}`);
       if (item.keep_samples && item.fields.some(({ id, type }) => type === 'date' && sample[id] === 'today')) {
         found.push(`Samples in "${item.id}" need a real date instead of "today" with keep_samples`);
+      }
+      if (item.keep_samples && JSON.stringify(sample).length > entrySizeLimit) {
+        found.push(`A kept sample in "${item.id}" is too large: its saved JSON can have at most ${entrySizeLimit} characters`);
       }
     }
   }

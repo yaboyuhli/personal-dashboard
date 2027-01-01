@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
 import { Icon } from '../../window/icons.tsx';
 import { motionOff } from '../../window/useGlide.ts';
-import { body, muscleNames } from './body.ts';
+import { bodyShapes, muscleNames } from './body.ts';
 import type { Action, Collection, Field, Part, PlainColor, Recipe, Scalar, Shape } from './recipe.ts';
 import { weekdays } from './recipe.ts';
 import { bodyMarks, colorOf, compare, localDay, runActions, select, daysLeft, daysOf, fieldText, groupsOf, sharesOf, sorted, textOf, valueOf, type Context, type Entries } from './values.ts';
@@ -301,7 +301,7 @@ function PartView(props: PartProps) {
       const drawing: Extract<Part, { part: 'drawing' }> = {
         part: 'drawing', width: 220, height: 235,
         name: pick ? part.name : viewText.bodySummary(part.name, [...colors.keys()]),
-        shapes: body.map(({ muscle, d }) => {
+        shapes: bodyShapes.map(({ muscle, d }) => {
           const canPick = pick !== undefined && muscleNames.includes(muscle);
           const pressed = canPick && context.state[pick] === muscle;
           return {

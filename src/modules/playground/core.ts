@@ -2,12 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from '../../shared/database.ts';
 import type { Handlers } from '../../shared/modules.ts';
 import type operations from './contracts.ts';
-import { checkRecipe, lookProblems, entryLimit, entryProblem, missingField, recipeFormat, recipeSchema, valuesProblem, type Recipe, type Scalar } from './recipe.ts';
+import { checkRecipe, lookProblems, entryLimit, entryProblem, entrySizeLimit, missingField, recipeFormat, recipeSchema, valuesProblem, type Recipe, type Scalar } from './recipe.ts';
 import { example, guide } from './guide.ts';
 
 const widgetLimit = 100;
 const undoLimit = 20;
-const entrySizeLimit = 8 * 1024;
 const savedSizeLimit = 8 * 1024 * 1024; // all entries of one widget
 
 // "recipe" is what Home shows and only the user changes it. "draft" is what the Playground shows.

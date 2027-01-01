@@ -9,7 +9,7 @@ import {
   localDay,
   runActions,
   sampleEntries,
-  daysOf, select, sharesOf,
+  daysLeft, daysOf, select, sharesOf, sorted,
   startState,
   textOf,
   valueOf,
@@ -176,4 +176,16 @@ test('day squares cover whole weeks up to today, also over a year and clock chan
     assert.equal(new Set(long.map(({ day }) => day)).size, 182);
     assert.ok(long.every(({ level }) => level === 0));
   }
+});
+
+test('entries are sorted by a field, without a value last, and days are counted over clock changes', () => {
+  const now = new Date(2026, 2, 7, 23, 50);
+  const entries = [[2, '2026-05-01'], [10, null], [null, '2026-03-01'], [1, '2026-03-08']]
+    .map(([glasses, day], index) => ({ id: String(index), collection: 'drinks', values: { glasses, day }, created_at: now.toISOString() }));
+  const context = makeContext(example, entries, undefined, now);
+  const order = (by, order) => sorted(context, 'drinks', entries, { by, order }).map(({ id }) => id).join('');
+  assert.deepEqual([order('day', 'up'), order('day', 'down'), order('glasses', 'up'), order('glasses', 'down')], ['2301', '0321', '3012', '1032']);
+  const times = [17, 9].map((hour, index) => ({ ...entries[0], id: String(index), values: { glasses: 1, day: new Date(2026, 2, 7, hour).toISOString() } }));
+  assert.deepEqual(sorted(context, 'drinks', times, { by: 'day', order: 'up' }).map(({ id }) => id), ['1', '0']);
+  assert.deepEqual(['2026-03-08', '2026-03-07', '2026-03-01', '2026-11-02', null].map(day => daysLeft(context, day)), [1, 0, -6, 240, null]);
 });

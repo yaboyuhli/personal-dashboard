@@ -307,6 +307,20 @@
   color: var(--text-secondary);
 }
 
+.rv-list-left {
+  flex: none;
+  padding: 0.125rem var(--space-2);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  background: var(--accent-soft);
+  border-radius: 999px;
+}
+
+.rv-list-left[data-past] {
+  color: var(--text-secondary);
+  background: none;
+}
+
 .rv-list-remove {
   min-block-size: 1.75rem;
   padding-block: var(--space-1);

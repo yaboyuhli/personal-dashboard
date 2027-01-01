@@ -10,7 +10,7 @@ How to work
 4. You cannot add a widget to the dashboard. Tell the user to press "Add to dashboard" when they like it.
 
 Recipe
-- size: Home has 12 columns; one row is 2 rem high. A small widget is about 4 by 8.
+- size: Home has 12 columns; one row is 2 rem high. A small widget is about 4 by 8, one with a drawing and a form about 5 by 18. A drawing shrinks when there is not enough room for everything, so give a widget with many parts more rows.
 - data: kinds of entries the widget saves. Give 2 to 5 realistic samples: the Playground shows them until the widget is on Home.
 - Keep the ids of data and fields when you change a widget, otherwise its saved entries no longer show. Nothing saved is deleted when a field is left out. A field that should hold another type needs a new id.
 - state: values that change while the widget is used, such as the picked item. With "keep": true the value is still there after a restart.
@@ -30,7 +30,7 @@ Drawings
 
 Style
 - Prefer theme colours (accent, glow, text, muted, card, subtle, shade, danger), so the widget fits every theme. Use fixed colours only when the colour itself matters.
-- "shade" is for shapes that are clearly visible but not active; "subtle" is hardly visible on a card.
+- "shade" is for shapes that are clearly visible but not active; "subtle" is hardly visible on a card, so never use it for something that can be pressed.
 - Short names, no explanations inside the widget, and no more than one title.`;
 
 export const example: Recipe = {

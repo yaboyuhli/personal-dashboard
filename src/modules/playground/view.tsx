@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
 import { Icon } from '../../window/icons.tsx';
 import { motionOff } from '../../window/useGlide.ts';
 import type { Action, Collection, Field, Part, Recipe, Scalar, Shape } from './recipe.ts';
@@ -874,6 +874,8 @@ function DrawingPart({
   return (
     <svg
       className="rv-drawing"
+      style={{ '--rv-ratio': part.height / part.width } as CSSProperties}
+      data-press={part.shapes.some(({ press }) => press) || undefined}
       viewBox={`0 0 ${part.width} ${part.height}`}
       role="group"
       aria-label={part.name}

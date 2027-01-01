@@ -227,6 +227,10 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
   function checkText(item: Text) {
     if (typeof item !== 'string') item.forEach(checkValue);
   }
+  function faint(item: Color | undefined, filled: boolean) {
+    const plain = item && typeof item === 'object' ? item.otherwise : item;
+    return plain === 'subtle' || plain === 'card' || (!filled && (!plain || plain === 'none'));
+  }
   function checkColor(item?: Color) {
     if (item && typeof item === 'object') for (const rule of item.rules) { checkValue(rule.if); checkValue(rule.than); }
   }
@@ -298,6 +302,9 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
           checkColor(entry.fill);
           checkColor(entry.stroke);
           checkActions(entry.press);
+          if (entry.press && faint(entry.fill, true) && faint(entry.stroke, false)) {
+            found.push(`"${entry.name}" can be pressed but is hardly visible on a card: use "shade" or a stronger colour instead of "subtle"`);
+          }
           if (entry.shape === 'words') checkText(entry.text);
         }
     }

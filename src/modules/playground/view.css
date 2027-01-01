@@ -8,6 +8,17 @@
   color: var(--text-primary);
 }
 
+/* A drawing gives way, down to a size that can still be used, so that the controls below it stay in view. */
+.rv-root:has(.rv-drawing) {
+  block-size: 100%;
+  container-type: inline-size;
+}
+
+.rv-column:has(.rv-drawing) {
+  flex: 0 1 auto;
+  min-block-size: 0;
+}
+
 .rv-row {
   display: flex;
   flex-direction: row;
@@ -376,9 +387,18 @@
 .rv-drawing {
   inline-size: 100%;
   block-size: auto;
-  max-block-size: 100%;
+  flex: 0 1 auto;
+  min-block-size: min(7rem, 100cqi * var(--rv-ratio));
   display: block;
   overflow: visible;
+}
+
+.rv-drawing[data-press] {
+  min-block-size: min(13rem, 100cqi * var(--rv-ratio));
+}
+
+.rv-row .rv-drawing {
+  min-block-size: 0;
 }
 
 .rv-shape {

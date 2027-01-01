@@ -160,6 +160,8 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(taskTitle).toBeFocused();
     expect(await existing.evaluate((item, before) => item === before, existingElement)).toBe(true);
     await nav.getByRole('button', { name: 'Tasks', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Leave', exact: true }).click(); // the typed title would be lost
+    await expect(dialog).toHaveCount(0);
     await task.click();
     await expect(task).toBeChecked();
     await expect(task).toBeFocused();

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { Backdrop, BackdropLayer, BackdropShape } from '../shared/backdrop.ts';
+import { backdropFields, type Backdrop, type BackdropLayer, type BackdropShape } from '../shared/backdrop.ts';
 import type { Motion } from '../shared/profile-preferences.ts';
 import type { Mode } from '../shared/themes.ts';
 
@@ -50,7 +50,10 @@ function sampleColor(colors: readonly string[], t: number): string {
   return `rgb(${r} ${g} ${b})`;
 }
 
-function createSprite(shape: Exclude<BackdropShape, 'flame'>, color: string, mode: Mode): HTMLCanvasElement {
+type FieldShape = typeof backdropFields[number];
+const isField = (shape: BackdropShape): shape is FieldShape => backdropFields.some(field => field === shape);
+
+function createSprite(shape: Exclude<BackdropShape, FieldShape>, color: string, mode: Mode): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = SPRITE_SIZE;
   canvas.height = SPRITE_SIZE;
@@ -60,11 +63,18 @@ function createSprite(shape: Exclude<BackdropShape, 'flame'>, color: string, mod
 
   if (shape === 'glow') {
     const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
-    grad.addColorStop(0, color);
-    grad.addColorStop(0.45, color);
-    grad.addColorStop(1, 'transparent');
-    ctx.globalAlpha = 0.55;
+    // Falls off like real light, without a visible disc.
+    grad.addColorStop(0, '#000000');
+    for (const at of [0.15, 0.3, 0.45, 0.6, 0.75, 0.9]) {
+      grad.addColorStop(at, `rgba(0, 0, 0, ${Math.exp(-4.5 * at * at) * (1 - at ** 4)})`);
+    }
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.globalAlpha = 0.7;
     ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = color;
     ctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
   } else if (shape === 'dot') {
     const halo = ctx.createRadialGradient(half, half, 0, half, half, half * 0.95);
@@ -179,6 +189,7 @@ type FlameField = {
   ctx: CanvasRenderingContext2D;
   image: ImageData;
   lut: Uint8ClampedArray;
+  light?: Float32Array; // kept between pictures
   perm: Uint8Array;
   vals: Float32Array;
   cols: number;
@@ -346,6 +357,57 @@ function renderFlameField(field: FlameField) {
   field.ctx.putImageData(image, 0, 0);
 }
 
+// Curtains of light: three folded lower edges from which rays rise. Colours run from the edge upwards.
+function renderAuroraField(field: FlameField) {
+  const { layer, cols, rows, image, perm, vals } = field;
+  const data = image.data;
+  if (field.light?.length !== data.length) field.light = new Float32Array(data.length);
+  const light = field.light.fill(0);
+  const colors = Array.from({ length: 64 }, (_, step) => sampleRgb(layer.colors, step / 63));
+  const time = field.time * layer.speed / 100;
+  const sway = 0.4 + layer.sway / 100;
+  const reach = rows * layer.size[1] / 100;
+  const open = 0.62 - (layer.amount / 150) * 0.42;
+  const noise = (x: number, y: number) => valueNoise(x, y, perm, vals);
+
+  for (let curtain = 0; curtain < 3; curtain++) {
+    const own = curtain * 37.3;
+    for (let x = 0; x < cols; x++) {
+      const across = x / rows;
+      const presence = ease(open, open + 0.3, noise(across * 0.8 + own * 2 - time * 0.22 + 90, time * 0.13 + own));
+      if (presence <= 0) continue;
+      const fold = (noise(across * 0.9 + own + time * 0.25, time * 0.18 + own) - 0.5) * 0.5
+        + (noise(across * 2.6 + own - time * 0.3 + 60, time * 0.3) - 0.5) * 0.16;
+      const edge = (0.42 + curtain * 0.17 + fold * sway) * rows;
+      const ray = across + (noise(across * 2.1 + own, time * 0.25) - 0.5) * 0.5 + 1;
+      const rays = 0.35 + 0.85 * Math.pow(noise(ray * 13 + own + time * 0.6, time * 0.5), 1.3)
+        * (0.55 + 0.9 * noise(ray * 34 + own, time * 0.9));
+      const length = reach * (0.55 + 0.75 * noise(ray * 5 + own, time * 0.4));
+      const soft = rows * 0.03;
+      const strength = presence * rays * (1 - curtain * 0.18) * 1.15;
+      for (let y = Math.max(0, Math.ceil(edge - length)); y < Math.min(rows, edge + soft); y++) {
+        const up = (edge - y) / length;
+        const value = strength * (up < 0 ? ease(-soft / length, 0, up) : Math.pow(Math.max(0, 1 - up), 1.5));
+        const color = colors[Math.max(0, Math.min(63, Math.round(up * 72)))];
+        const target = (y * cols + x) * 4;
+        light[target] += color[0] * value;
+        light[target + 1] += color[1] * value;
+        light[target + 2] += color[2] * value;
+        light[target + 3] += value;
+      }
+    }
+  }
+
+  for (let index = 0; index < light.length; index += 4) {
+    const total = light[index + 3] || 1;
+    data[index] = light[index] / total;
+    data[index + 1] = light[index + 1] / total;
+    data[index + 2] = light[index + 2] / total;
+    data[index + 3] = Math.min(1, light[index + 3]) * 255;
+  }
+  field.ctx.putImageData(image, 0, 0);
+}
+
 function spawnPiece(
   layer: BackdropLayer,
   width: number,
@@ -382,7 +444,7 @@ function spawnPiece(
 function createLayers(backdrop: Backdrop, width: number, height: number, mode: Mode): LayerState[] {
   return backdrop.layers.map((layer, index) => {
     const seed = 0x9e3779b9 ^ (index + 1) * 2654435761;
-    if (layer.shape === 'flame') {
+    if (isField(layer.shape)) {
       return createFlameField(layer, width, height, seed, mode);
     }
     const rng = mulberry32(seed);
@@ -390,7 +452,7 @@ function createLayers(backdrop: Backdrop, width: number, height: number, mode: M
     const vx = Math.sin(rad);
     const vy = -Math.cos(rad);
     const sprites = Array.from({ length: COLOR_STEPS }, (_, step) =>
-      createSprite(layer.shape as Exclude<BackdropShape, 'flame'>, sampleColor(layer.colors, step / (COLOR_STEPS - 1)), mode),
+      createSprite(layer.shape as Exclude<BackdropShape, FieldShape>, sampleColor(layer.colors, step / (COLOR_STEPS - 1)), mode),
     );
     const pieces = Array.from({ length: layer.amount }, () =>
       spawnPiece(layer, width, height, rng, true),
@@ -510,7 +572,7 @@ function drawLayers(
   for (const state of states) {
     const blendOp = state.layer.blend === 'light' && mode === 'dark' ? 'lighter' : 'source-over';
     if (state.kind === 'flame') {
-      renderFlameField(state);
+      (state.layer.shape === 'aurora' ? renderAuroraField : renderFlameField)(state);
       ctx.globalCompositeOperation = blendOp;
       ctx.globalAlpha = 1;
       ctx.imageSmoothingEnabled = true;

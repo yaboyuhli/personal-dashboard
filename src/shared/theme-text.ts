@@ -19,7 +19,7 @@ export const themeText = {
   backdropAmount: 'Background amount',
   backdrops: {
     none: 'None',
-    fire: 'Fire',
+    fire: 'Fire', aurora: 'Northern lights',
     snow: 'Snow',
     rain: 'Rain',
     stars: 'Stars',

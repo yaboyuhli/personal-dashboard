@@ -61,6 +61,17 @@ test('a recipe with mistakes is refused in words and never stored', t => {
   assert.deepEqual(run('list'), []);
 });
 
+test('a shape that can be pressed must be visible', () => {
+  const draw = look => checkRecipe({ ...example, view: { part: 'drawing', name: 'Board', width: 100, height: 100, shapes: [
+    { shape: 'circle', x: 50, y: 50, r: 10, name: 'Dot', press: [{ do: 'set', state: example.state[0].id, to: null }], ...look },
+  ] } });
+  const faint = result => !result.ok && result.problems.some(problem => problem.includes('hardly visible'));
+  assert.ok(faint(draw({ fill: 'subtle' })));
+  assert.ok(faint(draw({ fill: { rules: [{ if: 1, is: 'equal', than: 2, color: 'accent' }], otherwise: 'card' } })));
+  assert.ok(!faint(draw({ fill: 'shade' })));
+  assert.ok(!faint(draw({ fill: 'card', stroke: 'text' })));
+});
+
 test('a draft reaches Home only as the user saw it, and can be undone', t => {
   const { run } = setup(t);
   const id = draftOf(run, example);

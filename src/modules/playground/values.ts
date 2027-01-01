@@ -19,6 +19,8 @@ type Cache = {
   today: string;
   weekStart: string;
   weekEnd: string;
+  lastWeekStart: string;
+  lastWeekEnd: string;
   collections: Map<string, Collection>;
   fields: Map<string, Map<string, Field>>;
   byCollection: Map<string, Entries[number][]> | null;
@@ -49,8 +51,8 @@ export function localDay(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-function weekBounds(now: Date): { weekStart: string; weekEnd: string } {
-  const offset = (now.getDay() + 6) % 7; // Monday = 0, Sunday = 6
+function weekBounds(now: Date, shift = 0) {
+  const offset = (now.getDay() + 6) % 7 - shift * 7; // Monday = 0, Sunday = 6
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset + 6);
   return { weekStart: localDay(start), weekEnd: localDay(end) };
@@ -74,7 +76,9 @@ function getCache(context: Context): Cache {
     fields.set(col.id, new Map(col.fields.map(f => [f.id, f])));
   }
   const { weekStart, weekEnd } = weekBounds(context.now);
+  const { weekStart: lastWeekStart, weekEnd: lastWeekEnd } = weekBounds(context.now, -1);
   cache = {
+    lastWeekStart, lastWeekEnd,
     today: localDay(context.now),
     weekStart,
     weekEnd,
@@ -172,9 +176,10 @@ export function select(context: Context, collectionId: string, where?: readonly 
       if (cond.is === 'today') {
         const day = toLocalDay(val, cache.today);
         if (day !== cache.today) { ok = false; break; }
-      } else if (cond.is === 'this_week') {
+      } else if (cond.is === 'this_week' || cond.is === 'last_week') {
         const day = toLocalDay(val, cache.today);
-        if (day === null || day < cache.weekStart || day > cache.weekEnd) { ok = false; break; }
+        const [start, end] = cond.is === 'this_week' ? [cache.weekStart, cache.weekEnd] : [cache.lastWeekStart, cache.lastWeekEnd];
+        if (day === null || day < start || day > end) { ok = false; break; }
       } else if (cond.is === 'last_days') {
         const left = daysLeft(context, val);
         if (left === null || typeof target !== 'number' || left > 0 || left <= -Math.floor(target)) { ok = false; break; }
@@ -246,6 +251,17 @@ export function valueOf(context: Context, value: Value): Scalar {
         }
       }
       out = newest ? fieldValue(fieldDef, newest.values[value.field]) : null;
+    } else if (value.calculate === 'mode') {
+      const counts = new Map<Scalar, number>();
+      for (const row of rows) {
+        const choice = fieldValue(fieldDef, row.values[value.field]);
+        if (choice !== null) counts.set(choice, (counts.get(choice) ?? 0) + 1);
+      }
+      let most = 0;
+      for (const [choice, count] of counts) {
+        if (count > most) { most = count; out = choice; }
+        else if (count === most) out = null;
+      }
     } else {
       let sum = 0;
       let count = 0;
@@ -389,21 +405,30 @@ export function fieldText(context: Context, of: string, name: string, value: Sca
 // One square for each day of the last weeks, this week included. Level 0 is nothing, 4 the fullest day.
 export function daysOf(
   context: Context,
-  { of, day: dayField, field, where, weeks }: Pick<Extract<Part, { part: 'days' }>, 'of' | 'day' | 'field' | 'where' | 'weeks'>,
+  { of, day: dayField, field, where, weeks, choices }: Pick<Extract<Part, { part: 'days' }>, 'of' | 'day' | 'field' | 'where' | 'weeks' | 'choices'>,
 ) {
   const { today, fields } = getCache(context);
   const sums = new Map<string, number>();
+  const dailyChoices = new Map<string, string[]>();
+  const choiceField = choices && fields.get(of)?.get(choices.field);
   for (const { values } of select(context, of, where)) {
     const day = toLocalDay(fieldValue(fields.get(of)?.get(dayField), values[dayField]), today);
     const amount = field === undefined ? 1 : values[field];
     if (day === null || day > today || typeof amount !== 'number' || !(amount > 0) || !Number.isFinite(amount)) continue;
+    if (choices) {
+      const choice = fieldValue(choiceField, values[choices.field]);
+      if (typeof choice !== 'string') continue;
+      const recent = dailyChoices.get(day) ?? [];
+      recent.push(choice);
+      dailyChoices.set(day, recent.slice(-2));
+    }
     sums.set(day, (sums.get(day) ?? 0) + amount);
   }
   const { now } = context;
   const first = now.getDate() - (now.getDay() + 6) % 7 - (weeks - 1) * 7;
   const days = Array.from({ length: weeks * 7 }, (_, index) => {
     const day = localDay(new Date(now.getFullYear(), now.getMonth(), first + index));
-    return { day, value: sums.get(day) ?? 0, future: day > today };
+    return { day, value: sums.get(day) ?? 0, future: day > today, ...(choices && { choices: dailyChoices.get(day) ?? [] }) };
   });
   const most = Math.max(...days.map(({ value }) => value));
   return days.map(entry => ({ ...entry, level: entry.value ? Math.max(1, Math.ceil(entry.value / most * 4)) : 0 }));

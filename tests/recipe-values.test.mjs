@@ -368,3 +368,33 @@ test('groups have their own average, and dates are written in words', () => {
   const part = rest => checkRecipe({ ...example, view: { part: 'groups', name: 'A', of: 'drinks', by: 'day', ...rest } }).ok;
   assert.deepEqual([part({ calculate: 'count' }), part({ calculate: 'average' }), part({ calculate: 'count', field: 'glasses' })], [true, false, false]);
 });
+
+test('calendar weeks stay Monday through Sunday across clock changes and New Year', () => {
+  const previousZone = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  try {
+    for (const { now, dates } of [
+      { now: new Date(2026, 2, 9, 0, 15), dates: ['2026-03-01', '2026-03-02', '2026-03-08', '2026-03-09', '2026-03-15', '2026-03-16'] },
+      { now: new Date(2027, 0, 1, 0, 15), dates: ['2026-12-20', '2026-12-21', '2026-12-27', '2026-12-28', '2027-01-03', '2027-01-04'] },
+    ]) {
+      const entries = dates.map(day => ({ id: day, collection: 'drinks', values: { day }, created_at: '' }));
+      const context = makeContext(example, entries, undefined, now);
+      assert.deepEqual(select(context, 'drinks', [{ field: 'day', is: 'last_week' }]).map(row => row.id), dates.slice(1, 3));
+      assert.deepEqual(select(context, 'drinks', [{ field: 'day', is: 'this_week' }]).map(row => row.id), dates.slice(3, 5));
+    }
+  } finally {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+  }
+});
+
+test('mode returns a unique most frequent choice and leaves ties open', () => {
+  const mode = { calculate: 'mode', of: 'cards', field: 'stage' };
+  const now = new Date();
+  const result = stages => valueOf(makeContext(interactive, stages.map((stage, index) => ({
+    id: String(index), collection: 'cards', values: { stage }, created_at: '',
+  })), undefined, now), mode);
+  assert.equal(result(['Done', 'To do', 'Done', 'Doing', 'invalid']), 'Done');
+  assert.equal(result(['Done', 'To do', 'To do', 'Done']), null);
+  assert.equal(result([]), null);
+});

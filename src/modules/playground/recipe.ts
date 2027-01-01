@@ -21,11 +21,13 @@ const field = z.strictObject({
   type: z.enum(['text', 'number', 'yesno', 'date', 'choice']),
   choices: z.array(label).min(1).max(30).optional(),
   unit: z.string().max(12).optional(),
+  max_length: z.number().int().min(1).max(2_000).optional(),
   required: z.boolean().optional(),
-}).refine(({ type, choices }) => (type === 'choice') === (choices !== undefined), 'Only a choice field has choices, and it needs them');
+}).refine(({ type, max_length }) => max_length === undefined || type === 'text', 'Only text fields have max_length')
+  .refine(({ type, choices }) => (type === 'choice') === (choices !== undefined), 'Only a choice field has choices, and it needs them');
 export type Field = z.infer<typeof field>;
 
-const periods = ['today', 'this_week', 'this_month'] as const;
+const periods = ['today', 'this_week', 'last_week', 'this_month'] as const;
 const isPeriod = (is: string) => periods.some(period => period === is);
 export const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
 const weekdayValue = z.strictObject({ today: z.literal('weekday'), plus: z.number().int().min(-6).max(6).optional() });
@@ -33,7 +35,7 @@ const condition = z.strictObject({
   field: id,
   is: z.enum(['equal', 'not_equal', 'more', 'less', 'contains', 'last_days', ...periods]),
   value: z.union([scalar, z.strictObject({ state: id }), weekdayValue]).optional(),
-}).refine(({ is, value }) => isPeriod(is) === (value === undefined), 'today, this_week and this_month take no value, the others need one')
+}).refine(({ is, value }) => isPeriod(is) === (value === undefined), 'Calendar periods take no value, the others need one')
   .refine(({ is, value }) => is !== 'last_days' || (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 366)
     || (value !== null && typeof value === 'object' && 'state' in value), 'last_days needs a whole number of days from 1 to 366');
 export type Condition = z.infer<typeof condition>;
@@ -46,23 +48,20 @@ const value = z.union([
   z.strictObject({ count: id, where }),
   weekdayValue,
   z.strictObject({ days_since: id, field: id, where }),
-  z.strictObject({ calculate: z.enum(['sum', 'average', 'lowest', 'highest', 'latest']), of: id, field: id, where }),
+  z.strictObject({ calculate: z.enum(['sum', 'average', 'lowest', 'highest', 'latest', 'mode']), of: id, field: id, where }),
 ]);
 export type Value = z.infer<typeof value>;
-const text = z.union([words, z.array(value).min(1).max(12)]);
+const textValues = z.array(value).min(1).max(12);
+const text = z.union([words, textValues]);
 export type Text = z.infer<typeof text>;
 
 const themeColors = ['accent', 'on_accent', 'glow', 'text', 'muted', 'card', 'subtle', 'shade', 'danger', 'none'] as const;
 const plainColor = z.union([z.enum(themeColors), z.string().regex(/^#[0-9a-f]{6}$/i)]);
 export type PlainColor = z.infer<typeof plainColor>;
+const comparison = z.strictObject({ if: value, is: z.enum(['equal', 'not_equal', 'more', 'less']), than: value });
 // The first rule that fits wins, otherwise "otherwise" is used.
 const color = z.union([plainColor, z.strictObject({
-  rules: z.array(z.strictObject({
-    if: value,
-    is: z.enum(['equal', 'not_equal', 'more', 'less']),
-    than: value,
-    color: plainColor,
-  })).min(1).max(8),
+  rules: z.array(comparison.extend({ color: plainColor })).min(1).max(8),
   otherwise: plainColor,
 })]);
 export type Color = z.infer<typeof color>;
@@ -90,7 +89,7 @@ const look = {
   stroke: color.optional(),
   width: z.number().min(0).max(40).optional(),
   opacity: z.number().min(0).max(1).optional(),
-  name: label.optional(), // read aloud, and needed when the shape can be clicked
+  name: z.union([label, textValues]).optional(), // read aloud, and needed when the shape can be clicked
   press: actions.optional(),
   motion: z.enum(['breathe', 'turn', 'sway', 'float', 'flicker']).optional(),
 };
@@ -101,13 +100,13 @@ const shape = z.discriminatedUnion('shape', [
   z.strictObject({ shape: z.literal('box'), x: coordinate, y: coordinate, w: length, h: length, round: length.optional(), ...look }),
   z.strictObject({ shape: z.literal('line'), x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate, ...look }),
   z.strictObject({ shape: z.literal('words'), x: coordinate, y: coordinate, text, size: z.number().min(2).max(200), anchor: z.enum(['start', 'middle', 'end']).optional(), ...look }),
-]).refine(({ press, name }) => !press || name, 'A shape that can be pressed needs a name');
+]).refine(({ press, name }) => !press || typeof name === 'string', 'A shape that can be pressed needs a name');
 export type Shape = z.infer<typeof shape>;
 
 const gap = z.enum(['none', 'small', 'normal', 'large']).optional();
 const align = z.enum(['start', 'center', 'end', 'spread']).optional();
 const leaf = [
-  z.strictObject({ part: z.literal('text'), text, style: z.enum(['title', 'body', 'small', 'big_number']).optional(), color: color.optional() }),
+  z.strictObject({ part: z.literal('text'), text, when: z.array(comparison).min(1).max(4).optional(), style: z.enum(['title', 'body', 'small', 'big_number']).optional(), color: color.optional() }),
   z.strictObject({ part: z.literal('icon'), icon: z.enum(iconNames), color: color.optional() }),
   z.strictObject({ part: z.literal('number'), name: label, value, unit: z.string().max(12).optional(), color: color.optional() }),
   z.strictObject({ part: z.literal('progress'), name: label, value, goal: value, style: z.enum(['bar', 'ring']), unit: z.string().max(12).optional(), color: color.optional() }),
@@ -146,7 +145,8 @@ const leaf = [
   }),
   z.strictObject({
     part: z.literal('days'), name: label, of: id, day: id, field: id.optional(), where,
-    weeks: z.number().int().min(1).max(26), unit: z.string().max(12).optional(), color: plainColor.optional(),
+    weeks: z.number().int().min(1).max(26),
+    choices: z.strictObject({ field: id, colors: z.record(label, plainColor) }).optional(), unit: z.string().max(12).optional(), color: plainColor.optional(),
   }),
   z.strictObject({ part: z.literal('timer'), name: label, seconds: z.number().int().min(1).max(86_400), done: actions.optional() }),
   z.strictObject({
@@ -172,9 +172,13 @@ const part: z.ZodType<Part> = z.lazy(() => z.discriminatedUnion('part', [
 
 const fields = z.array(field).min(1).max(12);
 const collection = z.strictObject({
-  id, name: label, fields, samples: z.array(z.record(id, scalar)).max(20).optional(), keep_samples: z.boolean().optional(),
+  id, name: label, fields, replace_by: z.array(id).min(1).max(4).optional(), samples: z.array(z.record(id, scalar)).max(20).optional(), keep_samples: z.boolean().optional(),
 });
 export type Collection = z.infer<typeof collection>;
+
+export function sameEntryKey(collection: Collection, first: Record<string, Scalar>, second: Record<string, Scalar>) {
+  return collection.replace_by?.every(key => first[key] === second[key]) ?? false;
+}
 const state = z.strictObject({ id, name: label, type: z.enum(['text', 'number', 'yesno']), start: scalar, keep: z.boolean().optional() });
 export type State = z.infer<typeof state>;
 
@@ -194,14 +198,14 @@ export type Recipe = z.infer<typeof recipeSchema>;
 const savedDate = z.union([z.iso.date(), z.iso.datetime({ offset: true })]);
 
 // "today" stands for the current day in samples and actions; saved entries hold the real day.
-export function matchesType({ type, choices }: Pick<Field, 'type' | 'choices'>, item: Scalar) {
+export function matchesType({ type, choices, max_length }: Pick<Field, 'type' | 'choices' | 'max_length'>, item: Scalar) {
   if (item === null) return true;
   switch (type) {
     case 'number': return typeof item === 'number' && Number.isFinite(item);
     case 'yesno': return typeof item === 'boolean';
     case 'date': return item === 'today' || savedDate.safeParse(item).success;
     case 'choice': return typeof item === 'string' && choices!.includes(item);
-    case 'text': return typeof item === 'string';
+    case 'text': return typeof item === 'string' && (max_length === undefined || item.length <= max_length);
   }
 }
 
@@ -233,7 +237,17 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
   for (const item of recipe.data) {
     if (new Set(item.fields.map(({ id }) => id)).size < item.fields.length) found.push(`Two fields of "${item.id}" have the same id`);
     if (item.keep_samples && !item.samples?.length) found.push(`"${item.id}" needs samples to use keep_samples`);
+    for (const key of item.replace_by ?? []) {
+      if (!item.fields.some(field => field.id === key && field.required)) found.push(`Replacement field "${key}" in "${item.id}" must exist and be required`);
+    }
+    if (item.replace_by && new Set(item.replace_by).size !== item.replace_by.length) found.push('Replacement fields must be distinct');
+    const sampleKeys = new Set<string>();
     for (const sample of item.samples ?? []) {
+      if (item.replace_by) {
+        const key = JSON.stringify(item.replace_by.map(field => sample[field]));
+        if (sampleKeys.has(key)) found.push(`Samples in "${item.id}" share a replacement key`);
+        sampleKeys.add(key);
+      }
       const problem = entryProblem(item, sample);
       if (problem) found.push(`Sample: ${problem}`);
       if (item.keep_samples && item.fields.some(({ id, type }) => type === 'date' && sample[id] === 'today')) {
@@ -284,7 +298,7 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
       if (!collections.has(item.count)) found.push(`There is no data "${item.count}"`);
       return checkWhere(item.count, item.where);
     }
-    needField(item.of, item.field, item.calculate === 'latest' ? undefined : 'number');
+    needField(item.of, item.field, item.calculate === 'latest' ? undefined : item.calculate === 'mode' ? 'choice' : 'number');
     checkWhere(item.of, item.where);
   }
   function checkText(item: Text) {
@@ -335,7 +349,10 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
         if (item.show_if) needState(item.show_if.state);
         item.parts.forEach(child => visit(child, depth + 1));
         break;
-      case 'text': checkText(item.text); break;
+      case 'text':
+        checkText(item.text);
+        for (const rule of item.when ?? []) { checkValue(rule.if); checkValue(rule.than); }
+        break;
       case 'number': checkValue(item.value); break;
       case 'progress': checkValue(item.value); checkValue(item.goal); break;
       case 'button': checkActions(item.press); break;
@@ -416,6 +433,14 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
         break;
       case 'days':
         needField(item.of, item.day, 'date');
+        if (item.choices) {
+          const options = needField(item.of, item.choices.field, 'choice')?.choices ?? [];
+          const colors = Object.keys(item.choices.colors);
+          if (colors.length !== options.length || options.some(option => !colors.includes(option))) {
+            found.push(`"${item.name}" needs one colour for each choice`);
+          }
+          if (item.field || item.unit || item.color) found.push('Choice days use choice colours alone');
+        }
         if (item.field) needField(item.of, item.field, 'number');
         checkWhere(item.of, item.where);
         break;
@@ -438,6 +463,7 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
           checkColor(entry.fill);
           checkColor(entry.stroke);
           checkActions(entry.press);
+          if (entry.name) checkText(entry.name);
           if (entry.shape === 'words') checkText(entry.text);
         }
     }

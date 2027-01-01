@@ -6,6 +6,7 @@ import { gateway } from '../src/core/gateway.ts';
 import { register } from '../src/shared/modules.ts';
 import contracts from '../src/modules/playground/contracts.ts';
 import handlers, { migrations } from '../src/modules/playground/core.ts';
+import { examples } from '../src/modules/playground/examples.ts';
 import { example } from '../src/modules/playground/guide.ts';
 import { checkRecipe } from '../src/modules/playground/recipe.ts';
 
@@ -30,6 +31,7 @@ const draftOf = (run, recipe, id = null) => {
   assert.equal(result.saved, true, JSON.stringify(result));
   return result.id;
 };
+const moodGarden = examples.find(recipe => recipe.title === 'Mood Garden');
 const drink = { glasses: 1, day: '2026-12-31' };
 
 test('the example follows its own format', () => {
@@ -216,4 +218,36 @@ test('an assistant with every permission cannot add to Home, undo or delete for 
     await assert.rejects(tools.call(`playground.${name}`, input, signal), { code: 'UNKNOWN_TOOL' });
   }
   assert.deepEqual(run('home'), []);
+});
+
+test('Mood Garden replaces one slot in place and keeps its note', t => {
+  const { run } = setup(t);
+  const id = draftOf(run, moodGarden);
+  run('add_to_home', { id, recipe: moodGarden });
+  const add = values => run('add_entry', { id, collection: 'moods', values });
+  const morning = { day: '2026-12-31', weekday: 'Thursday', slot: 'Morning', mood: 'calm' };
+  add({ ...morning, note: 'A quiet walk' });
+  const [first] = run('entries', { id });
+  add({ ...morning, slot: 'Evening', mood: 'happy', note: 'Dinner with friends' });
+  assert.throws(() => add({ ...morning, mood: 'unknown' }));
+  assert.deepEqual(run('entries', { id }).find(entry => entry.id === first.id), first);
+  add({ ...morning, mood: 'focused' });
+  const entries = run('entries', { id });
+  assert.equal(entries.length, 2);
+  assert.deepEqual(entries.find(entry => entry.id === first.id), {
+    ...first, values: { ...morning, mood: 'focused', note: 'A quiet walk' },
+  });
+  assert.equal(entries.find(entry => entry.values.slot === 'Evening').values.note, 'Dinner with friends');
+});
+
+test('two queued Mood Garden saves leave one entry for the slot', async t => {
+  const { run } = setup(t);
+  const id = draftOf(run, moodGarden);
+  run('add_to_home', { id, recipe: moodGarden });
+  const save = values => Promise.resolve().then(() => run('add_entry', {
+    id, collection: 'moods', values: { day: '2026-12-31', weekday: 'Thursday', slot: 'Morning', ...values },
+  }));
+  await Promise.all([save({ mood: 'calm', note: 'First note' }), save({ mood: 'happy', note: 'Latest note' })]);
+  const entries = run('entries', { id });
+  assert.deepEqual(entries.map(({ values }) => [values.mood, values.note]), [['happy', 'Latest note']]);
 });

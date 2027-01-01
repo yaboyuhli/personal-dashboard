@@ -170,120 +170,138 @@ const habitWeek: Recipe = {
   },
 };
 
-function gardenFlower(cx: number, cy: number, stemY: number, minCount: number, petalColor: '#e07a5f' | '#81b29a' | '#f2cc8f' | '#7b9acc' | '#c08497'): Shape[] {
-  const fill: Color = {
-    rules: [{
-      if: { count: 'moods', where: [{ field: 'day', is: 'this_week' }] },
-      is: 'more',
-      than: minCount - 1,
-      color: petalColor,
-    }],
+const moodButtons = [
+  { mood: 'calm', label: 'Calm', color: '#7b9acc' },
+  { mood: 'happy', label: 'Happy', color: '#f2cc8f' },
+  { mood: 'focused', label: 'Focused', color: '#81b29a' },
+  { mood: 'tired', label: 'Tired', color: '#c08497' },
+  { mood: 'stressed', label: 'Stressed', color: '#e07a5f' },
+] as const;
+const moodSlots = ['Morning', 'Evening'];
+const moodSampleDay = new Date();
+const thisWeek: Condition = { field: 'day', is: 'this_week' };
+const lastWeek: Condition = { field: 'day', is: 'last_week' };
+const moodCount = (week: Condition): Value => ({ count: 'moods', where: [week] });
+const commonMood = (week: Condition): Value => ({ calculate: 'mode', of: 'moods', field: 'mood', where: [week] });
+
+function gardenFlower(day: typeof weekdays[number], x: number): Shape[] {
+  const moodFor = (slot: string): Value => ({
+    calculate: 'latest', of: 'moods', field: 'mood', where: [
+      thisWeek, { field: 'weekday', is: 'equal', value: day }, { field: 'slot', is: 'equal', value: slot },
+    ],
+  });
+  const morning = moodFor('Morning');
+  const evening = moodFor('Evening');
+  const petals = (primary: Value): Color => ({
+    rules: moodButtons.map(({ mood, color }) => ({ if: primary, is: 'equal', than: mood, color })),
     otherwise: 'none',
+  });
+  const active: Color = {
+    rules: [{ if: { today: 'weekday' }, is: 'equal', than: day, color: 'accent' }], otherwise: 'none',
   };
-  const stemFill: Color = {
-    rules: [{
-      if: { count: 'moods', where: [{ field: 'day', is: 'this_week' }] },
-      is: 'more',
-      than: minCount - 1,
-      color: '#5a8f69',
-    }],
-    otherwise: 'none',
-  };
+  const outer = petals(morning);
+  const inner = petals(evening);
+  const outerPetals = `M${x} 29 c-4 -7 -12 -1 -9 4 c-8 2 -5 10 1 10 c-1 7 7 9 8 3 c4 6 11 2 8 -4 c8 -1 8 -9 1 -10 c2 -7 -6 -10 -9 -3 Z`;
+  const innerPetals = `M${x} 34 c-2 -4 -6 -1 -4 2 c-4 1 -2 5 1 4 c-1 4 4 5 4 1 c3 3 6 0 4 -2 c4 -2 2 -5 -1 -5 c1 -3 -3 -4 -4 0 Z`;
   return [
-    { shape: 'line', x1: cx, y1: stemY, x2: cx, y2: cy + 5, stroke: stemFill, width: 2.5 },
-    { shape: 'ellipse', x: cx - 7, y: stemY - 12, rx: 6, ry: 3, fill: stemFill },
-    { shape: 'ellipse', x: cx + 7, y: stemY - 18, rx: 6, ry: 3, fill: stemFill },
-    { shape: 'circle', x: cx, y: cy - 7, r: 5.5, fill, motion: 'sway' },
-    { shape: 'circle', x: cx + 7, y: cy - 2, r: 5.5, fill, motion: 'sway' },
-    { shape: 'circle', x: cx + 4, y: cy + 6, r: 5.5, fill, motion: 'sway' },
-    { shape: 'circle', x: cx - 4, y: cy + 6, r: 5.5, fill, motion: 'sway' },
-    { shape: 'circle', x: cx - 7, y: cy - 2, r: 5.5, fill, motion: 'sway' },
-    { shape: 'circle', x: cx, y: cy, r: 4, fill: { rules: [{ if: { count: 'moods', where: [{ field: 'day', is: 'this_week' }] }, is: 'more', than: minCount - 1, color: '#f4d35e' }], otherwise: 'none' } },
+    { shape: 'line', x1: x, y1: 37, x2: x, y2: 66, stroke: '#659574', width: 2 },
+    { shape: 'ellipse', x: x + 5, y: 57, rx: 5, ry: 2.5, fill: '#659574' },
+    { shape: 'circle', x, y: 36, r: 4, fill: '#659574',
+      name: [day, '. Morning: ', morning, '. Evening: ', evening, '.'] },
+    { shape: 'path', d: outerPetals, fill: inner },
+    { shape: 'path', d: outerPetals, fill: outer },
+    { shape: 'path', d: innerPetals, fill: inner },
+    { shape: 'words', x, y: 80, text: day.slice(0, 3), size: 9, anchor: 'middle', fill: 'text' },
+    { shape: 'words', x, y: 90, text: 'Today', size: 7, anchor: 'middle', fill: active },
   ];
 }
-
-const moodButtons: { mood: string; color: '#7b9acc' | '#f2cc8f' | '#81b29a' | '#c08497' | '#e07a5f'; x: number }[] = [
-  { mood: 'Calm', color: '#7b9acc', x: 24 },
-  { mood: 'Happy', color: '#f2cc8f', x: 68 },
-  { mood: 'Focused', color: '#81b29a', x: 112 },
-  { mood: 'Tired', color: '#c08497', x: 156 },
-  { mood: 'Stressed', color: '#e07a5f', x: 200 },
-];
 
 const moodGarden: Recipe = {
   version: 1,
   title: 'Mood Garden',
   icon: 'sun',
-  size: { w: 5, h: 16 },
+  size: { w: 5, h: 20 },
   data: [{
     id: 'moods',
     name: 'Mood entries',
+    replace_by: ['day', 'slot'],
     fields: [
-      { id: 'mood', name: 'Mood', type: 'choice', choices: ['Calm', 'Happy', 'Focused', 'Tired', 'Stressed'], required: true },
+      { id: 'mood', name: 'Mood', type: 'choice', choices: moodButtons.map(({ mood }) => mood), required: true },
       { id: 'day', name: 'Day', type: 'date', required: true },
+      { id: 'weekday', name: 'Weekday', type: 'choice', choices: [...weekdays], required: true },
+      { id: 'slot', name: 'Time of day', type: 'choice', choices: moodSlots, required: true },
+      { id: 'note', name: 'Short note (optional)', type: 'text', max_length: 120 },
     ],
     samples: [
-      { mood: 'Calm', day: 'today' },
-      { mood: 'Focused', day: 'today' },
-      { mood: 'Happy', day: 'today' },
+      { mood: 'calm', slot: 'Morning', day: localDay(moodSampleDay), weekday: weekdays[(moodSampleDay.getDay() + 6) % 7] },
+      { mood: 'focused', slot: 'Evening', day: localDay(moodSampleDay), weekday: weekdays[(moodSampleDay.getDay() + 6) % 7] },
     ],
   }],
-  state: [],
+  state: [
+    { id: 'slot', name: 'Time of day', type: 'text', start: 'Morning' },
+    { id: 'mood', name: 'Mood', type: 'text', start: '' },
+  ],
   view: {
-    part: 'column',
-    gap: 'small',
-    parts: [
+    part: 'column', gap: 'small', parts: [
       {
-        part: 'drawing',
-        name: 'Mood garden',
-        width: 224,
-        height: 118,
+        part: 'drawing', name: 'This week in the garden', width: 252, height: 93,
         shapes: [
-          { shape: 'circle', x: 192, y: 24, r: 13, fill: 'glow', motion: 'breathe' },
-          { shape: 'path', d: 'M0 94 Q60 72 130 90 T224 84 L224 118 L0 118 Z', fill: '#7fae84', opacity: 0.45 },
-          { shape: 'path', d: 'M0 100 Q112 80 224 100 L224 118 L0 118 Z', fill: '#7fae84', opacity: 0.75 },
-          ...gardenFlower(38, 66, 98, 1, '#7b9acc'),
-          ...gardenFlower(82, 54, 94, 2, '#f2cc8f'),
-          ...gardenFlower(124, 62, 95, 3, '#81b29a'),
-          ...gardenFlower(162, 50, 96, 4, '#c08497'),
-          ...gardenFlower(196, 68, 100, 5, '#e07a5f'),
+          { shape: 'path', d: 'M0 64 Q58 54 126 64 T252 61 L252 70 L0 70 Z', fill: '#659574', opacity: 0.25 },
+          ...weekdays.flatMap((day, index) => gardenFlower(day, 18 + index * 36)),
         ],
       },
+      { part: 'text', text: 'A little more time will give this week a shape.', when: [
+        { if: moodCount(thisWeek), is: 'less', than: 3 },
+      ] },
+      { part: 'text', text: ['Mostly ', commonMood(thisWeek), ' this week'], when: [
+        { if: moodCount(thisWeek), is: 'more', than: 2 },
+        { if: commonMood(thisWeek), is: 'not_equal', than: null },
+      ] },
+      { part: 'text', text: 'A mix of feelings this week.', when: [
+        { if: moodCount(thisWeek), is: 'more', than: 2 },
+        { if: commonMood(thisWeek), is: 'equal', than: null },
+      ] },
+      { part: 'text', style: 'small', text: ['Last week leaned ', commonMood(lastWeek), '.'], when: [
+        { if: moodCount(thisWeek), is: 'more', than: 2 },
+        { if: moodCount(lastWeek), is: 'more', than: 2 },
+        { if: commonMood(lastWeek), is: 'not_equal', than: null },
+        { if: commonMood(lastWeek), is: 'not_equal', than: commonMood(thisWeek) },
+      ] },
+      { part: 'text', style: 'small', text: ['Last week also leaned ', commonMood(lastWeek), '.'], when: [
+        { if: moodCount(thisWeek), is: 'more', than: 2 },
+        { if: moodCount(lastWeek), is: 'more', than: 2 },
+        { if: commonMood(lastWeek), is: 'not_equal', than: null },
+        { if: commonMood(lastWeek), is: 'equal', than: commonMood(thisWeek) },
+      ] },
+      { part: 'text', style: 'small', text: 'Last week had a mix of feelings.', when: [
+        { if: moodCount(thisWeek), is: 'more', than: 2 },
+        { if: moodCount(lastWeek), is: 'more', than: 2 },
+        { if: commonMood(lastWeek), is: 'equal', than: null },
+      ] },
+      { part: 'choice', name: 'Time of day', state: 'slot', options: moodSlots },
       {
-        part: 'drawing',
-        name: 'Pick your mood',
-        width: 224,
-        height: 46,
-        shapes: moodButtons.flatMap<Shape>(({ mood, color, x }) => [
-          {
-            shape: 'circle',
-            x,
-            y: 16,
-            r: 12,
-            name: `Plant ${mood}`,
-            fill: color,
-            stroke: 'card',
-            width: 1.5,
-            press: [{ do: 'add_entry', to: 'moods', values: { mood, day: 'today' } }],
-          },
-          { shape: 'circle', x, y: 16, r: 4, fill: '#f4d35e' },
-          { shape: 'words', x, y: 40, text: mood, size: 8, anchor: 'middle', fill: 'muted' },
-        ]),
+        part: 'drawing', name: 'Choose a mood', width: 252, height: 43,
+        shapes: moodButtons.flatMap<Shape>(({ mood, color, label }, index) => {
+          const x = 26 + index * 50;
+          return [
+            { shape: 'circle', x, y: 15, r: 12, name: label, fill: color,
+              width: 2, stroke: { rules: [
+                { if: { state: 'mood' }, is: 'equal', than: mood, color: 'text' },
+              ], otherwise: 'card' },
+              press: [{ do: 'set', state: 'mood', to: mood }] },
+            { shape: 'words', x, y: 39, size: 9, anchor: 'middle', text: label },
+          ];
+        }),
       },
-      {
-        part: 'number',
-        name: 'Blooms this week',
-        value: { count: 'moods', where: [{ field: 'day', is: 'this_week' }] },
-      },
-      {
-        part: 'list',
-        of: 'moods',
-        title: 'mood',
-        newest_first: true,
-        limit: 4,
-        empty: 'Tap a flower to plant a mood.',
-        can_remove: true,
-      },
+      { part: 'column', show_if: { state: 'mood', is: 'not_equal', than: '' }, parts: [
+        { part: 'form', to: 'moods', fields: ['note'], button: 'Save mood', also: {
+          mood: { state: 'mood' }, slot: { state: 'slot' }, day: 'today', weekday: { today: 'weekday' },
+        } },
+      ] },
+      { part: 'days', name: 'Recent weeks', of: 'moods', day: 'day', weeks: 4,
+        choices: { field: 'mood', colors: Object.fromEntries(moodButtons.map(({ mood, color }) => [mood, color])) } },
+      { part: 'list', of: 'moods', where: [{ field: 'day', is: 'today' }], title: 'mood', details: ['slot', 'note'],
+        empty: 'Choose a mood whenever you feel ready.', can_remove: true },
     ],
   },
 };

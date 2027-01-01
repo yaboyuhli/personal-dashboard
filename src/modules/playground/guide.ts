@@ -15,15 +15,17 @@ Recipe
 - data: kinds of entries the widget saves. Give 2 to 5 realistic samples: the Playground shows them until the widget is on Home.
 - Use "keep_samples": true for plans and other content the user agreed on. Home saves those samples once for new data. Use real dates and never use it for logs of what was done.
 - Keep the ids of data and fields when you change a widget, otherwise its saved entries no longer show. Nothing saved is deleted when a field is left out. A field that should hold another type needs a new id.
+- Optional "replace_by" names required fields that identify an entry. Adding with the same key updates that entry and keeps omitted values. A keyed form omits blank optional fields. Text fields can set "max_length".
 - state: values that change while the widget is used, such as the picked item. With "keep": true the value is still there after a restart.
 - view: one part, usually a column with other parts in it.
 
 Values
 - A value is fixed, {"state": id}, {"count": data, "where": [...]} or {"calculate": "sum", "of": data, "field": field, "where": [...]}.
+- "mode" calculates the most frequent value of a choice field, or null for a tie or no values. Text parts can use "when" with a list of {"if", "is", "than"} comparisons that must all match.
 - A text can be a list of values that are joined, for example ["Total: ", {"count": "sets"}].
 - {"today":"weekday","plus":1} gives tomorrow's English weekday in local time. Omit "plus" for today or use a whole number from -6 to 6. It also works in conditions on choice fields with all seven names.
 - {"days_since": data, "field": dateField, "where": [...]} counts whole days since the latest date through today. With no such entry it gives null, which never fits "more" or "less", so a colour rule's "otherwise" can cover "never done".
-- "today", "this_week" and "this_month" in a condition compare a date field with the current day, calendar week or month. "last_days" with the value 7 means today and the six days before. In values of add_entry, the word "today" in a date field becomes the current day.
+- Calendar periods are "today", "this_week", "last_week" and "this_month". Weeks start on Monday. "last_days" with the value 7 means today and the six days before. In values of add_entry, the word "today" in a date field becomes the current day.
 - A form can save more than the user types: "also" gives the other fields a value, such as {"muscle": {"state": "picked"}, "day": "today"}. Ask only for what the user alone knows.
 
 Lists
@@ -42,6 +44,7 @@ Charts
 - "chart" shows a number over time as a line or bars. "shares" shows how a whole is divided by a field, as a ring with a legend, such as money by category; without "field" it counts entries.
 - "groups" compares one result for each value of a field as bars, such as the average grade by subject. Use it instead of many numbers.
 - "days" shows one square for each day of the last weeks, stronger when there was more that day: for habits, training or moods over time. "day" names the date field.
+- For categorical days, set "choices" to {"field": choiceField, "colors": {choice: color}} with every choice mapped. It shows up to the last two choices per day, with their names in spoken text.
 - Never draw a chart by hand from fixed shapes: it would not follow the numbers.
 
 Drawings
@@ -50,6 +53,7 @@ Drawings
 - A drawing has its own width and height; shapes use those coordinates and later shapes lie on top.
 - In a row, a drawing is as wide in pixels as its own width; elsewhere it fills the widget.
 - A shape with "press" works as a button and needs a name that says what it is. Use colour rules so that the picked or active shape looks different.
+- A non-interactive shape name can be a list of text values for a changing spoken label.
 - Build recognisable pictures from several simple paths. Draw symmetrical things symmetrically.
 - Movement is calm and optional. The user can turn it off, so never use it as the only sign of something.
 

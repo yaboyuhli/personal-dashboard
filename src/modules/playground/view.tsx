@@ -142,6 +142,7 @@ function PartView(props: PartProps) {
     }
 
     case 'text': {
+      if (part.when?.some(rule => !compare(valueOf(context, rule.if), rule.is, valueOf(context, rule.than)))) return null;
       const style = part.color ? { color: colorOf(context, part.color) } : undefined;
       const reveal = Array.isArray(part.text) && part.text.some(value => value && typeof value === 'object'
         && 'state' in value && props.reveal.states.includes(value.state));
@@ -479,7 +480,7 @@ function EntryForm({
         const text = String(raw ?? '').trim();
         if (text === '') {
           if (f.required) { setError(viewText.requiredField(f.name)); return; }
-          payload[f.id] = null;
+          if (!collection.replace_by) payload[f.id] = null;
         } else {
           const n = Number(text);
           if (!Number.isFinite(n)) { setError(viewText.requiredField(f.name)); return; }
@@ -489,7 +490,7 @@ function EntryForm({
         const text = String(raw ?? '').trim();
         if (text === '') {
           if (f.required) { setError(viewText.requiredField(f.name)); return; }
-          payload[f.id] = null;
+          if (!collection.replace_by) payload[f.id] = null;
         } else {
           payload[f.id] = text;
         }
@@ -579,6 +580,7 @@ function EntryForm({
               step={field.type === 'number' ? 'any' : undefined}
               dir={field.type === 'text' ? 'auto' : undefined}
               required={field.required}
+              maxLength={field.max_length}
               value={String(val ?? '')}
               onChange={e => {
                 if (field.type === 'date') touchedDatesRef.current.add(field.id);
@@ -983,25 +985,41 @@ function Days({ part, context }: { part: Extract<Part, { part: 'days' }>; contex
   const color = clearColor(context, part.color);
   const amount = (value: number) => textOf(context, [value]) + (part.unit ? ' ' + part.unit : '');
   const past = days.filter(({ future }) => !future);
-  const summary = viewText.daysSummary(part.name, past.filter(({ value }) => value).length, past.length);
+  const summary = part.choices ? part.name : viewText.daysSummary(part.name, past.filter(({ value }) => value).length, past.length);
+  const dayLabel = ({ day, value, choices }: (typeof days)[number]) =>
+    viewText.dayLabel(day, choices ? choices.join(', ') : amount(value));
   return (
     <div className="rv-chart">
       <span className="rv-number-label" dir="auto">{part.name}</span>
       <svg className="rv-days" viewBox={long ? `0 0 ${part.weeks * 12} 84` : `0 0 84 ${part.weeks * 12}`}
-        data-long={long || undefined} role="img" aria-label={summary}>
-        {days.map(({ day, value, future, level }, index) => {
+        data-long={long || undefined} data-choices={Boolean(part.choices) || undefined} role="img" aria-label={summary}>
+        {days.map((entry, index) => {
+          const { day, future, level, choices } = entry;
           const week = Math.floor(index / 7) * 12 + 1;
           const weekday = index % 7 * 12 + 1;
-          return !future && (
-            <rect key={day} className="rv-day" x={long ? week : weekday} y={long ? weekday : week} width="10" height="10" rx="2.5"
+          const x = long ? week : weekday;
+          const y = long ? weekday : week;
+          if (future) return null;
+          if (part.choices && choices?.length) {
+            const palette = part.choices.colors;
+            const width = 10 / choices.length;
+            return <g key={day}>
+              <title>{dayLabel(entry)}</title>
+              {choices.map((choice, i) => <rect key={i} className="rv-day" x={x + i * width} y={y}
+                width={width} height="10" rx={choices.length === 1 ? 2.5 : 0}
+                style={{ fill: colorOf(context, palette[choice] ?? 'shade') }} />)}
+            </g>;
+          }
+          return (
+            <rect key={day} className="rv-day" x={x} y={y} width="10" height="10" rx="2.5"
               style={{ fill: level ? `color-mix(in srgb, ${color} ${10 + level * 22.5}%, var(--surface-card))` : undefined }}>
-              <title>{`${day}: ${amount(value)}`}</title>
+              <title>{dayLabel(entry)}</title>
             </rect>
           );
         })}
       </svg>
       <ul className="rv-only-read">
-        {past.filter(({ value }) => value).map(({ day, value }) => <li key={day}>{`${day}: ${amount(value)}`}</li>)}
+        {past.filter(({ value }) => value).map(entry => <li key={entry.day}>{dayLabel(entry)}</li>)}
       </ul>
     </div>
   );
@@ -1138,6 +1156,7 @@ function DrawingPart({
         const stroke = shape.stroke ? colorOf(context, shape.stroke) : undefined;
         const motionClass = shape.motion && !noMotion ? ` rv-motion rv-motion-${shape.motion}` : '';
         const interactive = Boolean(shape.press);
+        const name = shape.name && textOf(context, shape.name);
         const className = `rv-shape${interactive ? ' rv-shape-btn' : ''}${motionClass}`;
         const onKeyDown = interactive
           ? (e: KeyboardEvent<SVGElement>) => {
@@ -1168,18 +1187,18 @@ function DrawingPart({
             ? {
                 tabIndex: 0,
                 role: 'button' as const,
-                'aria-label': shape.name,
+                'aria-label': name,
                 'aria-disabled': locked || undefined,
                 'aria-pressed': shapePressed(shape, context.state),
                 onClick: (event: React.MouseEvent<SVGElement>) => void onRun(shape.press!, event.currentTarget),
                 onKeyDown,
                 onKeyUp,
               }
-            : shape.name
-              ? {}
+            : name
+              ? { role: 'img' as const, 'aria-label': name }
               : { 'aria-hidden': true as const }),
         };
-        const titleEl = !interactive && shape.name ? <title>{shape.name}</title> : null;
+        const titleEl = !interactive && name ? <title>{name}</title> : null;
 
         switch (shape.shape) {
           case 'path':
@@ -1220,7 +1239,7 @@ function DrawingPart({
                 className={className}
                 tabIndex={interactive ? 0 : undefined}
                 role={interactive ? 'button' : undefined}
-                aria-label={interactive ? shape.name : undefined}
+                aria-label={name}
                 aria-disabled={interactive ? (locked || undefined) : undefined}
                 aria-pressed={interactive ? shapePressed(shape, context.state) : undefined}
                 aria-hidden={!interactive && !shape.name ? true : undefined}

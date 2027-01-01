@@ -1,9 +1,11 @@
-import { createContext, useContext, useLayoutEffect } from 'react';
+import { createContext, useContext, useId, useLayoutEffect } from 'react';
 
-export const UnsavedContext = createContext<(dirty: boolean) => void>(() => {});
+// A page can have several places with unsaved changes; each reports for itself.
+export const UnsavedContext = createContext<(source: string, dirty: boolean) => void>(() => {});
 
 export function useUnsaved(dirty: boolean) {
   const report = useContext(UnsavedContext);
-  useLayoutEffect(() => { report(dirty); }, [dirty, report]);
-  useLayoutEffect(() => () => report(false), [report]);
+  const source = useId();
+  useLayoutEffect(() => { report(source, dirty); }, [dirty, report, source]);
+  useLayoutEffect(() => () => report(source, false), [report, source]);
 }

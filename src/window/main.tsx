@@ -21,6 +21,9 @@ import { openDialogFromTrigger } from './useGlide.ts';
 import { UnsavedContext } from './unsaved.ts';
 import { Welcome } from './welcome.tsx';
 import { activeTheme, defaultThemes, modes, themeCollectionSchema, themeLimit, themeSchema, type Mode, type Theme } from '../shared/themes.ts';
+import { assistantSchema, defaultAssistant, type AssistantSettings } from '../shared/assistant.ts';
+import { AssistantSettingsSection } from './assistant-settings.tsx';
+import assistantText from './assistant-text.ts';
 import { applyTheme } from './apply-theme.ts';
 import { BackdropCanvas } from './backdrop.tsx';
 import { Themes } from './themes.tsx';
@@ -326,6 +329,8 @@ function Workspace({ token, name, controls, updates }: {
 }) {
   const [selected, select] = useState('home');
   const [preferences, setPreferences] = useState(defaultPreferences);
+  const [assistant, setAssistant] = useState<AssistantSettings>(defaultAssistant);
+  const [assistantReadError, setAssistantReadError] = useState(false);
   const [themes, setThemes] = useState(defaultThemes);
   const [themeReadError, setThemeReadError] = useState(false);
   const [editorVisit, setEditorVisit] = useState(0);
@@ -356,6 +361,7 @@ function Workspace({ token, name, controls, updates }: {
   const [welcome, setWelcome] = useState<'loading' | 'show' | 'done'>('loading');
   const [pending, setPending] = useState<(() => void) | null>(null);
   const pageDirty = useRef(false);
+  const dirtySources = useRef(new Set<string>());
   const chatDirty = useRef(false);
   const main = useRef<HTMLElement>(null);
   const aboutHeading = useRef<HTMLHeadingElement>(null);
@@ -364,7 +370,10 @@ function Workspace({ token, name, controls, updates }: {
   const syncUnsaved = useCallback(() => {
     void window.dashboard.setUnsaved(token, pageDirty.current || chatDirty.current);
   }, [token]);
-  const report = useCallback((value: boolean) => {
+  const report = useCallback((source: string, dirty: boolean) => {
+    if (dirty) dirtySources.current.add(source);
+    else dirtySources.current.delete(source);
+    const value = dirtySources.current.size > 0;
     if (pageDirty.current === value) return;
     pageDirty.current = value;
     syncUnsaved();
@@ -404,7 +413,12 @@ function Workspace({ token, name, controls, updates }: {
   useEffect(() => {
     let active = true;
     const bridge = window.dashboard;
-    void Promise.all([bridge.readPreferences(token), bridge.welcome(token), bridge.readThemes(token)]).then(([stored, result, collection]) => {
+    void Promise.all([
+      bridge.readPreferences(token),
+      bridge.welcome(token),
+      bridge.readThemes(token),
+      bridge.readAssistant(token),
+    ]).then(([stored, result, collection, storedAssistant]) => {
       if (!active) return;
       if (stored.ok) {
         setPreferences(stored.value);
@@ -415,6 +429,9 @@ function Workspace({ token, name, controls, updates }: {
       const checked = collection.ok && themeCollectionSchema.safeParse(collection.value);
       if (checked && checked.success) setThemes(checked.data);
       else setThemeReadError(true);
+      const checkedAssistant = storedAssistant.ok && assistantSchema.safeParse(storedAssistant.value);
+      if (checkedAssistant && checkedAssistant.success) setAssistant(checkedAssistant.data);
+      else setAssistantReadError(true);
       setWelcome(result.ok && result.value ? 'show' : 'done');
     });
     void readDraft();
@@ -684,6 +701,9 @@ function Workspace({ token, name, controls, updates }: {
                         disabled={savingPreferences || controls.busy} />
                       {preferenceError && <p role="alert">{preferenceError}</p>}
                     </section>
+                    <AssistantSettingsSection token={token} value={assistant} onSaved={setAssistant}
+                      disabled={controls.busy || assistantReadError} />
+                    {assistantReadError && <p role="alert">{assistantText.readError}</p>}
                     <Themes key={editorVisit} token={token} value={themes} change={setThemes} preview={setDraft}
                       mode={mode} disabled={controls.busy || themeReadError || decidingDraft} permissionVersion={permissionVersion} />
                     {themeReadError && <p role="alert">{themeText.readError}</p>}
@@ -733,6 +753,7 @@ function Workspace({ token, name, controls, updates }: {
             </div>
             <ChatPanel
               token={token}
+              assistantName={assistant.name}
               open={chatOpen}
               close={() => {
                 setChatOpen(false);

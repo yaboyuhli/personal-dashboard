@@ -1,6 +1,25 @@
 import type { ErrorCode } from '../shared/bridge.ts';
 
 const errors: Record<ErrorCode, string> = {
+  CHAT_BUSY: 'Wait for the current chat action to finish.',
+  CHAT_CANCELLED: 'Chat reply cancelled.',
+  CHAT_TIMEOUT: 'The chat action timed out.',
+  CHAT_UNREACHABLE: 'The chat service could not be reached.',
+  CHAT_FAILED: 'The chat action could not be completed.',
+  CHAT_UNAVAILABLE: 'Chat is unavailable.',
+  CHAT_MESSAGE_INVALID: 'Enter a message of up to 20,000 characters.',
+  CHAT_HISTORY_LIMIT: 'This conversation is too long. Start a new conversation to continue.',
+  CHAT_TOOL_LIMIT: 'The reply reached the five-round tool limit.',
+  CHAT_USAGE_LIMIT: 'The chat usage limit was reached.',
+  CHAT_PLAN_REQUIRED: 'This account or workspace does not allow plan usage for chat.',
+  CHAT_SIGN_IN_REQUIRED: 'Sign in to chat again.',
+  CHAT_SIGN_IN_FAILED: 'Could not complete browser sign-in. Try again.',
+  CHAT_SIGN_IN_DECLINED: 'Sign-in or consent was declined.',
+  CHAT_WRONG_ACCOUNT: 'Sign in with the account already connected to this profile.',
+  CHAT_REFRESH_FAILED: 'Could not renew the chat session. Try again later.',
+  CHAT_STORAGE_FAILED: 'Could not update the stored chat credentials.',
+  CHAT_REVOCATION_UNCONFIRMED: 'Signed out on this device. Disconnect the app in your account settings to revoke access.',
+  CHAT_NO_MODEL: 'No chat models are available for this account.',
   FORBIDDEN: 'This action is unavailable.',
   UNKNOWN_OPERATION: 'This action is unavailable.',
   INVALID_INPUT: 'Choose a listed profile or enter a name between 1 and 60 characters.',
@@ -16,6 +35,8 @@ const errors: Record<ErrorCode, string> = {
 
 export default {
   title: 'Personal Dashboard',
+  chatTemporarySignIn: 'Secure storage is unavailable. Sign-in lasts until you close the app.',
+  chatReconnect: 'Saved credentials could not be opened. Reconnect your account.',
   permissions: 'Permissions',
   permissionError: 'The permission could not be updated.',
   approval: 'Approval required',

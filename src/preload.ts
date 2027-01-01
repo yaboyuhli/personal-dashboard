@@ -1,6 +1,7 @@
+import type { ChatEvent } from './shared/chat.ts';
 import { contextBridge, ipcRenderer } from 'electron';
 import {
-  accessChannels, approvalChanged, callChannel, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, profileChannels, searchChannel,
+  accessChannels, approvalChanged, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, profileChannels, searchChannel,
   unsavedChannel, welcomeChannel,
   type CallResult, type Dashboard,
 } from './shared/bridge.ts';
@@ -14,6 +15,17 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<CallResul
 }
 
 const dashboard: Dashboard = {
+  chatStatus: token => invoke(chatChannels.status, token),
+  chatSignIn: (token, consent) => invoke(chatChannels.signIn, token, consent),
+  chatSignOut: token => invoke(chatChannels.signOut, token),
+  chatSend: (token, message) => invoke(chatChannels.send, token, message),
+  chatCancel: token => invoke(chatChannels.cancel, token),
+  chatNewConversation: token => invoke(chatChannels.reset, token),
+  onChatEvent(listener) {
+    const notify = (_event: unknown, event: ChatEvent) => listener(event);
+    ipcRenderer.on(chatChannels.event, notify);
+    return () => { ipcRenderer.removeListener(chatChannels.event, notify); };
+  },
   due: token => invoke(dueChannel, token),
   search: (token, query) => invoke(searchChannel, token, query),
   call: (token, operation, input) => invoke(callChannel, token, operation, input),

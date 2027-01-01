@@ -1,4 +1,5 @@
 export type FakeResponseContext = {
+  instructions: string;
   input: Array<{ type?: string; content?: string; call_id?: string; output?: string }>;
   tools?: Array<{ name?: string; tools?: Array<{ name: string; description?: string }> }>;
   delta: (text: string) => void;

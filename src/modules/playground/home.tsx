@@ -251,6 +251,7 @@ export function usePlaygroundWidgets(token: string): LiveWidgetsResult {
         title: item.recipe.title,
         icon: item.recipe.icon,
         size: item.recipe.size,
+        ...(item.recipe.frame === 'none' ? { card: false as const, titleDefault: false as const } : {}),
         Widget,
       };
     });

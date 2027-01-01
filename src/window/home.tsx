@@ -4,7 +4,7 @@ import {
   homeRowRem, mergeHomeLayout, setHomeWidgetHidden, type HomeLayout, type HomeLayoutEntry,
 } from '../shared/home-layout.ts';
 import homeText from './home-text.ts';
-import { useGlide } from './useGlide.ts';
+import { motionOff, useGlide } from './useGlide.ts';
 import { useUnsaved } from './unsaved.ts';
 import './home.css';
 
@@ -168,6 +168,71 @@ export function Home({
     return () => {
       observer.disconnect();
       drag.current?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    const container = home.current;
+    if (!container) return;
+    let raf = 0;
+    let pendingEvent: globalThis.PointerEvent | null = null;
+    let activeCard: HTMLElement | null = null;
+
+    function clearCard() {
+      if (!activeCard) return;
+      delete activeCard.dataset.pointer;
+      activeCard.style.removeProperty('--card-px');
+      activeCard.style.removeProperty('--card-py');
+      activeCard.style.removeProperty('--card-angle');
+      activeCard = null;
+    }
+
+    function flush() {
+      raf = 0;
+      const event = pendingEvent;
+      pendingEvent = null;
+      const frame = document.documentElement.dataset.frame;
+      if (!event || motionOff() || (frame !== 'tech' && frame !== 'holo')) {
+        clearCard();
+        return;
+      }
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>('.home-widget') : null;
+      if (!target || !container!.contains(target)) {
+        clearCard();
+        return;
+      }
+      if (activeCard && activeCard !== target) clearCard();
+      activeCard = target;
+      const rect = target.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      const angle = Math.atan2(y - rect.height / 2, x - rect.width / 2) * (180 / Math.PI) + 90;
+      target.dataset.pointer = 'true';
+      target.style.setProperty('--card-px', `${Math.round(x)}px`);
+      target.style.setProperty('--card-py', `${Math.round(y)}px`);
+      target.style.setProperty('--card-angle', `${Math.round(angle)}deg`);
+    }
+
+    function onMove(event: globalThis.PointerEvent) {
+      pendingEvent = event;
+      if (!raf) raf = window.requestAnimationFrame(flush);
+    }
+
+    function onLeave() {
+      pendingEvent = null;
+      if (raf) {
+        window.cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      clearCard();
+    }
+
+    container.addEventListener('pointermove', onMove, { passive: true });
+    container.addEventListener('pointerleave', onLeave, { passive: true });
+    return () => {
+      onLeave();
+      container.removeEventListener('pointermove', onMove);
+      container.removeEventListener('pointerleave', onLeave);
     };
   }, []);
 

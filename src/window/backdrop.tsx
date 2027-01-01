@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { backdropFields, type Backdrop, type BackdropLayer, type BackdropShape } from '../shared/backdrop.ts';
+import { backdropFields, type Backdrop, type BackdropLayer, type BackdropReact, type BackdropShape } from '../shared/backdrop.ts';
 import type { Motion } from '../shared/profile-preferences.ts';
 import type { Mode } from '../shared/themes.ts';
 
@@ -12,6 +12,9 @@ const SPRITE_SIZE = 64;
 const CODE_CHARACTERS = '0123456789アイウエオカキクケコサシスセソタツテナニヌネハヒホマミムメモヤヨラリワ+*=<>';
 const BUDGET_LIMIT_MS = 12;
 const BUDGET_WINDOW = 16;
+const POINTER_RADIUS = 160;
+const LINK_DIST = 135;
+const MAX_LINKS_PER_POINT = 4;
 
 function mulberry32(seed: number) {
   let state = seed >>> 0;
@@ -93,7 +96,7 @@ function createSprite(shape: Exclude<BackdropShape, FieldShape>, color: string, 
     ctx.globalCompositeOperation = 'source-in';
     ctx.fillStyle = color;
     ctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
-  } else if (shape === 'dot') {
+  } else if (shape === 'dot' || shape === 'link') {
     const halo = ctx.createRadialGradient(half, half, 0, half, half, half * 0.95);
     halo.addColorStop(0, color);
     halo.addColorStop(0.32, color);
@@ -218,6 +221,8 @@ type FlameField = {
 type Piece = {
   x: number;
   y: number;
+  ox: number;
+  oy: number;
   age: number;
   life: number;
   size: number;
@@ -226,6 +231,15 @@ type Piece = {
   swayFreq: number;
   spinRate: number;
   angle: number;
+};
+
+type PointerState = {
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  active: boolean;
+  alpha: number;
 };
 
 type ParticleLayer = {
@@ -428,11 +442,20 @@ function renderAuroraField(field: FlameField) {
 
 // Waves behind each other, far to near: the far ones are higher, smaller and slower. Drawn as curves, so
 // that the crests stay sharp.
-function drawWaves(ctx: CanvasRenderingContext2D, { layer, time }: FlameField, width: number, height: number) {
+function drawWaves(
+  ctx: CanvasRenderingContext2D,
+  { layer, time }: FlameField,
+  width: number,
+  height: number,
+  pointer: PointerState,
+  react: BackdropReact,
+) {
   const count = Math.max(2, Math.min(8, layer.amount));
   const [low, high] = layer.size;
   const step = Math.max(8, width / 240); // a very wide window costs no more
   const swing = time * Math.min(1, layer.speed / 20);
+  const pointerActive = (react === 'push' || react === 'pull') && pointer.alpha > 0.01;
+  const pointerSign = react === 'push' ? 1 : -1;
   for (let wave = 0; wave < count; wave++) {
     const near = wave / (count - 1);
     const top = height * (1 - (high + (low - high) * near) / 100);
@@ -447,13 +470,95 @@ function drawWaves(ctx: CanvasRenderingContext2D, { layer, time }: FlameField, w
     ctx.beginPath();
     for (let x = 0; x < width + step; x += step) {
       const at = (x + roll) * long + wave * 2.1;
-      ctx.lineTo(x, top + swell + (Math.sin(at) * 0.65 + Math.sin(at * 2.3 + swing * 0.4 + wave) * 0.25) * crest);
+      let y = top + swell + (Math.sin(at) * 0.65 + Math.sin(at * 2.3 + swing * 0.4 + wave) * 0.25) * crest;
+      if (pointerActive) {
+        const dx = x - pointer.x;
+        const dy = y - pointer.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < POINTER_RADIUS) {
+          y += (1 - dist / POINTER_RADIUS) * 16 * pointerSign * pointer.alpha;
+        }
+      }
+      ctx.lineTo(x, y);
     }
     ctx.lineTo(width + step, height);
     ctx.lineTo(0, height);
     ctx.closePath();
     ctx.fillStyle = fill;
     ctx.fill();
+  }
+}
+
+// Glowing perspective floor running toward the viewer up to a horizon.
+function drawGrid(
+  ctx: CanvasRenderingContext2D,
+  { layer, time }: FlameField,
+  width: number,
+  height: number,
+  mode: Mode,
+  pointer: PointerState,
+  react: BackdropReact,
+) {
+  const floorHeight = height * Math.max(0.05, Math.min(1, layer.size[1] / 100));
+  const horizonY = height - floorHeight;
+  const pointerActive = (react === 'push' || react === 'pull') && pointer.alpha > 0.01;
+  const pointerShift = pointerActive
+    ? ((pointer.x / Math.max(1, width)) - 0.5) * 72 * (react === 'push' ? -1 : 1) * pointer.alpha
+    : 0;
+  const swayOffset = Math.sin(time * 0.45) * (layer.sway / 100) * width * 0.07 + pointerShift;
+  const vanishX = width * 0.5 + swayOffset;
+  const baseAlpha = mode === 'dark' ? 0.5 : 0.26;
+
+  // One soft glow along the horizon.
+  const [hr, hg, hb] = sampleRgb(layer.colors, 0);
+  const glowBand = Math.max(24, floorHeight * 0.16);
+  const horizonGlow = ctx.createLinearGradient(0, horizonY - glowBand, 0, horizonY + glowBand);
+  horizonGlow.addColorStop(0, `rgba(${hr}, ${hg}, ${hb}, 0)`);
+  horizonGlow.addColorStop(0.5, `rgba(${hr}, ${hg}, ${hb}, ${mode === 'dark' ? 0.24 : 0.11})`);
+  horizonGlow.addColorStop(1, `rgba(${hr}, ${hg}, ${hb}, 0)`);
+  ctx.fillStyle = horizonGlow;
+  ctx.fillRect(0, horizonY - glowBand, width, glowBand * 2);
+
+  ctx.lineWidth = 1;
+
+  // Receding lines from horizon to front.
+  const cols = Math.max(6, Math.min(24, Math.round(6 + (layer.amount / 150) * 18)));
+  const [fr, fg, fb] = sampleRgb(layer.colors, 1);
+  const colGrad = ctx.createLinearGradient(0, horizonY, 0, height);
+  colGrad.addColorStop(0, `rgba(${hr}, ${hg}, ${hb}, 0)`);
+  colGrad.addColorStop(0.24, `rgba(${hr}, ${hg}, ${hb}, ${baseAlpha * 0.65})`);
+  colGrad.addColorStop(1, `rgba(${fr}, ${fg}, ${fb}, ${baseAlpha})`);
+  ctx.strokeStyle = colGrad;
+  const spread = width * 1.9;
+  const curveShift = swayOffset * 0.25;
+  ctx.beginPath();
+  for (let i = 0; i <= cols; i++) {
+    const u = (i / cols - 0.5) * 2;
+    const x0 = vanishX + u * width * 0.04;
+    const x1 = width * 0.5 + u * spread * 0.5;
+    ctx.moveTo(x0, horizonY);
+    ctx.quadraticCurveTo((x0 + x1) * 0.5 + curveShift, horizonY + floorHeight * 0.45, x1, height);
+  }
+  ctx.stroke();
+
+  // Horizontal depth lines running toward the viewer.
+  const rows = Math.max(6, Math.min(28, Math.round(6 + (layer.amount / 150) * 22)));
+  const phase = ((time * layer.speed) / 140) % 1;
+  for (let i = 0; i < rows; i++) {
+    const t = (i + phase) / rows;
+    const y = horizonY + t * t * floorHeight;
+    let alpha = ease(0, 0.28, t) * baseAlpha;
+    if (pointerActive) {
+      const dy = Math.abs(pointer.y - y);
+      if (dy < 120) alpha = Math.min(0.8, alpha + (1 - dy / 120) * 0.2 * pointer.alpha);
+    }
+    if (alpha <= 0.01) continue;
+    const [r, g, b] = sampleRgb(layer.colors, t);
+    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
   }
 }
 
@@ -479,6 +584,8 @@ function spawnPiece(
   return {
     x,
     y,
+    ox: 0,
+    oy: 0,
     age,
     life,
     size,
@@ -562,8 +669,15 @@ function stepLayers(
   width: number,
   height: number,
   budget: number,
+  pointer?: PointerState,
+  react: BackdropReact = 'none',
 ) {
   const effectiveDt = dt * speedFactor;
+  const movePointer = (react === 'push' || react === 'pull') && !!pointer && pointer.alpha > 0.01;
+  const sign = react === 'push' ? 1 : -1;
+  const lerp = Math.min(1, dt * 6);
+  const decay = Math.exp(-dt * 4);
+
   for (const state of states) {
     if (state.kind === 'flame') {
       state.time += effectiveDt;
@@ -586,6 +700,131 @@ function stepLayers(
       const margin = piece.size + 40;
       if (piece.x < -margin) piece.x += width + margin * 2;
       else if (piece.x > width + margin) piece.x -= width + margin * 2;
+
+      if (movePointer && pointer) {
+        const dx = piece.x + piece.ox - pointer.x;
+        const dy = piece.y + piece.oy - pointer.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 1 && dist < POINTER_RADIUS) {
+          const force = (1 - dist / POINTER_RADIUS) * 40 * pointer.alpha;
+          const tx = (dx / dist) * force * sign;
+          const ty = (dy / dist) * force * sign;
+          piece.ox += (tx - piece.ox) * lerp;
+          piece.oy += (ty - piece.oy) * lerp;
+          continue;
+        }
+      }
+      if (Math.abs(piece.ox) > 0.05 || Math.abs(piece.oy) > 0.05) {
+        piece.ox *= decay;
+        piece.oy *= decay;
+      } else {
+        piece.ox = 0;
+        piece.oy = 0;
+      }
+    }
+  }
+}
+
+function drawLinkLines(
+  ctx: CanvasRenderingContext2D,
+  state: ParticleLayer,
+  count: number,
+  mode: Mode,
+  pointer: PointerState,
+  react: BackdropReact,
+) {
+  const { layer, pieces } = state;
+  const cells = new Map<number, number[]>();
+  const xs = new Float32Array(count);
+  const ys = new Float32Array(count);
+  const alphas = new Float32Array(count);
+  const cols = 4096;
+
+  for (let i = 0; i < count; i++) {
+    const piece = pieces[i];
+    const progress = Math.max(0, Math.min(1, piece.age / piece.life));
+    const alpha = fadeAlpha(layer.fade, progress, piece.phase);
+    alphas[i] = alpha;
+    if (alpha <= 0.05) continue;
+    const x = piece.x + piece.ox;
+    const y = piece.y + piece.oy;
+    xs[i] = x;
+    ys[i] = y;
+    const cx = Math.floor(x / LINK_DIST);
+    const cy = Math.floor(y / LINK_DIST);
+    const key = cy * cols + cx;
+    const bucket = cells.get(key);
+    if (bucket) bucket.push(i);
+    else cells.set(key, [i]);
+  }
+
+  const [r, g, b] = sampleRgb(layer.colors, 0);
+  const maxAlpha = mode === 'dark' ? 0.45 : 0.25;
+  const maxDistSq = LINK_DIST * LINK_DIST;
+  const links = new Uint8Array(count);
+  ctx.lineWidth = 1;
+
+  for (const [key, bucket] of cells) {
+    const cy = Math.floor(key / cols);
+    const cx = key - cy * cols;
+    const neighbors = [
+      bucket,
+      cells.get(cy * cols + (cx + 1)),
+      cells.get((cy + 1) * cols + (cx - 1)),
+      cells.get((cy + 1) * cols + cx),
+      cells.get((cy + 1) * cols + (cx + 1)),
+    ];
+    for (let bi = 0; bi < bucket.length; bi++) {
+      const i = bucket[bi];
+      if (links[i] >= MAX_LINKS_PER_POINT) continue;
+      for (let ni = 0; ni < neighbors.length; ni++) {
+        const other = neighbors[ni];
+        if (!other) continue;
+        const start = ni === 0 ? bi + 1 : 0;
+        for (let bj = start; bj < other.length; bj++) {
+          const j = other[bj];
+          if (links[i] >= MAX_LINKS_PER_POINT || links[j] >= MAX_LINKS_PER_POINT) continue;
+          const dx = xs[i] - xs[j];
+          const dy = ys[i] - ys[j];
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= maxDistSq) continue;
+          const alpha = (1 - Math.sqrt(d2) / LINK_DIST) * Math.min(alphas[i], alphas[j]) * maxAlpha;
+          if (alpha <= 0.01) continue;
+          ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+          ctx.beginPath();
+          ctx.moveTo(xs[i], ys[i]);
+          ctx.lineTo(xs[j], ys[j]);
+          ctx.stroke();
+          links[i]++;
+          links[j]++;
+        }
+      }
+    }
+  }
+
+  if ((react === 'push' || react === 'pull') && pointer.alpha > 0.01) {
+    const pcx = Math.floor(pointer.x / LINK_DIST);
+    const pcy = Math.floor(pointer.y / LINK_DIST);
+    const pMaxSq = POINTER_RADIUS * POINTER_RADIUS;
+    let joined = 0;
+    for (let dy = -1; dy <= 1 && joined < 6; dy++) {
+      for (let dx = -1; dx <= 1 && joined < 6; dx++) {
+        const bucket = cells.get((pcy + dy) * cols + (pcx + dx));
+        if (!bucket) continue;
+        for (const i of bucket) {
+          if (joined >= 6) break;
+          const distSq = (xs[i] - pointer.x) ** 2 + (ys[i] - pointer.y) ** 2;
+          if (distSq >= pMaxSq) continue;
+          const alpha = (1 - Math.sqrt(distSq) / POINTER_RADIUS) * alphas[i] * maxAlpha * pointer.alpha;
+          if (alpha <= 0.01) continue;
+          ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+          ctx.beginPath();
+          ctx.moveTo(pointer.x, pointer.y);
+          ctx.lineTo(xs[i], ys[i]);
+          ctx.stroke();
+          joined++;
+        }
+      }
     }
   }
 }
@@ -600,6 +839,8 @@ function drawLayers(
   dpr: number,
   budget: number,
   mode: Mode,
+  pointer: PointerState,
+  react: BackdropReact,
 ) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
@@ -624,7 +865,13 @@ function drawLayers(
       if (state.layer.shape === 'wave') {
         ctx.globalCompositeOperation = blendOp;
         ctx.globalAlpha = 1;
-        drawWaves(ctx, state, width, height);
+        drawWaves(ctx, state, width, height, pointer, react);
+        continue;
+      }
+      if (state.layer.shape === 'grid') {
+        ctx.globalCompositeOperation = blendOp;
+        ctx.globalAlpha = 1;
+        drawGrid(ctx, state, width, height, mode, pointer, react);
         continue;
       }
       (state.layer.shape === 'aurora' ? renderAuroraField : renderFlameField)(state);
@@ -643,6 +890,10 @@ function drawLayers(
     const count = Math.max(1, Math.round(pieces.length * budget));
     target.globalCompositeOperation = blendOp;
 
+    if (layer.shape === 'link') {
+      drawLinkLines(ctx, state, count, mode, pointer, react);
+    }
+
     for (let i = 0; i < count; i++) {
       const piece = pieces[i];
       const progress = Math.max(0, Math.min(1, piece.age / piece.life));
@@ -652,20 +903,22 @@ function drawLayers(
       const size = layer.shape === 'ember' && mode === 'light' ? baseSize * 1.45 : baseSize;
       const spriteIndex = Math.min(COLOR_STEPS - 1, Math.floor(progress * COLOR_STEPS));
       const sprite = sprites[spriteIndex];
+      const drawX = piece.x + piece.ox;
+      const drawY = piece.y + piece.oy;
       target.globalAlpha = alpha;
 
       if (isGlow) {
         const drawW = size * scaleX;
         const drawH = size * scaleY;
-        target.drawImage(sprite, piece.x * scaleX - drawW / 2, piece.y * scaleY - drawH / 2, drawW, drawH);
+        target.drawImage(sprite, drawX * scaleX - drawW / 2, drawY * scaleY - drawH / 2, drawW, drawH);
       } else if (layer.shape === 'streak' || layer.spin > 0 || layer.shape === 'petal') {
         target.save();
-        target.translate(piece.x, piece.y);
+        target.translate(drawX, drawY);
         target.rotate(layer.shape === 'streak' ? baseAngle : piece.angle);
         target.drawImage(sprite, -size / 2, -size / 2, size, size);
         target.restore();
       } else {
-        target.drawImage(sprite, piece.x - size / 2, piece.y - size / 2, size, size);
+        target.drawImage(sprite, drawX - size / 2, drawY - size / 2, size, size);
       }
     }
 
@@ -677,6 +930,24 @@ function drawLayers(
       glowCtx.setTransform(1, 0, 0, 1, 0, 0);
       glowCtx.clearRect(0, 0, glowW, glowH);
     }
+  }
+
+  const fieldLocalGlow = (react === 'push' || react === 'pull')
+    && states.some(state => state.kind === 'flame' && (state.layer.shape === 'flame' || state.layer.shape === 'aurora'));
+  if ((react === 'light' || fieldLocalGlow) && pointer.alpha > 0.01 && states.length > 0) {
+    const [r, g, b] = sampleRgb(states[0].layer.colors, 0);
+    const radius = react === 'light' ? 190 : 140;
+    const peak = (mode === 'dark' ? 0.18 : 0.09) * pointer.alpha;
+    const grad = ctx.createRadialGradient(pointer.x, pointer.y, 0, pointer.x, pointer.y, radius);
+    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${peak})`);
+    grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${peak * 0.35})`);
+    grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+    ctx.globalCompositeOperation = mode === 'dark' ? 'lighter' : 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(pointer.x, pointer.y, radius, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
@@ -755,9 +1026,12 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
       return changed;
     }
 
+    const react: BackdropReact = backdrop.react ?? 'none';
+    const pointer: PointerState = { x: width * 0.5, y: height * 0.5, targetX: width * 0.5, targetY: height * 0.5, active: false, alpha: 0 };
+
     function renderOnce() {
       if (isSuspended()) return;
-      drawLayers(ctx!, glowCanvas, glowCtx!, states, width, height, dpr, budget, mode);
+      drawLayers(ctx!, glowCanvas, glowCtx!, states, width, height, dpr, budget, mode, pointer, react);
       hasDrawn = true;
     }
 
@@ -775,6 +1049,8 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
       if (isSuspended()) return;
       const resized = applyPendingResize();
       if (isStatic()) {
+        pointer.active = false;
+        pointer.alpha = 0;
         if (resized || !hasDrawn) renderOnce();
         return;
       }
@@ -787,7 +1063,17 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
       lastDraw = now;
 
       const start = performance.now();
-      if (dt > 0) stepLayers(states, dt, speedFactor(), width, height, budget);
+      if (dt > 0) {
+        if (react !== 'none') {
+          const follow = Math.min(1, dt * (react === 'light' ? 7 : 12));
+          pointer.x += (pointer.targetX - pointer.x) * follow;
+          pointer.y += (pointer.targetY - pointer.y) * follow;
+          const targetAlpha = pointer.active ? 1 : 0;
+          pointer.alpha += (targetAlpha - pointer.alpha) * Math.min(1, dt * 6);
+          if (pointer.alpha < 0.005) pointer.alpha = 0;
+        }
+        stepLayers(states, dt, speedFactor(), width, height, budget, pointer, react);
+      }
       renderOnce();
       const elapsed = performance.now() - start;
 
@@ -828,8 +1114,27 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
       if (!rafId) rafId = window.requestAnimationFrame(tick);
     }
 
+    function onPointerMove(event: PointerEvent) {
+      pointer.targetX = event.clientX;
+      pointer.targetY = event.clientY;
+      if (!pointer.active) {
+        pointer.x = event.clientX;
+        pointer.y = event.clientY;
+      }
+      pointer.active = true;
+    }
+
+    function onPointerLeave() {
+      pointer.active = false;
+    }
+
     syncRunning();
     window.addEventListener('resize', onResize);
+    if (react !== 'none') {
+      window.addEventListener('pointermove', onPointerMove, { passive: true });
+      document.documentElement.addEventListener('pointerleave', onPointerLeave, { passive: true });
+      window.addEventListener('blur', onPointerLeave);
+    }
     document.addEventListener('visibilitychange', syncRunning);
     reducedQuery.addEventListener('change', syncRunning);
     forcedQuery.addEventListener('change', syncRunning);
@@ -837,6 +1142,11 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
     return () => {
       stopLoop();
       window.removeEventListener('resize', onResize);
+      if (react !== 'none') {
+        window.removeEventListener('pointermove', onPointerMove);
+        document.documentElement.removeEventListener('pointerleave', onPointerLeave);
+        window.removeEventListener('blur', onPointerLeave);
+      }
       document.removeEventListener('visibilitychange', syncRunning);
       reducedQuery.removeEventListener('change', syncRunning);
       forcedQuery.removeEventListener('change', syncRunning);

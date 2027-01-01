@@ -1,11 +1,11 @@
 import { z } from 'zod';
 
 export const backdropShapes = [
-  'flame', 'aurora', 'glow', 'dot', 'streak', 'flake', 'petal', 'bubble', 'star', 'ember',
+  'flame', 'aurora', 'wave', 'glow', 'dot', 'streak', 'flake', 'petal', 'bubble', 'star', 'ember',
 ] as const;
 export type BackdropShape = typeof backdropShapes[number];
 // These fill the window's width as one moving field instead of single pieces.
-export const backdropFields = ['flame', 'aurora'] as const;
+export const backdropFields = ['flame', 'aurora', 'wave'] as const;
 
 export const backdropOrigins = ['bottom', 'top', 'everywhere'] as const;
 export const backdropFades = ['in_out', 'out', 'twinkle'] as const;
@@ -20,7 +20,8 @@ const range = (min: number, max: number) =>
 // For shape 'flame' and 'aurora' (a continuous noise field, not discrete pieces):
 // amount controls how closed/dense the fire is, size is height in percent of the window (5..100),
 // speed controls upward rise, sway controls how much tongues lean and wander, direction stays 0,
-// and life, fade, grow and from are ignored.
+// and life, fade, grow and from are ignored. For 'wave', amount sets how many waves lie behind each other,
+// speed how fast they roll and sway how high the crests are.
 export const backdropLayerSchema = z.strictObject({
   shape: z.enum(backdropShapes),
   colors: z.array(hexColor).min(1).max(4),
@@ -37,7 +38,7 @@ export const backdropLayerSchema = z.strictObject({
   blend: z.enum(backdropBlends),
 }).refine(
   ({ shape, size }) => !backdropFields.some(field => field === shape) || (size[0] >= 5 && size[1] <= 100),
-  'The size of flame and aurora is a height in percent, from 5 to 100',
+  'The size of flame, aurora and wave is a height in percent, from 5 to 100',
 );
 
 export const backdropSchema = z.strictObject({
@@ -48,13 +49,13 @@ export const backdropSchema = z.strictObject({
   'Total backdrop pieces may not exceed 250',
 ).refine(
   ({ layers }) => layers.filter(({ shape }) => backdropFields.some(field => field === shape)).length <= 1,
-  'At most one flame or aurora layer is allowed',
+  'At most one flame, aurora or wave layer is allowed',
 );
 
 export type BackdropLayer = z.infer<typeof backdropLayerSchema>;
 export type Backdrop = z.infer<typeof backdropSchema>;
 
-export const backdropPresetNames = ['fire', 'aurora', 'snow', 'rain', 'stars', 'bubbles', 'petals'] as const;
+export const backdropPresetNames = ['fire', 'aurora', 'waves', 'snow', 'rain', 'stars', 'bubbles', 'petals'] as const;
 export type BackdropPresetName = typeof backdropPresetNames[number];
 
 export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
@@ -118,6 +119,19 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
       {
         shape: 'aurora', colors: ['#5ef2b2', '#2dd4bf', '#6d5dfc', '#c050d6'], amount: 85, size: [30, 50], speed: 40, direction: 0,
         sway: 50, spin: 0, from: 'everywhere', life: [5, 10], fade: 'in_out', grow: 0, blend: 'light',
+      },
+    ],
+  }),
+  waves: backdropSchema.parse({
+    strength: 75,
+    layers: [
+      {
+        shape: 'wave', colors: ['#7cc7e8', '#3d9fd3', '#1f6fb2', '#124a86'], amount: 100, size: [12, 34], speed: 40, direction: 0,
+        sway: 45, spin: 0, from: 'bottom', life: [5, 10], fade: 'in_out', grow: 0, blend: 'normal',
+      },
+      {
+        shape: 'bubble', colors: ['#d8f1fb', '#a5dcf2'], amount: 16, size: [5, 14], speed: 30, direction: 0, sway: 40, spin: 0,
+        from: 'bottom', life: [6, 12], fade: 'in_out', grow: 10, blend: 'normal',
       },
     ],
   }),

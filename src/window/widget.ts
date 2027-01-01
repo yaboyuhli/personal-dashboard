@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react';
-
-export type WidgetSize = 'small' | 'medium' | 'large';
+import type { WidgetSize } from '../shared/home-layout.ts';
+export type { WidgetSize } from '../shared/home-layout.ts';
 
 export type WidgetContribution = {
   id: string;

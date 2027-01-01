@@ -1,4 +1,5 @@
 import type { SearchResults } from './search.ts';
+import type { HomeLayout } from './home-layout.ts';
 
 export const callChannel = 'dashboard:call';
 export const searchChannel = 'dashboard:search';
@@ -11,6 +12,10 @@ export const profileChannels = {
 export const approvalChanged = 'dashboard:approval-changed';
 export const dataChanged = 'dashboard:data-changed';
 export const welcomeChannel = 'dashboard:welcome';
+export const homeLayoutChannels = {
+  read: 'dashboard:home-layout:read',
+  save: 'dashboard:home-layout:save',
+} as const;
 export const unsavedChannel = 'dashboard:unsaved';
 export const accessChannels = {
   list: 'dashboard:permissions:list',
@@ -46,6 +51,8 @@ export interface Dashboard {
   onApprovalChanged(listener: () => void): () => void;
   onDataChanged(listener: (moduleId: string) => void): () => void;
   welcome(token: string): Promise<CallResult<boolean>>;
+  readHomeLayout(token: string): Promise<CallResult<HomeLayout>>;
+  saveHomeLayout(token: string, layout: HomeLayout): Promise<CallResult<null>>;
   setUnsaved(token: string, dirty: boolean): Promise<CallResult>;
   listProfiles(): Promise<CallResult<ProfileList>>;
   createProfile(token: string | null, name: string): Promise<CallResult<ActiveProfile>>;

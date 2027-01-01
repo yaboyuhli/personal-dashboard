@@ -11,6 +11,7 @@ import { moduleDatabase, openDatabase } from './database.ts';
 import { gateway } from './gateway.ts';
 import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
 import { shouldWelcome } from '../shared/welcome-day.ts';
+import { homeLayoutLimit, widgetSizes, type HomeLayout } from '../shared/home-layout.ts';
 
 const uuid = z.uuid();
 const nameSchema = z.string().trim().min(1).max(60);
@@ -25,6 +26,11 @@ const searchItems = z.array(z.strictObject({
   title: z.string().regex(/\S/),
   excerpt: z.string(),
 }));
+const homeLayout = z.array(z.strictObject({
+  id: z.string().regex(/^[a-z][a-z0-9]*\.[\s\S]*\S[\s\S]*$/),
+  size: z.enum(widgetSizes),
+  hidden: z.boolean(),
+})).max(homeLayoutLimit).refine(entries => new Set(entries.map(({ id }) => id)).size === entries.length);
 
 export type Migrations = { id: string; migrations: readonly string[] };
 
@@ -33,6 +39,7 @@ const coreMigrations: Migrations = {
   migrations: [
     'CREATE TABLE core_permissions (name TEXT NOT NULL PRIMARY KEY) STRICT',
     'CREATE TABLE core_welcome (id INTEGER PRIMARY KEY CHECK (id = 1), day TEXT NOT NULL) STRICT',
+    'CREATE TABLE core_home_layout (id INTEGER PRIMARY KEY CHECK (id = 1), layout TEXT NOT NULL) STRICT',
   ],
 };
 
@@ -349,6 +356,32 @@ export class Profiles {
       'INSERT INTO core_welcome VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET day = excluded.day',
     ).run(day);
     return { ok: true, value: show };
+  }
+
+  readHomeLayout(token: unknown): CallResult<HomeLayout> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const stored = session.core.prepare('SELECT layout FROM core_home_layout WHERE id = 1').get()?.layout;
+    if (typeof stored === 'string') {
+      try {
+        const parsed = homeLayout.safeParse(JSON.parse(stored));
+        if (parsed.success) return { ok: true, value: parsed.data };
+      } catch {
+        // An unreadable layout uses the widget defaults.
+      }
+    }
+    return { ok: true, value: [] };
+  }
+
+  saveHomeLayout(token: unknown, input: unknown): CallResult<null> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const parsed = homeLayout.safeParse(input);
+    if (!parsed.success) return invalid;
+    session.core.prepare(
+      'INSERT INTO core_home_layout VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET layout = excluded.layout',
+    ).run(JSON.stringify(parsed.data));
+    return { ok: true, value: null };
   }
 
   setUnsaved(token: unknown, dirty: unknown): CallResult<null> {

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
-  accessChannels, approvalChanged, callChannel, dataChanged, profileChannels, searchChannel, unsavedChannel, welcomeChannel,
+  accessChannels, approvalChanged, callChannel, dataChanged, homeLayoutChannels, profileChannels, searchChannel,
+  unsavedChannel, welcomeChannel,
   type CallResult, type Dashboard,
 } from './shared/bridge.ts';
 
@@ -31,6 +32,8 @@ const dashboard: Dashboard = {
   },
   listProfiles: () => invoke(profileChannels.list),
   welcome: token => invoke(welcomeChannel, token),
+  readHomeLayout: token => invoke(homeLayoutChannels.read, token),
+  saveHomeLayout: (token, layout) => invoke(homeLayoutChannels.save, token, layout),
   setUnsaved: (token, dirty) => invoke(unsavedChannel, token, dirty),
   createProfile: (token, name) => invoke(profileChannels.create, token, name),
   switchProfile: (token, id) => invoke(profileChannels.switch, token, id),

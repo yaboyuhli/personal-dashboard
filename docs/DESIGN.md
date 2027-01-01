@@ -89,6 +89,8 @@ Creation happens on the dashboard, not in a separate Playground. The user clicks
 - Later, an AI may write code for a new widget. It would run in a locked frame with no network and only the data the user allows. That needs its own design review.
 
 ## 7. Home
+- Customize previews widget order, size and visibility in place. Mouse dragging and keyboard controls can reorder widgets. Save keeps the layout per profile, and the latest save can be undone until Home is left.
+- Core checks the ordered layout on read and save through the window bridge. Home keeps entries for unavailable widgets in the layout and appends newly offered widgets with their default sizes.
 - Welcome: a spinning circle and "Hi <profile name>". It plays on the first open of the day for about two seconds, can be skipped, and respects the system's reduced-motion setting.
 - Words of wisdom with a source.
 - Optional, later: a hadith, saying or short story from the Imams. The translation is shown exactly, with its source and grading, and no added summary. Entries come from a collection chosen by a trusted person, with permission to reuse the translation. AI never writes, rewords or grades them.

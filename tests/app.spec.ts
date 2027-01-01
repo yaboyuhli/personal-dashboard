@@ -171,6 +171,17 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await nav.getByRole('button', { name: 'Home', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Latest notes' }).getByText('Groceries')).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { sawLoading: boolean }).sawLoading)).toBe(false);
+
+    const widgets = page.getByRole('group', { name: 'Widgets', exact: true });
+    await page.getByRole('button', { name: 'Customize', exact: true }).press('Enter');
+    const later = widgets.getByRole('region', { name: 'Latest notes' }).getByRole('button', { name: 'Move later' });
+    await later.press('Enter');
+    await expect(later).toBeFocused();
+    await expect(widgets.getByRole('heading')).toHaveText(['Next tasks', 'Latest notes']);
+    await widgets.getByRole('region', { name: 'Next tasks' }).getByRole('button', { name: 'Hide', exact: true }).press('Enter');
+    await expect(page.getByRole('button', { name: 'Add back' })).toBeFocused();
+    await page.getByRole('button', { name: 'Save layout' }).press('Enter');
+    await expect(page.getByRole('button', { name: 'Undo last change' })).toBeVisible();
   } finally {
     await first.close();
   }
@@ -182,6 +193,12 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     const welcome = page.getByRole('region', { name: 'Welcome' });
     await expect(nav).toBeVisible();
     await expect(welcome).toHaveCount(0);
+    const widgets = page.getByRole('group', { name: 'Widgets', exact: true });
+    await expect(widgets.getByRole('heading')).toHaveText(['Latest notes']);
+    await page.getByRole('button', { name: 'Customize', exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Add back' }).press('Enter');
+    await expect(widgets.getByRole('heading')).toHaveText(['Next tasks', 'Latest notes']);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
     await nav.getByRole('button', { name: 'Tasks', exact: true }).click();
     const permission = page.getByRole('checkbox', { name: 'Change tasks' });
     const task = page.getByRole('checkbox', { name: '<b>Buy apples</b> & oranges' });

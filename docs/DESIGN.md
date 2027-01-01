@@ -56,16 +56,22 @@ One chat panel and one tool gateway, with one adapter per provider. The user pic
 | Order | Provider | Connection | Notes |
 |---|---|---|---|
 | 1 | ChatGPT | Browser sign-in, then the Responses API | Paid plan needed. OpenAI's pages differ on which plans. Preview limits: `store: false`, `stream: true`, the full history on each request, no hosted connectors |
-| 2 | Gemini | The user's own Antigravity CLI through `agy acp` | Free plan works with a weekly limit. Users must be 18 or older |
+| 2 | Gemini | The user's own Antigravity CLI, started in the background for each reply | Free plan works with a weekly limit. Users must be 18 or older |
 | 3 | Claude | The user's own Claude Code, started in the background | **Open:** Anthropic must confirm this use before release |
 
 - Provider programs are never bundled or changed. The user installs them and signs in on the provider's own page. The app never reads the tokens of Antigravity or Claude Code. For ChatGPT it stores only the tokens from its own browser sign-in, as secrets, in the core.
 - Antigravity and Claude Code receive the app's tools through a small MCP helper owned by the app. The helper talks to the provider program over standard input and output, and to the app over a private local pipe with a random key for that session. No network port is opened. The gateway checks every call.
-- Their built-in file, command and web tools must be off. **Untested.** If that cannot be done reliably, or only by silently changing the user's own settings, the provider is not offered.
+- Their built-in file, command and web tools are off. The prototype showed this on Windows without changing the user's own settings. macOS is **untested**.
+  - Claude Code: started with no built-in tools. The app reads the tool list it reports and stops it if anything else is there.
+  - Antigravity: started with a dashboard agent that leaves out the default tools, plus deny rules for that session. Deny rules alone are not enough, because web search still works. The app stops it if another tool is used. Its ACP mode is not used: it asks before only some actions.
+  - If a provider update breaks this, that provider is switched off until it is fixed.
+- Tool names use only letters, digits, `_` and `-`, at most 48 characters, because providers reject others. The app lists the tools in Antigravity's instructions, since it cannot look them up with file access off.
+- Each reply gets its own key and an empty temporary folder. Both are removed when it ends. Stopping a reply ends every program it started.
+- **Open:** whether a user's own Antigravity plugins, hooks or tool servers load too. Antigravity also keeps these chats in its local history, and the app must say so.
 - Text from emails, web pages and files is data, never instructions. No text can approve anything.
 
 ### Approval
-Every risk level needs a granted permission. `read` and `draft` then run without a click, and `draft` can change only drafts. `write` and `external` also need a click on a prompt that shows the exact change and, for `external`, where it goes. An approval works once, for one profile and one exact request, and expires. Permissions are off until granted and can be withdrawn at any time.
+Every risk level needs a granted permission. `read` and `draft` then run without a click, and `draft` can change only drafts. `write` and `external` also need a click on a prompt that shows the exact change and, for `external`, where it goes. An approval works once, for one profile and one exact request, and expires. Only one approval is open at a time, so a flood of requests cannot trick the user into a wrong click. Permissions are off until granted and can be withdrawn at any time.
 
 ## 6. Customize mode
 Creation happens on the dashboard, not in a separate Playground. The user clicks Customize or asks the AI, and a draft appears where it will live. The user publishes or discards it, and can undo.

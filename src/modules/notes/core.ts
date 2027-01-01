@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from '../../shared/database.ts';
 import type { Handlers } from '../../shared/modules.ts';
+import { literalSearch, type SearchContribution } from '../../shared/search.ts';
 import type operations from './contracts.ts';
 
 export const migrations = [
@@ -25,6 +26,24 @@ function nextTimestamp(database: Database, floor?: string): string {
   const ms = Number.isFinite(base) && now <= base ? base + 1 : now;
   return new Date(ms).toISOString();
 }
+
+export const search: SearchContribution = (query, limit, database) => {
+  const match = literalSearch(query);
+  const rows = database.prepare('SELECT id, title, body FROM notes_items ORDER BY updated_at DESC, id DESC');
+  const hits = [];
+  for (const row of rows.all()) {
+    const title = String(row.title);
+    const body = String(row.body);
+    // Match the original text so case conversion cannot shift excerpt offsets.
+    const found = match.exec(body);
+    if (!found && !match.test(title)) continue;
+    const before = found ? Array.from(body.slice(0, found.index)).slice(-45) : [];
+    const fromMatch = Array.from(body.slice(found?.index ?? 0)).slice(0, 180 - before.length);
+    hits.push({ id: String(row.id), title, excerpt: before.concat(fromMatch).join('') });
+    if (hits.length >= limit) break;
+  }
+  return hits;
+};
 
 export default {
   'notes.list': (_, { database }) => database

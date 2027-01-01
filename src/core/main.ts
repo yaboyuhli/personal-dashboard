@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, session, type IpcMainInvokeEvent } from 'electron';
-import { migrations, operations, operationLabels, permissionLabels } from '../generated/core.ts';
+import { migrations, operations, operationLabels, permissionLabels, searches } from '../generated/core.ts';
 import {
-  accessChannels, approvalChanged, callChannel, dataChanged, profileChannels, unsavedChannel, welcomeChannel,
+  accessChannels, approvalChanged, callChannel, dataChanged, profileChannels, searchChannel, unsavedChannel, welcomeChannel,
   type CallResult,
 } from '../shared/bridge.ts';
 import { Profiles } from './profiles.ts';
@@ -74,6 +74,7 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       }
 
       register(callChannel, (token, name, input) => profiles.call(operations, token, name, input));
+      register(searchChannel, (token, query) => profiles.search(searches, token, query));
       register(profileChannels.list, () => ({ ok: true, value: profiles.list() }));
       register(profileChannels.create, (token, name) => profiles.create(token, name));
       register(profileChannels.switch, (token, id) => profiles.switch(token, id));

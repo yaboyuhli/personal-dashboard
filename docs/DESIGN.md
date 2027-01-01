@@ -42,6 +42,8 @@ A module may contribute any of these, all optional:
 - A module owns its tables, named `<id>_*`.
 - The build fails on duplicate ids, undeclared permissions or forbidden imports.
 
+Modules can export a core search contribution, which the generated registry discovers. Window search validates the trimmed query and each module's results, uses only the active profile's database, and returns up to 20 results per module with an indication of partial failure. The shell groups results by module and passes the selected item ID to the page after checking for unsaved changes.
+
 ### Changes
 
 After a successful draft, write or external operation from the window or AI gateway, core sends a `data-changed` event with only the module ID. It groups changes within one event-loop turn by module and only sends for the active profile. Pages can refresh when their module changes or the window becomes visible. Returning to a page shows its last data at once. They keep showing the current data during refresh and report errors alongside it. Equal results leave the view unchanged, and late results from superseded requests or closed pages are discarded.

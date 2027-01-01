@@ -17,12 +17,13 @@ try {
 import type { ComponentType } from 'react';
 import type { WidgetContribution } from '../window/widget.ts';
 
-const entries: { default: ComponentType<{ token: string }>; widgets?: readonly WidgetContribution[] }[] =
+type PageProps = { token: string; itemId?: string };
+const entries: { default: ComponentType<PageProps>; widgets?: readonly WidgetContribution[] }[] =
   [${modules.map((_, index) => `ui${index}`).join(', ')}];
 
 export const modules: {
   manifest: { id: string; navigation: number; translations: { en: Record<string, string> } };
-  Page: ComponentType<{ token: string }>;
+  Page: ComponentType<PageProps>;
   widgets: readonly WidgetContribution[];
 }[] = [
 ${modules.map((_, index) => `  { manifest: manifest${index}, Page: entries[${index}].default, widgets: entries[${index}].widgets ?? [] },`).join('\n')}
@@ -33,6 +34,7 @@ modules.sort((a, b) => a.manifest.navigation - b.manifest.navigation);
   await writeFile(new URL('core.ts', directory), `${imports(['contracts', 'core'])}
 import { register } from '../shared/modules.ts';
 import type { Migrations } from '../core/profiles.ts';
+import type { SearchContribution } from '../shared/search.ts';
 
 export const permissionLabels: ReadonlyMap<string, string> = new Map(${JSON.stringify(
   modules.flatMap(({ data }) => Object.entries(data.permissions)
@@ -43,8 +45,14 @@ export const operationLabels: ReadonlyMap<string, string> = new Map(${JSON.strin
     .filter(([name]) => name.startsWith(data.id + '.'))),
 )});
 
-const coreEntries: { default: unknown; migrations?: readonly string[] }[] = [${modules.map((_, index) => `core${index}`).join(', ')}];
-export const migrations: Migrations[] = [${modules.map(module => JSON.stringify(module.data.id)).join(', ')}]
+const coreEntries: { default: unknown; migrations?: readonly string[]; search?: SearchContribution }[] =
+  [${modules.map((_, index) => `core${index}`).join(', ')}];
+const ids = [${modules.map(module => JSON.stringify(module.data.id)).join(', ')}];
+export const searches = ids.flatMap((id, index) => {
+  const search = coreEntries[index].search;
+  return search ? [{ id, search }] : [];
+});
+export const migrations: Migrations[] = ids
   .map((id, index) => ({ id, migrations: coreEntries[index].migrations ?? [] }));
 
 const entries = [

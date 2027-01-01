@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { ActiveProfile, CallResult, ErrorCode, PendingApproval, Permission, Profile } from '../shared/bridge.ts';
 import type { Database } from '../shared/database.ts';
 import type { RegisteredOperation } from '../shared/modules.ts';
+import { searchQueryLimit, type SearchContribution, type SearchResults } from '../shared/search.ts';
 import { moduleDatabase, openDatabase } from './database.ts';
 import { gateway } from './gateway.ts';
 import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
@@ -17,6 +18,13 @@ const metadata = z.strictObject({ name: nameSchema });
 const lastProfile = z.strictObject({ id: uuid, failed: z.boolean() });
 const changed = { ok: false, code: 'PROFILE_CHANGED' } as const;
 const invalid = { ok: false, code: 'INVALID_INPUT' } as const;
+const searchLimit = 20;
+const searchQuery = z.string().trim().min(1).max(searchQueryLimit);
+const searchItems = z.array(z.strictObject({
+  id: z.string().regex(/\S/),
+  title: z.string().regex(/\S/),
+  excerpt: z.string(),
+}));
 
 export type Migrations = { id: string; migrations: readonly string[] };
 
@@ -305,6 +313,31 @@ export class Profiles {
 
   private session(token: unknown) {
     return !this.queue && !this.closing && this.active?.token === token ? this.active : null;
+  }
+
+  async search(contributions: readonly { id: string; search: SearchContribution }[],
+    token: unknown, input: unknown): Promise<CallResult<SearchResults>> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const query = searchQuery.safeParse(input);
+    if (!query.success) return invalid;
+
+    const groups = await Promise.all(contributions.map(async ({ id, search }) => {
+      try {
+        const database = session.databases.get(id);
+        if (!database) throw new Error('Missing module database');
+        const output = await search(query.data, searchLimit, database);
+        const items = searchItems.parse(Array.isArray(output) ? output.slice(0, searchLimit) : output);
+        return items.map(item => ({ ...item, moduleId: id }));
+      } catch {
+        return null;
+      }
+    }));
+    if (this.session(token) !== session) return changed;
+    return { ok: true, value: {
+      hits: groups.flatMap(group => group ?? []),
+      incomplete: groups.some(group => group === null),
+    } };
   }
 
   welcome(token: unknown, now = new Date()): CallResult<boolean> {

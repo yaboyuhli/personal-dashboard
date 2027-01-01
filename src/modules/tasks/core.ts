@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Handlers } from '../../shared/modules.ts';
+import { literalSearch, type SearchContribution } from '../../shared/search.ts';
 import type operations from './contracts.ts';
 
 export const migrations = [
@@ -10,6 +11,19 @@ export const migrations = [
     created_at TEXT NOT NULL
   ) STRICT`,
 ];
+
+export const search: SearchContribution = (query, limit, database) => {
+  const match = literalSearch(query);
+  const rows = database.prepare('SELECT id, title FROM tasks_items ORDER BY created_at, id');
+  const hits = [];
+  for (const row of rows.all()) {
+    const title = String(row.title);
+    if (!match.test(title)) continue;
+    hits.push({ id: String(row.id), title, excerpt: '' });
+    if (hits.length >= limit) break;
+  }
+  return hits;
+};
 
 export default {
   'tasks.list': (_, { database }) => database

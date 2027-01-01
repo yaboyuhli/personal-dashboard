@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import type { Database } from './database.ts';
+import { iconNames } from './icons.ts';
 
 export const manifestSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9]*$/),
   navigation: z.number().int(),
+  icon: z.enum(iconNames),
   permissions: z.record(z.string(), z.string().trim().min(1)),
   translations: z.object({
     en: z.record(z.string(), z.string().trim().min(1)),

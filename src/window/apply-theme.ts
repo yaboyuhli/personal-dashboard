@@ -1,4 +1,4 @@
-import { renderColors, fontStacks, suggestColor, themeSchema, type Mode, type Theme } from '../shared/themes.ts';
+import { renderColors, fontStacks, pageGlow, suggestColor, themeSchema, type Mode, type Theme } from '../shared/themes.ts';
 import { calmTokens } from './calm-tokens.ts';
 
 export function applyTheme(input: Theme, mode: Mode, calm: boolean) {
@@ -60,6 +60,10 @@ export function applyTheme(input: Theme, mode: Mode, calm: boolean) {
     '--theme-radius': `${theme.radius}px`,
     '--font-sans': fontStacks[theme.textFont],
     '--font-heading': fontStacks[theme.headingFont],
+    '--page-glow': tint(p.glow, pageGlow(p, theme.glow, [p.text, c.muted, c.link])),
+    '--heading-weight': theme.headingFont === 'elegant' ? '400' : '600',
+    '--heading-scale': theme.headingFont === 'elegant' ? '1.15' : '1',
+    '--heading-spacing': theme.headingFont === 'elegant' ? '0' : '-0.015em',
     '--theme-link': c.link,
     '--field-border': field,
     '--focus-ring-color': ring,

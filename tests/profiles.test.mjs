@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { moduleDatabase } from '../src/core/database.ts';
 import { Profiles } from '../src/core/profiles.ts';
 import { changeHomeWidget, defaultHomeLayout, mergeHomeLayout, setHomeWidgetHidden } from '../src/shared/home-layout.ts';
-import { builtInThemes, checkReadability, contrast, defaultThemes, suggestColor } from '../src/shared/themes.ts';
+import { builtInThemes, checkReadability, contrast, defaultThemes, pageGlow, suggestColor } from '../src/shared/themes.ts';
 
 test('profile preferences upgrade, validate, and stay with their profile', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
@@ -36,17 +36,25 @@ test('profile preferences upgrade, validate, and stay with their profile', async
   const opened = await profiles.switch(null, created.value.id);
   assert.equal(opened.ok, true);
   const { token } = opened.value;
-  const defaults = { ok: true, value: { appearance: 'system', startPage: 'home' } };
-  const preferences = { appearance: 'dark', startPage: 'module:removed' };
+  const defaults = { ok: true, value: { appearance: 'system', startPage: 'home', motion: 'calm' } };
+  const preferences = { appearance: 'dark', startPage: 'module:removed', motion: 'lively' };
   const invalid = { ok: false, code: 'INVALID_INPUT' };
   assert.deepEqual(profiles.readPreferences(token), defaults);
   for (const input of [
     { ...preferences, appearance: 'auto' }, { ...preferences, startPage: 'settings' },
-    { ...preferences, extra: true }, { appearance: 'dark' },
+    { ...preferences, motion: 'fast' }, { ...preferences, extra: true }, { appearance: 'dark' },
   ]) assert.deepEqual(profiles.savePreferences(token, input), invalid);
   assert.deepEqual(await profiles.create(token, 'Invalid', { ...preferences, startPage: 'settings' }), invalid);
+  assert.deepEqual(await profiles.create(token, 'Invalid', { ...preferences, motion: 'fast' }), invalid);
   assert.deepEqual(profiles.savePreferences(token, preferences), { ok: true, value: null });
   assert.deepEqual(profiles.readPreferences(token), { ok: true, value: preferences });
+
+  const legacy = new DatabaseSync(file);
+  legacy.prepare('UPDATE core_preferences SET preferences = ?').run('{"appearance":"dark","startPage":"home"}');
+  legacy.close();
+  assert.deepEqual(profiles.readPreferences(token), {
+    ok: true, value: { appearance: 'dark', startPage: 'home', motion: 'calm' },
+  });
 
   const lastFile = join(root, 'last-profile.json');
   const savedLast = readFileSync(lastFile);
@@ -140,9 +148,12 @@ test('themes upgrade, validate, stay with their profile, and check readability',
   assert.equal(reopened.ok, true);
   assert.deepEqual(profiles.readThemes(reopened.value.token), defaults);
   assert.deepEqual(profiles.readPreferences(reopened.value.token), {
-    ok: true, value: { appearance: 'dark', startPage: 'home' },
+    ok: true, value: { appearance: 'dark', startPage: 'home', motion: 'calm' },
   });
   for (const { id, theme } of builtInThemes) assert.deepEqual(checkReadability(theme, id === 'calm'), []);
+  const plain = { background: '#ffffff', card: '#ffffff', text: '#000000', accent: '#000000', glow: '#000000' };
+  assert.equal(pageGlow(plain, 100, ['#000000']), 16);
+  assert.ok(pageGlow(plain, 100, ['#767676']) < 2);
   const suggestion = suggestColor('#cccccc', ['#ffffff']);
   assert.ok(suggestion && contrast(suggestion, '#ffffff') >= 4.5);
 });

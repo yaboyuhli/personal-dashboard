@@ -32,13 +32,22 @@
   }
 
   .workspace main {
-    padding-inline: var(--space-2);
+    padding-block: var(--space-4);
+    padding-inline: var(--space-3);
   }
 }
 
 main {
-  padding: var(--space-4);
+  padding: var(--space-6);
   overflow-wrap: anywhere;
+  background-image: radial-gradient(ellipse 65% 22rem at 50% 0%, var(--page-glow), transparent 72%);
+  background-repeat: no-repeat;
+}
+
+@media (forced-colors: active) {
+  main {
+    background-image: none;
+  }
 }
 
 main > section + section {

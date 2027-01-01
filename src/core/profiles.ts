@@ -20,7 +20,7 @@ import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
 import { shouldWelcome } from '../shared/welcome-day.ts';
 import { defaultHomeLayout, homeLayoutSchema, readHomeLayout, type HomeLayout } from '../shared/home-layout.ts';
 import { defaultThemes, themeCollectionSchema, type ThemeCollection } from '../shared/themes.ts';
-import { appearances, defaultPreferences, type ProfilePreferences } from '../shared/profile-preferences.ts';
+import { appearances, defaultPreferences, motions, type ProfilePreferences } from '../shared/profile-preferences.ts';
 
 const uuid = z.uuid();
 const nameSchema = z.string().trim().min(1).max(60);
@@ -54,6 +54,7 @@ const completionInput = z.json();
 const preferences = z.strictObject({
   appearance: z.enum(appearances),
   startPage: z.string().regex(/^(?:home|module:[a-z][a-z0-9]*)$/),
+  motion: z.enum(motions).default('calm'),
 });
 
 function storePreferences(db: DatabaseSync, value: ProfilePreferences) {

@@ -15,6 +15,7 @@ try {
 
   await writeFile(new URL('window.ts', directory), `${imports(['manifest', 'ui'])}
 import type { ComponentType } from 'react';
+import type { IconName } from '../shared/icons.ts';
 import type { WidgetContribution } from '../window/widget.ts';
 
 type PageProps = { token: string; itemId?: string; initialDue?: string };
@@ -22,7 +23,7 @@ const entries: { default: ComponentType<PageProps>; widgets?: readonly WidgetCon
   [${modules.map((_, index) => `ui${index}`).join(', ')}];
 
 export const modules: {
-  manifest: { id: string; navigation: number; translations: { en: Record<string, string> } };
+  manifest: { id: string; navigation: number; icon: IconName; translations: { en: Record<string, string> } };
   Page: ComponentType<PageProps>;
   widgets: readonly WidgetContribution[];
   calendarAdd?: string;

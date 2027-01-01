@@ -64,17 +64,21 @@ function widgetPosition({ x, y, w, h }: HomeLayoutEntry): CSSProperties {
   };
 }
 
-function WidgetCard({ widget, actions, resize, onMove, position, wide }: {
+function WidgetCard({ widget, actions, resize, onMove, position, wide, stagger }: {
   widget: HomeWidget;
   actions?: ReactNode;
   resize?: ReactNode;
   onMove?: (event: PointerEvent<HTMLElement>) => void;
   position: HomeLayoutEntry;
   wide: boolean;
+  stagger?: number;
 }) {
   const headingId = useId();
+  const style: CSSProperties | undefined = wide || stagger !== undefined
+    ? { ...(wide ? widgetPosition(position) : {}), ...(stagger !== undefined ? { '--stagger': stagger } as CSSProperties : {}) }
+    : undefined;
   return (
-    <section className="home-widget" style={wide ? widgetPosition(position) : undefined}
+    <section className="home-widget" style={style} data-enter={stagger !== undefined || undefined}
       data-short={wide && position.h === 1} data-narrow={wide && position.w === 1} aria-labelledby={headingId}>
       <header className="home-widget-header" onPointerDown={onMove} data-movable={!!onMove}>
         <h2 id={headingId} className="home-widget-title">{widget.title}</h2>
@@ -94,6 +98,7 @@ export function Home({ token, name, now, widgets, due }: HomeProps) {
   const [saved, setSaved] = useState<HomeLayout>();
   const [draft, setDraft] = useState<HomeLayout>();
   const [undo, setUndo] = useState<HomeLayout>();
+  const [entering, setEntering] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [announcement, announce] = useState('');
@@ -322,6 +327,7 @@ export function Home({ token, name, now, widgets, due }: HomeProps) {
             <button disabled={!saved || saving} onClick={() => {
               focus.current = '';
               announce('');
+              setEntering(false);
               setDraft(layout);
             }}>{homeText.customize}</button>
             {undo && <button disabled={saving} onClick={() => void save(undo, true)}>{homeText.undo}</button>}
@@ -340,7 +346,7 @@ export function Home({ token, name, now, widgets, due }: HomeProps) {
       ) : (
         <div ref={grid} className="home-grid" data-wide={wide} role="group" aria-label={homeText.widgetsLabel}
           style={wide ? { minBlockSize: gridHeight(rows + (preview ? 8 : 0)) } : undefined}>
-          {visible.map(entry => {
+          {visible.map((entry, index) => {
             const { id } = entry;
             const widget = byId.get(id)!;
             function handle(mode: Handle, icon: string) {
@@ -350,6 +356,7 @@ export function Home({ token, name, now, widgets, due }: HomeProps) {
                 onPointerDown={mode === 'resize' ? event => startDrag(event, id, mode) : undefined}>{icon}</button>;
             }
             return <WidgetCard key={id} widget={widget} position={entry} wide={wide}
+              stagger={entering ? Math.min(index, 5) : undefined}
               onMove={draft && wide && !saving ? event => startDrag(event, id, 'move') : undefined}
               resize={draft && wide && handle('resize', '⤡')}
               actions={draft && <>

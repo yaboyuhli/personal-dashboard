@@ -1,11 +1,17 @@
 import { z } from 'zod';
 import { themeText } from './theme-text.ts';
 
-export const fontStacks = {
-  sans: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-  serif: 'Georgia, Cambria, "Times New Roman", serif',
+export const fontNames = ['sans', 'serif', 'rounded', 'mono', 'elegant', 'clean'] as const;
+export type FontName = typeof fontNames[number];
+const sansStack = "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+const serifStack = 'Georgia, Cambria, "Times New Roman", serif';
+export const fontStacks: Record<FontName, string> = {
+  sans: sansStack,
+  serif: serifStack,
   rounded: 'ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif',
   mono: 'ui-monospace, Consolas, monospace',
+  elegant: `'Instrument Serif', ${serifStack}`,
+  clean: `'Instrument Sans', ${sansStack}`,
 };
 export const modes = ['light', 'dark'] as const;
 export type Mode = typeof modes[number];
@@ -19,8 +25,8 @@ export const themeSchema = z.strictObject({
   name: z.string().trim().min(1).max(40),
   light: palette,
   dark: palette,
-  headingFont: z.enum(['sans', 'serif', 'rounded', 'mono']),
-  textFont: z.enum(['sans', 'serif', 'rounded', 'mono']),
+  headingFont: z.enum(fontNames),
+  textFont: z.enum(fontNames),
   radius: z.number().int().min(0).max(radiusLimit),
   glow: z.number().int().min(0).max(glowLimit),
 });
@@ -51,7 +57,7 @@ export const builtInThemes = [
     colors('#0e1018', '#161925', '#eef0f8', '#8fa2ff', '#b79cff'), 'sans', 'sans', 10, 16) },
   { id: 'plum', theme: preset(themeText.presets.plum,
     colors('#faf1f7', '#fffaff', '#341b30', '#883868', '#b8539b'),
-    colors('#211020', '#321a31', '#faeaf5', '#f2a9d4', '#d36bb9'), 'serif', 'sans', 14, 14) },
+    colors('#211020', '#321a31', '#faeaf5', '#f2a9d4', '#d36bb9'), 'elegant', 'clean', 14, 14) },
   { id: 'forest', theme: preset(themeText.presets.forest,
     colors('#edf5ec', '#f8fdf6', '#183526', '#286243', '#439d60'),
     colors('#10221b', '#1b3025', '#e3f4e8', '#8bdaa8', '#4daa75'), 'rounded', 'sans', 20, 8) },
@@ -72,6 +78,13 @@ function mix(first: string, second: string, amount: number) {
   const target = channels(second);
   return '#' + channels(first).map((value, index) =>
     Math.round(value + (target[index] - value) * amount).toString(16).padStart(2, '0')).join('');
+}
+
+// The glow sits behind page text, so it may only be as strong as that text allows.
+export function pageGlow(p: Palette, strength: number, texts: readonly string[]) {
+  let amount = Math.min(strength, 16);
+  while (amount > 0 && texts.some(text => contrast(text, mix(p.background, p.glow, amount / 100)) < 4.5)) amount--;
+  return amount;
 }
 
 function luminance(hex: string) {

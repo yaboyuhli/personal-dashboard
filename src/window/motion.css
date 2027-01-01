@@ -1,0 +1,284 @@
+/* CSS-only motion driven by data-motion on the document element. */
+
+:root,
+:root[data-motion='calm'] {
+  --motion-fast: 140ms;
+  --motion-normal: 220ms;
+  --motion-slow: 220ms;
+  --motion-distance: 6px;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-stagger: 32ms;
+}
+
+:root[data-motion='lively'] {
+  --motion-fast: 180ms;
+  --motion-normal: 300ms;
+  --motion-slow: 260ms;
+  --motion-distance: 10px;
+  --motion-ease: linear(
+    0, 0.012, 0.048 2.4%, 0.18 6.4%, 0.52 13.5%, 0.84 20.5%,
+    0.985 25.4%, 1.038 29.8%, 1.044 33.4%, 1.028 40%,
+    1.006 49.5%, 0.996 60%, 1.001 76%, 1
+  );
+  --motion-stagger: 26ms;
+}
+
+:root[data-motion='off'] {
+  --motion-fast: 0ms;
+  --motion-normal: 0ms;
+  --motion-slow: 0ms;
+  --motion-distance: 0px;
+  --motion-ease: linear;
+  --motion-stagger: 0ms;
+}
+
+/* Page entrance */
+.page-view {
+  animation: page-enter var(--motion-normal) var(--motion-ease) backwards;
+}
+
+/* Dragging measures the grid, so nothing around it may still be moving. */
+.page-view:has(.home-widget-header[data-movable='true']) {
+  animation: none;
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance));
+  }
+}
+
+/* Home widget stagger on initial open */
+.home-widget[data-enter='true'] {
+  animation: widget-enter var(--motion-slow) var(--motion-ease) backwards;
+  animation-delay: calc(var(--stagger, 0) * var(--motion-stagger));
+}
+
+@keyframes widget-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance));
+  }
+}
+
+/* Gliding navigation highlight via CSS anchor positioning */
+nav {
+  position: relative;
+}
+
+nav ul button {
+  position: relative;
+  z-index: 1;
+}
+
+nav ul button[aria-current='page'] {
+  anchor-name: --nav-active;
+}
+
+.nav-highlight {
+  position: absolute;
+  z-index: 0;
+  position-anchor: --nav-active;
+  top: anchor(top);
+  left: anchor(left);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  border-radius: var(--radius-md);
+  background-color: var(--accent-soft);
+  border: 1px solid var(--border-subtle);
+  pointer-events: none;
+  transition:
+    top var(--motion-normal) var(--motion-ease),
+    left var(--motion-normal) var(--motion-ease),
+    width var(--motion-normal) var(--motion-ease),
+    height var(--motion-normal) var(--motion-ease);
+}
+
+/* Dialogs */
+dialog {
+  opacity: 0;
+  transform: translateY(var(--motion-distance));
+  transition:
+    opacity var(--motion-normal) var(--motion-ease),
+    transform var(--motion-normal) var(--motion-ease),
+    overlay var(--motion-normal) var(--motion-ease) allow-discrete,
+    display var(--motion-normal) var(--motion-ease) allow-discrete;
+}
+
+dialog[open] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: translateY(var(--motion-distance));
+  }
+}
+
+dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity var(--motion-normal) var(--motion-ease),
+    overlay var(--motion-normal) var(--motion-ease) allow-discrete,
+    display var(--motion-normal) var(--motion-ease) allow-discrete;
+}
+
+dialog[open]::backdrop {
+  opacity: 1;
+}
+
+@starting-style {
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+/* Assistant panel: only its entrance moves, because the page takes its column back at once. */
+.chat-panel {
+  transition:
+    opacity var(--motion-normal) var(--motion-ease),
+    transform var(--motion-normal) var(--motion-ease);
+}
+
+@starting-style {
+  .chat-panel:not([hidden]) {
+    opacity: 0;
+    transform: translateX(var(--motion-distance));
+  }
+}
+
+/* Due reminder bar */
+.due-message {
+  transition:
+    opacity var(--motion-normal) var(--motion-ease),
+    transform var(--motion-normal) var(--motion-ease);
+}
+
+.due-message[data-visible='false'] {
+  opacity: 0;
+  transform: translateY(var(--motion-distance));
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.due-message[data-visible='true'] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Button press */
+button {
+  transition:
+    transform var(--motion-fast) var(--motion-ease),
+    background-color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Checkbox tick draw */
+input[type='checkbox'] {
+  position: relative;
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  background-color: var(--surface-card);
+  border: 1px solid var(--field-border);
+  box-shadow: none;
+  border-radius: min(var(--radius-sm), 0.3rem);
+  transition:
+    background-color var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease);
+}
+
+input[type='checkbox']::after {
+  content: '';
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  background-color: var(--text-on-accent);
+  clip-path: polygon(14% 52%, 0% 66%, 38% 100%, 100% 24%, 86% 10%, 38% 72%);
+  transform: scale(0.6);
+  opacity: 0;
+  transition:
+    transform var(--motion-fast) var(--motion-ease),
+    opacity var(--motion-fast) var(--motion-ease);
+}
+
+input[type='checkbox']:checked {
+  background-color: var(--accent);
+  border-color: var(--accent);
+}
+
+input[type='checkbox']:checked::after {
+  transform: scale(1);
+  opacity: 1;
+}
+
+/* New chat messages */
+.chat-message:nth-last-child(-n + 2) {
+  animation: message-enter var(--motion-normal) var(--motion-ease) backwards;
+}
+
+@keyframes message-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance));
+  }
+}
+
+/* Off setting and system reduced motion show the end state at once */
+:root[data-motion='off'] .page-view,
+:root[data-motion='off'] .home-widget[data-enter='true'],
+:root[data-motion='off'] .chat-message:nth-last-child(-n + 2) {
+  animation: none;
+}
+
+:root[data-motion='off'] .nav-highlight,
+:root[data-motion='off'] dialog,
+:root[data-motion='off'] dialog::backdrop,
+:root[data-motion='off'] .chat-panel,
+:root[data-motion='off'] .due-message,
+:root[data-motion='off'] button,
+:root[data-motion='off'] input[type='checkbox'],
+:root[data-motion='off'] input[type='checkbox']::after {
+  transition-duration: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  :root[data-motion] {
+    --motion-fast: 0ms;
+    --motion-normal: 0ms;
+    --motion-slow: 0ms;
+    --motion-distance: 0px;
+    --motion-ease: linear;
+    --motion-stagger: 0ms;
+  }
+
+  .page-view,
+  .home-widget[data-enter='true'],
+  .chat-message:nth-last-child(-n + 2) {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .nav-highlight {
+    display: none;
+  }
+
+  input[type='checkbox'] {
+    appearance: auto;
+  }
+
+  input[type='checkbox']::after {
+    display: none;
+  }
+}

@@ -1,3 +1,4 @@
 import { defineConfig } from '@playwright/test';
 
-export default defineConfig({ testDir: 'tests' });
+// App windows take focus from each other, so only one may be open at a time.
+export default defineConfig({ testDir: 'tests', workers: 1 });

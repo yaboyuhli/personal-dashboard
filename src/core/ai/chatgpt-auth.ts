@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { env } from 'node:process'; // The build replaces the global process.env with an empty object.
 import { z } from 'zod';
 
 import { ChatError } from './provider.ts';
@@ -34,7 +35,7 @@ const saved = z.object({
 const random = () => randomBytes(32).toString('base64url');
 
 export function base(packaged: boolean, name: string, fallback: string) {
-  const override = process.env[name];
+  const override = env[name];
   if (packaged || !override) return fallback;
   const url = new URL(override);
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' ||

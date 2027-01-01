@@ -87,6 +87,7 @@ One chat panel and one tool gateway, with one adapter per provider. The user pic
 - ChatGPT credentials are stored atomically in the profile's encrypted `secrets.bin`. With secure storage unavailable, credentials stay in memory until the app closes and the status reports it. Unreadable credentials are set aside on reconnect.
 - ChatGPT asks the profile gateway for tools at the start of each reply. It processes at most five tool rounds, with two minutes per round excluding time waiting for approval. A message can contain up to 20,000 characters. Overlong history requires a new conversation.
 - Test origins are accepted only in unpackaged builds and only on HTTP loopback at `127.0.0.1`.
+- The non-modal Assistant panel sits at the end side of the workspace (covering the page area under 60rem) and stays mounted while the profile is open. Replies render as plain text, and an unsent message counts as unsaved only when closing the app or switching profiles.
 
 ### Approval
 Every risk level needs a granted permission. `read` and `draft` then run without a click, and `draft` can change only drafts. `write` and `external` also need a click on a prompt that shows the exact change and, for `external`, where it goes. An approval works once, for one profile and one exact request, and expires. Only one approval is open at a time, so a flood of requests cannot trick the user into a wrong click. Permissions are off until granted and can be withdrawn at any time.

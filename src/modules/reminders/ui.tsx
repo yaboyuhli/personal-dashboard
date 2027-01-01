@@ -14,6 +14,7 @@ export default function RemindersPage({ token, itemId, initialDue }: { token: st
   const [editing, setEditing] = useState<Reminder>();
   const [title, setTitle] = useState('');
   const [due, setDue] = useState(initialDue ?? '');
+  const [draftDue, setDraftDue] = useState(initialDue ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const field = useRef<HTMLInputElement>(null);
@@ -21,7 +22,7 @@ export default function RemindersPage({ token, itemId, initialDue }: { token: st
   const opened = useRef(false);
   const restore = useRef<string>(undefined);
   const editDue = editing ? localMinute(new Date(editing.due_at)) : '';
-  const dirty = title !== (editing?.title ?? '') || due !== editDue;
+  const dirty = title !== (editing?.title ?? '') || due !== (editing ? editDue : draftDue);
   useUnsaved(dirty);
 
   useLayoutEffect(() => {
@@ -54,6 +55,7 @@ export default function RemindersPage({ token, itemId, initialDue }: { token: st
     setEditing(undefined);
     setTitle('');
     setDue('');
+    setDraftDue('');
     setError('');
   }
 

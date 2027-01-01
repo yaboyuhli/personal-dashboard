@@ -335,8 +335,8 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await existing.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(due).toHaveCount(0);
     await calendar.click();
-    const firstDay = await chooseDay(0);
-    await firstDay.getByRole('button', { name: 'Existing task', exact: true }).click();
+    await (await chooseDay(0)).getByRole('button', { name: 'Add reminder', exact: true }).click().then(() => calendar.click());
+    await (await chooseDay(0)).getByRole('button', { name: 'Existing task', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
     await expect(existing.getByRole('checkbox')).toBeFocused();
     await existing.getByRole('button', { name: 'Change date Existing task', exact: true }).click();

@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { dueFormat, localMinute, readDue } from '../../shared/dates.ts';
 import { useLive } from '../../shared/useLive.ts';
+import { useUnsaved } from '../../window/unsaved.ts';
 import type { WidgetContribution } from '../../window/widget.ts';
 import type { Task } from './contracts.ts';
 import en from './en.ts';
@@ -26,6 +27,8 @@ function TaskList({ token, itemId, initialDue, openOnly = false }: { token: stri
   const tasks = openOnly ? data?.filter(task => !task.done).slice(0, 5) : data;
   const [title, setTitle] = useState('');
   const [due, setDue] = useState(initialDue ?? '');
+  const [draftDue, setDraftDue] = useState(initialDue ?? '');
+  useUnsaved(initialDue !== undefined && (title !== '' || due !== draftDue));
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -84,6 +87,7 @@ function TaskList({ token, itemId, initialDue, openOnly = false }: { token: stri
     if (await change('tasks.add', { title, ...(due_at ? { due_at } : {}) })) {
       setTitle(current => current === title ? '' : current);
       setDue(current => current === due ? '' : current);
+      setDraftDue('');
     }
     setBusy(false);
   }

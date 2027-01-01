@@ -1,3 +1,4 @@
+.calendar-toolbar,
 .calendar-controls,
 .calendar-item-meta {
   display: flex;
@@ -9,10 +10,29 @@
   margin-block-end: var(--space-3);
 }
 
-.calendar-grid {
-  inline-size: 100%;
-  table-layout: fixed;
-  border-spacing: var(--space-1);
+.calendar-toolbar {
+  column-gap: var(--space-4);
+  row-gap: 0;
+}
+
+.calendar-controls button[aria-pressed='true'] {
+  color: var(--text-primary);
+  font-weight: 600;
+  background: var(--accent-soft);
+  border-color: var(--border-subtle);
+}
+
+.calendar-grid,
+.calendar-grid thead,
+.calendar-grid tbody {
+  display: block;
+}
+
+.calendar-grid tr {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin-block-end: var(--space-1);
 }
 
 .calendar-grid th {
@@ -21,8 +41,8 @@
 }
 
 .calendar-grid td {
+  display: flex;
   padding: 0;
-  vertical-align: top;
 }
 
 .calendar-grid button {
@@ -34,6 +54,10 @@
   padding-inline: var(--space-1);
   gap: var(--space-1);
   text-align: center;
+}
+
+.calendar-grid [data-outside-month] button {
+  color: var(--text-secondary);
 }
 
 .calendar-grid button[aria-current] {
@@ -78,8 +102,13 @@
     font-size: var(--text-xs);
   }
 
-  .calendar-preview {
+  .calendar-preview,
+  .calendar-today {
     display: none;
+  }
+
+  .calendar-grid button[aria-current] > :first-child {
+    text-decoration: underline;
   }
 
   .calendar-count {

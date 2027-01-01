@@ -158,18 +158,23 @@ export function Calendar({ token, choose, add }: {
 
   function addOnDay(moduleId: string) {
     const draft = new Date(selected);
-    draft.setHours((new Date().getHours() + 1) % 24, 0, 0, 0);
+    const hour = new Date().getHours();
+    draft.setHours(Math.min(hour + 1, 23), hour === 23 ? 59 : 0, 0, 0);
     add(moduleId, localMinute(draft));
   }
 
   return <>
     <h1>{text.title}</h1>
-    <div className="calendar-controls">
-      <button aria-pressed={view === 'month'} onClick={() => { setView('month'); setCursor(selected); }}>{text.month}</button>
-      <button aria-pressed={view === 'week'} onClick={() => { setView('week'); setCursor(selected); }}>{text.week}</button>
-      <button onClick={() => page(-1)}>{text.previous}</button>
-      <button onClick={() => page(1)}>{text.next}</button>
-      <button onClick={() => select(new Date(today))}>{text.today}</button>
+    <div className="calendar-toolbar">
+      <div className="calendar-controls">
+        <button aria-pressed={view === 'month'} onClick={() => { setView('month'); setCursor(selected); }}>{text.month}</button>
+        <button aria-pressed={view === 'week'} onClick={() => { setView('week'); setCursor(selected); }}>{text.week}</button>
+      </div>
+      <div className="calendar-controls">
+        <button onClick={() => page(-1)}>{text.previous}</button>
+        <button onClick={() => page(1)}>{text.next}</button>
+        <button onClick={() => select(new Date(today))}>{text.today}</button>
+      </div>
     </div>
     <h2 id={heading} aria-live="polite">{title}</h2>
     {failed && <p role="status">{text.failed}</p>}
@@ -178,22 +183,23 @@ export function Calendar({ token, choose, add }: {
       <p>{text.showing(number.format(results.items.length), number.format(results.count))}</p>}
     {!currentRange && !failed && <p role="status">{text.loading}</p>}
     <table className="calendar-grid" role="grid" aria-labelledby={heading}>
-      <thead><tr>{weeks[0].map(value =>
-        <th key={+value} scope="col">{weekday.format(value)}</th>,
+      <thead role="rowgroup"><tr role="row">{weeks[0].map(value =>
+        <th key={+value} scope="col" role="columnheader">{weekday.format(value)}</th>,
       )}</tr></thead>
-      <tbody>{weeks.map(week => <tr key={+week[0]}>{week.map(value => {
+      <tbody role="rowgroup">{weeks.map(week => <tr role="row" key={+week[0]}>{week.map(value => {
         const stamp = +value;
         const items = byDay.get(stamp) ?? [];
         const label = date.format(value);
         const todayLabel = stamp === today ? text.todayDate(label) : label;
         const count = text.items(items.length, number.format(items.length));
         const countId = `${heading}-count-${stamp}`;
-        return <td key={stamp} role="gridcell" aria-selected={stamp === selected}>
+        return <td key={stamp} role="gridcell" aria-selected={stamp === selected}
+          data-outside-month={view === 'month' && value.getMonth() !== current.getMonth() || undefined}>
           <button ref={stamp === cursor ? focusDay : undefined} tabIndex={stamp === cursor ? 0 : -1}
             aria-label={todayLabel} aria-describedby={countId} aria-current={stamp === today ? 'date' : undefined}
             onKeyDown={event => onKey(event, value)} onClick={() => select(value)}>
             <span>{number.format(value.getDate())}</span>
-            {stamp === today && <strong>{text.today}</strong>}
+            {stamp === today && <strong className="calendar-today">{text.today}</strong>}
             {items.length > 0 && <>
               <span className="calendar-count" aria-hidden="true">{number.format(items.length)}</span>
               <span className="calendar-preview" aria-hidden="true">

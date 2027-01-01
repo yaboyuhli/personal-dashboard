@@ -1,5 +1,6 @@
 import { body } from './body.ts';
-import type { Color, Recipe, Shape } from './recipe.ts';
+import type { Color, Condition, Recipe, Shape, Value } from './recipe.ts';
+import { localDay } from './values.ts';
 
 const passiveParts = new Set(['Head', 'Neck', 'Knees']);
 const muscleChoices = [...new Set(body.map(part => part.muscle).filter(name => !passiveParts.has(name)))];
@@ -352,9 +353,83 @@ const focusTimer: Recipe = {
   },
 };
 
+const thisMonth: Condition[] = [{ field: 'day', is: 'this_month' }];
+const spentThisMonth: Value = { calculate: 'sum', of: 'expenses', field: 'amount', where: thisMonth };
+
+const spending: Recipe = {
+  version: 1,
+  title: 'Spending',
+  icon: 'wallet',
+  size: { w: 5, h: 22 },
+  data: [{
+    id: 'expenses',
+    name: 'Expenses',
+    fields: [
+      { id: 'amount', name: 'Amount', type: 'number', unit: '$', required: true },
+      { id: 'category', name: 'Category', type: 'choice', choices: ['Food', 'Home', 'Fun', 'Travel', 'Health', 'Other'], required: true },
+      { id: 'note', name: 'Note', type: 'text' },
+      { id: 'day', name: 'Day', type: 'date', required: true },
+    ],
+    samples: [
+      { amount: 120, category: 'Home', note: 'Electricity', day: 'today' },
+      { amount: 65, category: 'Travel', note: 'Train pass', day: 'today' },
+      { amount: 42, category: 'Food', note: 'Groceries', day: 'today' },
+      { amount: 28, category: 'Fun', note: 'Cinema', day: 'today' },
+    ],
+  }],
+  state: [],
+  view: {
+    part: 'column',
+    gap: 'normal',
+    parts: [
+      { part: 'progress', name: 'Budget this month', value: spentThisMonth, goal: 800, style: 'bar', unit: '$',
+        color: { rules: [{ if: spentThisMonth, is: 'more', than: 800, color: 'danger' }], otherwise: 'accent' } },
+      { part: 'shares', name: 'By category', of: 'expenses', by: 'category', field: 'amount', where: thisMonth, unit: '$' },
+      { part: 'form', to: 'expenses', fields: ['amount', 'category', 'note'], also: { day: 'today' }, button: 'Add' },
+      { part: 'list', of: 'expenses', title: 'category', details: ['amount', 'note'], where: thisMonth, newest_first: true, limit: 5,
+        empty: 'Nothing spent this month.', can_remove: true },
+    ],
+  },
+};
+
+function daysAgo(count: number) {
+  const now = new Date();
+  return localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - count));
+}
+
+const readingLog: Recipe = {
+  version: 1,
+  title: 'Reading Log',
+  icon: 'book',
+  size: { w: 6, h: 17 },
+  data: [{
+    id: 'reading',
+    name: 'Reading',
+    fields: [
+      { id: 'book', name: 'Book', type: 'text', required: true },
+      { id: 'pages', name: 'Pages', type: 'number', unit: 'pages', required: true },
+      { id: 'day', name: 'Day', type: 'date', required: true },
+    ],
+    samples: [[0, 42], [1, 18], [2, 35], [4, 58], [5, 12], [8, 28], [9, 44], [12, 20], [15, 61], [16, 25], [19, 33], [23, 14], [26, 48], [30, 22], [33, 39], [40, 30]]
+      .map(([ago, pages], index) => ({ book: index < 5 ? 'The Secret Garden' : index < 11 ? 'Treasure Island' : 'Little Women', pages, day: daysAgo(ago) })),
+  }],
+  state: [],
+  view: {
+    part: 'column',
+    gap: 'normal',
+    parts: [
+      { part: 'days', name: 'Last half year', of: 'reading', day: 'day', field: 'pages', weeks: 26, unit: 'pages' },
+      { part: 'shares', name: 'By book', of: 'reading', by: 'book', field: 'pages', unit: 'pages' },
+      { part: 'form', to: 'reading', fields: ['book', 'pages'], also: { day: 'today' }, button: 'Log reading' },
+    ],
+  },
+};
+
 export const examples: readonly Recipe[] = [
   workoutMuscles,
   habitWeek,
   moodGarden,
   focusTimer,
+  spending,
+  readingLog,
 ];

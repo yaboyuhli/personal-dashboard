@@ -2,6 +2,7 @@ import type { ChatCode, ChatEvent, ChatReply, ChatSessionStatus } from './chat.t
 import type { CalendarRange, CalendarResults } from './calendar.ts';
 import type { DueResults } from './notifications.ts';
 import type { SearchResults } from './search.ts';
+import type { UpdateStatus } from './updates.ts';
 import type { AssistantSettings } from './assistant.ts';
 import type { Theme, ThemeCollection } from './themes.ts';
 import type { ProfilePreferences } from './profile-preferences.ts';
@@ -33,6 +34,9 @@ export const welcomeChannel = 'dashboard:welcome';
 export const homeLayoutChannels = {
   read: 'dashboard:home-layout:read',
   save: 'dashboard:home-layout:save',
+} as const;
+export const updateChannels = {
+  start: 'updates:start', check: 'updates:check', automatic: 'updates:automatic', open: 'updates:open',
 } as const;
 export const assistantChannels = { read: 'assistant:read', save: 'assistant:save' } as const;
 export const themeChannels = { read: 'themes:read', save: 'themes:save', draft: 'themes:draft', decide: 'themes:decide' } as const;
@@ -89,6 +93,10 @@ export interface Dashboard {
   saveHomeLayout(token: string, layout: HomeLayout): Promise<CallResult<null>>;
   readThemes(token: string): Promise<CallResult<ThemeCollection>>;
   saveThemes(token: string, themes: ThemeCollection): Promise<CallResult<null>>;
+  updatesAtStart(): Promise<CallResult<UpdateStatus>>;
+  checkForUpdates(): Promise<CallResult<UpdateStatus>>;
+  setAutomaticUpdateCheck(automatic: boolean): Promise<CallResult<UpdateStatus>>;
+  openUpdatePage(): Promise<CallResult<null>>;
   readAssistant(token: string): Promise<CallResult<AssistantSettings>>;
   saveAssistant(token: string, settings: AssistantSettings): Promise<CallResult<AssistantSettings>>;
   readThemeDraft(token: string): Promise<CallResult<Theme | null>>;

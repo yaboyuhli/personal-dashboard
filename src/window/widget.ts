@@ -15,6 +15,8 @@ export type LiveWidget = {
   title: string;
   icon: IconName;
   size: { w: number; h: number };
+  card?: false;
+  titleDefault?: false;
   Widget: ComponentType<{ token: string }>;
 };
 

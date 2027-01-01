@@ -220,7 +220,7 @@ const moodGarden: Recipe = {
   version: 1,
   title: 'Mood Garden',
   icon: 'sun',
-  size: { w: 5, h: 20 },
+  size: { w: 5, h: 21 },
   data: [{
     id: 'moods',
     name: 'Mood entries',

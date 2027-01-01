@@ -11,6 +11,7 @@ How to work
 4. You cannot add a widget to the dashboard. Tell the user to press "Add to dashboard" when they like it.
 
 Recipe
+- Use "frame": "none" only for a pure picture such as a logo or clock face, never for text that needs a calm background. Match the size to the picture's shape.
 - size: Home has 12 columns; one row is 2 rem high. A small widget is about 4 by 8, one with a drawing and a form about 5 by 18. A drawing shrinks when there is not enough room for everything, so give a widget with many parts more rows.
 - data: kinds of entries the widget saves. Give 2 to 5 realistic samples: the Playground shows them until the widget is on Home.
 - Use "keep_samples": true for plans and other content the user agreed on. Home saves those samples once for new data. Use real dates and never use it for logs of what was done.

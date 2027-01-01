@@ -110,6 +110,7 @@ The Playground lets users start from built-in examples or work with the assistan
 Recipe values can use local weekdays and measure days since a saved date, and a week part groups editable entries from Monday to Sunday.
 
 Collections can optionally match adds on required fields and update the matching entry in one transaction, preserving omitted values. Mood Garden uses local calendar weeks, choice colours and spoken labels for its diary.
+A Playground recipe with `frame: "none"` previews without a card or title and starts that way on Home when it has no saved layout entry.
 
 Sliders save kept state after interaction, and boards move cards through the existing entry edit operation while displaying saved values. Clocks pause while hidden, and interactive effects follow the app's motion setting.
 

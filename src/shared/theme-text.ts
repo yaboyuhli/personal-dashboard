@@ -24,7 +24,7 @@ export const themeText = {
     rain: 'Rain',
     stars: 'Stars',
     bubbles: 'Bubbles',
-    petals: 'Petals',
+    petals: 'Petals', code: 'Falling code',
     custom: 'Custom',
   },
   headingFont: 'Heading font',

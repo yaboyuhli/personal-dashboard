@@ -19,7 +19,7 @@ Recipe
 Values
 - A value is fixed, {"state": id}, {"count": data, "where": [...]} or {"calculate": "sum", "of": data, "field": field, "where": [...]}.
 - A text can be a list of values that are joined, for example ["Total: ", {"count": "sets"}].
-- "today", "this_week" and "this_month" in a condition compare a date field with the current day, week or month. In values of add_entry, the word "today" in a date field becomes the current day.
+- "today", "this_week" and "this_month" in a condition compare a date field with the current day, calendar week or month. "last_days" with the value 7 means today and the six days before. In values of add_entry, the word "today" in a date field becomes the current day.
 - A form can save more than the user types: "also" gives the other fields a value, such as {"muscle": {"state": "picked"}, "day": "today"}. Ask only for what the user alone knows.
 
 Lists
@@ -40,6 +40,7 @@ Drawings
 
 Style
 - Prefer theme colours (accent, glow, text, muted, card, subtle, shade, danger), so the widget fits every theme. Use fixed colours only when the colour itself matters.
+- Words on a shape filled with "accent" or "danger" need the fill "on_accent" to be readable, with the same rules as the shape when its colour changes.
 - "shade" is for shapes that are clearly visible but not active; "subtle" is hardly visible on a card, so never use it for something that can be pressed.
 - Short names, no explanations inside the widget, and no more than one title.`;
 

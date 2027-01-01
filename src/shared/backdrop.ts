@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const backdropShapes = [
-  'flame', 'aurora', 'wave', 'glow', 'dot', 'streak', 'flake', 'petal', 'bubble', 'star', 'ember',
+  'flame', 'aurora', 'wave', 'glow', 'dot', 'streak', 'flake', 'petal', 'bubble', 'star', 'ember', 'code',
 ] as const;
 export type BackdropShape = typeof backdropShapes[number];
 // These fill the window's width as one moving field instead of single pieces.
@@ -55,7 +55,7 @@ export const backdropSchema = z.strictObject({
 export type BackdropLayer = z.infer<typeof backdropLayerSchema>;
 export type Backdrop = z.infer<typeof backdropSchema>;
 
-export const backdropPresetNames = ['fire', 'aurora', 'waves', 'snow', 'rain', 'stars', 'bubbles', 'petals'] as const;
+export const backdropPresetNames = ['fire', 'aurora', 'waves', 'snow', 'rain', 'stars', 'bubbles', 'petals', 'code'] as const;
 export type BackdropPresetName = typeof backdropPresetNames[number];
 
 export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
@@ -302,6 +302,19 @@ export const backdropPresets: Record<BackdropPresetName, Backdrop> = {
         fade: 'in_out',
         grow: 10,
         blend: 'normal',
+      },
+    ],
+  }),
+  code: backdropSchema.parse({
+    strength: 75,
+    layers: [
+      {
+        shape: 'code', colors: ['#1c7a3a', '#0f5a28'], amount: 60, size: [70, 120], speed: 60, direction: 180, sway: 0, spin: 0,
+        from: 'top', life: [8, 16], fade: 'in_out', grow: 0, blend: 'normal',
+      },
+      {
+        shape: 'code', colors: ['#5dff8f', '#22c55e'], amount: 30, size: [130, 210], speed: 120, direction: 180, sway: 0, spin: 0,
+        from: 'top', life: [6, 12], fade: 'in_out', grow: 0, blend: 'normal',
       },
     ],
   }),

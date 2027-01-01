@@ -7,6 +7,7 @@ import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 import { z } from 'zod';
 import { moduleDatabase } from '../src/core/database.ts';
+import { assistantSizeLimits, clampAssistantSize } from '../src/shared/profile-preferences.ts';
 import { Profiles } from '../src/core/profiles.ts';
 import { changeHomeWidget, defaultHomeLayout, mergeHomeLayout, setHomeWidgetHidden } from '../src/shared/home-layout.ts';
 import { backdropPresets, scaleBackdrop, backdropSchema } from '../src/shared/backdrop.ts';
@@ -57,6 +58,21 @@ test('profile preferences upgrade, validate, and stay with their profile', async
     ok: true, value: { appearance: 'dark', startPage: 'home', motion: 'calm' },
   });
 
+  const dock = { assistantPlace: 'bottom', assistantSideWidth: 480, assistantBottomHeight: 360 };
+  const damagedDock = new DatabaseSync(file);
+  damagedDock.prepare('UPDATE core_preferences SET preferences = ?').run(JSON.stringify({
+    ...preferences, ...dock, assistantPlace: 'float', assistantSideWidth: '480', futureField: true,
+  }));
+  damagedDock.close();
+  assert.deepEqual(profiles.readPreferences(token), {
+    ok: true, value: { ...preferences, assistantBottomHeight: 360 },
+  });
+  assert.deepEqual(profiles.savePreferences(token, { ...preferences, assistantBottomHeight: -1 }), invalid);
+  assert.deepEqual(profiles.savePreferences(token, { ...preferences, ...dock }), { ok: true, value: null });
+  const changedMotion = { ...preferences, motion: 'off' };
+  assert.deepEqual(profiles.savePreferences(token, changedMotion), { ok: true, value: null });
+  assert.deepEqual(profiles.readPreferences(token), { ok: true, value: { ...changedMotion, ...dock } });
+
   const lastFile = join(root, 'last-profile.json');
   const savedLast = readFileSync(lastFile);
   renameSync(lastFile, lastFile + '.saved');
@@ -94,6 +110,19 @@ test('profile preferences upgrade, validate, and stay with their profile', async
     assert.deepEqual(readdirSync(folder).sort(), [created.value.id, other.value.id].sort());
   } finally {
     await broken.close();
+  }
+});
+
+test('assistant size leaves room for the page and keeps the requested size on window changes', () => {
+  for (const [place, room, smaller, min, smallerMax] of [
+    ['side', 1100, 790, 312, 470],
+    ['bottom', 880, 500, 240, 340],
+  ]) {
+    const wish = 500;
+    assert.equal(clampAssistantSize(1, assistantSizeLimits(place, room)), min);
+    assert.equal(clampAssistantSize(wish, assistantSizeLimits(place, smaller)), smallerMax);
+    assert.equal(clampAssistantSize(wish, assistantSizeLimits(place, room)), wish);
+    assert.equal(clampAssistantSize(wish, assistantSizeLimits(place, 0)), 0);
   }
 });
 

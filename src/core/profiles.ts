@@ -23,7 +23,7 @@ import { shouldWelcome } from '../shared/welcome-day.ts';
 import { defaultHomeLayout, homeLayoutSchema, readHomeLayout, type HomeLayout } from '../shared/home-layout.ts';
 import { themeCollectionSchema, themeSchema, type Theme, type ThemeCollection } from '../shared/themes.ts';
 import { freeThemeName, readThemeCollection, readThemeDraft, removeThemeDraft, type themeTools } from './theme-tools.ts';
-import { appearances, defaultPreferences, motions, type ProfilePreferences } from '../shared/profile-preferences.ts';
+import { appearances, assistantPlaces, defaultPreferences, motions, type ProfilePreferences } from '../shared/profile-preferences.ts';
 
 const uuid = z.uuid();
 const nameSchema = z.string().trim().min(1).max(60);
@@ -58,7 +58,21 @@ const preferences = z.strictObject({
   appearance: z.enum(appearances),
   startPage: z.string().regex(/^(?:home|module:[a-z][a-z0-9]*)$/),
   motion: z.enum(motions).default('calm'),
+  assistantPlace: z.enum(assistantPlaces).optional(),
+  assistantSideWidth: z.number().int().positive().optional(),
+  assistantBottomHeight: z.number().int().positive().optional(),
 });
+const storedPreferences = z.object({
+  ...preferences.shape,
+  assistantPlace: preferences.shape.assistantPlace.catch(undefined),
+  assistantSideWidth: preferences.shape.assistantSideWidth.catch(undefined),
+  assistantBottomHeight: preferences.shape.assistantBottomHeight.catch(undefined),
+}).transform(({ assistantPlace, assistantSideWidth, assistantBottomHeight, ...base }): ProfilePreferences => ({
+  ...base,
+  ...(assistantPlace === undefined ? {} : { assistantPlace }),
+  ...(assistantSideWidth === undefined ? {} : { assistantSideWidth }),
+  ...(assistantBottomHeight === undefined ? {} : { assistantBottomHeight }),
+}));
 
 function storePreferences(db: DatabaseSync, value: ProfilePreferences) {
   db.prepare(
@@ -559,7 +573,7 @@ export class Profiles {
     const stored = session.core.prepare('SELECT preferences FROM core_preferences WHERE id = 1').get()?.preferences;
     if (typeof stored === 'string') {
       try {
-        const parsed = preferences.safeParse(JSON.parse(stored));
+        const parsed = storedPreferences.safeParse(JSON.parse(stored));
         if (parsed.success) return { ok: true, value: parsed.data };
       } catch {
         // Unreadable preferences use the defaults.
@@ -573,7 +587,9 @@ export class Profiles {
     if (!session) return changed;
     const parsed = preferences.safeParse(input);
     if (!parsed.success) return invalid;
-    storePreferences(session.core, parsed.data);
+    const previous = this.readPreferences(token);
+    if (!previous.ok) return previous;
+    storePreferences(session.core, { ...previous.value, ...storedPreferences.parse(parsed.data) });
     return { ok: true, value: null };
   }
 

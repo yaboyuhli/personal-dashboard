@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import type { ChatSessionStatus } from '../shared/chat.ts';
+import { assistantSizeLimits, clampAssistantSize, type AssistantDock } from '../shared/profile-preferences.ts';
+import { Icon } from './icons.tsx';
 import chatText from './chat-text.ts';
 import en from './en.ts';
 import { motionOff, openDialogFromTrigger } from './useGlide.ts';
@@ -71,7 +73,24 @@ function ConfirmDialog({ title, body, confirmLabel, danger, onConfirm, onCancel 
   );
 }
 
-export function ChatPanel({ token, assistantName, open, close, openSettings, onDirtyChange, permissionVersion }: {
+export function useWorkspaceSize(ref: RefObject<HTMLDivElement | null>) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => setSize({ width: element.clientWidth, height: element.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref]);
+  return size;
+}
+
+export function ChatPanel({
+  token, assistantName, open, close, openSettings, onDirtyChange, permissionVersion,
+  dock, changeDock, large, setLarge, narrow, coversPage, workspaceSize,
+}: {
   token: string;
   assistantName: string;
   open: boolean;
@@ -79,6 +98,13 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
   openSettings: () => void;
   onDirtyChange: (dirty: boolean) => void;
   permissionVersion: number;
+  dock: AssistantDock;
+  changeDock: (dock: AssistantDock) => void;
+  large: boolean;
+  setLarge: (large: boolean) => void;
+  narrow: boolean;
+  coversPage: boolean;
+  workspaceSize: { width: number; height: number };
 }) {
   const [status, setStatus] = useState<ChatSessionStatus | null>(null);
   const [signingIn, setSigningIn] = useState(false);
@@ -94,6 +120,56 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
   const [canBrief, setCanBrief] = useState<boolean | null>(null);
   const [confirm, setConfirm] = useState<'new' | 'disconnect' | null>(null);
 
+  const bottom = dock.assistantPlace === 'bottom';
+  const place = bottom ? 'bottom' : 'side';
+  const sizeKey = bottom ? 'assistantBottomHeight' : 'assistantSideWidth';
+  const limits = assistantSizeLimits(place, bottom ? workspaceSize.height : workspaceSize.width);
+  const [dragSize, setDragSize] = useState<number>();
+  const shownSize = clampAssistantSize(dragSize ?? dock[sizeKey] ?? limits.usual, limits);
+  const drag = useRef<{ id: number; origin: number; size: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open || coversPage) {
+      drag.current = null;
+      setDragSize(undefined);
+    }
+  }, [open, coversPage]);
+
+  function endDrag() {
+    drag.current = null;
+    setDragSize(undefined);
+  }
+
+  function pointerPosition(event: PointerEvent<HTMLDivElement>) {
+    if (bottom) return -event.clientY;
+    return getComputedStyle(event.currentTarget).direction === 'rtl' ? event.clientX : -event.clientX;
+  }
+
+  function resizeWithKey(event: KeyboardEvent<HTMLDivElement>) {
+    const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
+    const grow = bottom ? 'ArrowUp' : rtl ? 'ArrowRight' : 'ArrowLeft';
+    const shrink = bottom ? 'ArrowDown' : rtl ? 'ArrowLeft' : 'ArrowRight';
+    const target = {
+      Home: limits.min, End: limits.max,
+      [grow]: shownSize + 16, [shrink]: shownSize - 16,
+    };
+    if (!Object.hasOwn(target, event.key)) return;
+    event.preventDefault();
+    const size = clampAssistantSize(target[event.key], limits);
+    if (size !== shownSize) changeDock({ [sizeKey]: size });
+  }
+
+  useEffect(() => {
+    if (!open || !large) return;
+    function restore(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      setLarge(false);
+    }
+    window.addEventListener('keydown', restore);
+    return () => window.removeEventListener('keydown', restore);
+  }, [open, large, setLarge]);
+
   const nextId = useRef(1);
   const conversationIdRef = useRef<string | null>(null);
   const activeReplyIdRef = useRef<string | null>(null);
@@ -108,8 +184,16 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
   const connectBtnRef = useRef<HTMLButtonElement>(null);
   const askAgainBtnRef = useRef<HTMLButtonElement>(null);
   const cancelSignInBtnRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const wasOpenRef = useRef(false);
   const needsFocusRef = useRef(false);
+
+  useLayoutEffect(() => {
+    const focused = document.activeElement;
+    if (coversPage && (focused === document.body || focused?.closest('.workspace-main'))) {
+      (inputRef.current ?? panelRef.current)?.focus();
+    }
+  }, [coversPage]);
 
   const connected = Boolean(status?.signedIn && status?.allowed);
   const tooLong = draft.length > MAX_MESSAGE_LENGTH;
@@ -390,7 +474,7 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
   }
 
   function handlePanelKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) {
+    if (!large && event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) {
       event.preventDefault();
       close();
     }
@@ -415,33 +499,84 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
   }
 
   return (
-    <aside id="chat-panel" className="chat-panel" aria-label={assistantName} hidden={!open} onKeyDown={handlePanelKeyDown}>
+    <aside ref={panelRef} tabIndex={-1} id="chat-panel" className="chat-panel" data-place={place} aria-label={assistantName}
+      hidden={!open} onKeyDown={handlePanelKeyDown}
+      style={coversPage ? undefined : bottom ? { blockSize: shownSize } : { inlineSize: shownSize }}>
+      {!coversPage && (
+        <div className="chat-resize" role="separator" tabIndex={0} aria-label={chatText.resize}
+          aria-controls="chat-panel" aria-orientation={bottom ? 'horizontal' : 'vertical'}
+          aria-valuemin={limits.min} aria-valuemax={limits.max} aria-valuenow={shownSize}
+          onKeyDown={resizeWithKey}
+          onDoubleClick={() => changeDock({ [sizeKey]: limits.usual })}
+          onPointerDown={event => {
+            if (event.button !== 0 || drag.current) return;
+            event.currentTarget.focus();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = { id: event.pointerId, origin: pointerPosition(event), size: shownSize };
+          }}
+          onPointerMove={event => {
+            const start = drag.current;
+            if (start?.id === event.pointerId) {
+              setDragSize(start.size + pointerPosition(event) - start.origin);
+            }
+          }}
+          onPointerUp={event => {
+            const start = drag.current;
+            if (start?.id !== event.pointerId) return;
+            const size = clampAssistantSize(start.size + pointerPosition(event) - start.origin, limits);
+            if (size !== clampAssistantSize(dock[sizeKey] ?? limits.usual, limits)) changeDock({ [sizeKey]: size });
+            endDrag();
+          }}
+          onLostPointerCapture={event => {
+            if (drag.current?.id === event.pointerId) endDrag();
+          }} />
+      )}
       <header className="chat-header">
         <h2>{assistantName}</h2>
         <div className="chat-header-actions">
-          {connected && (
-            <button type="button" disabled={busy || messages.length === 0}
-              onClick={() => messages.length > 0 ? setConfirm('new') : void startNewConversation()}>
-              {chatText.newConversation}
+          {!narrow && (
+            <button type="button" className="chat-place-button"
+              aria-label={bottom ? chatText.moveSide : chatText.moveBottom}
+              title={bottom ? chatText.moveSide : chatText.moveBottom}
+              onClick={() => { endDrag(); changeDock({ assistantPlace: bottom ? 'side' : 'bottom' }); }}>
+              <Icon name={bottom ? 'dock-side' : 'dock-bottom'} />
             </button>
           )}
-          <button type="button" onClick={close}>{chatText.close}</button>
+          {(!coversPage || large) && (
+            <button type="button" aria-label={large ? chatText.makeNormal : chatText.makeLarge}
+              title={large ? chatText.makeNormal : chatText.makeLarge}
+              onClick={() => { endDrag(); setLarge(!large); }}>
+              <Icon name={large ? 'minimize' : 'maximize'} />
+            </button>
+          )}
+          {connected && (
+            <button type="button" disabled={busy || messages.length === 0}
+              aria-label={chatText.newConversation} title={chatText.newConversation}
+              onClick={() => setConfirm('new')}>
+              <Icon name="plus" />
+            </button>
+          )}
+          <button type="button" aria-label={chatText.close} title={chatText.close} onClick={close}>
+            <Icon name="close" />
+          </button>
         </div>
       </header>
 
-      {status && !status.persistent && (
-        <div className="chat-notice" role="status"><p>{en.chatTemporarySignIn}</p></div>
-      )}
-      {status?.reconnect && (
-        <div className="chat-notice" role="status"><p>{en.chatReconnect}</p></div>
-      )}
-      {restarted && <div className="chat-notice" role="status"><p>{chatText.restarted}</p></div>}
-      {connected && hasPermission === false && (
-        <div className="chat-notice">
-          <p>{chatText.noPermissions}</p>
-          <button type="button" onClick={openSettings}>{chatText.openSettings}</button>
-        </div>
-      )}
+      <div className="chat-notices">
+        {status && !status.persistent && (
+          <div className="chat-notice" role="status"><p>{en.chatTemporarySignIn}</p></div>
+        )}
+        {status?.reconnect && (
+          <div className="chat-notice" role="status"><p>{en.chatReconnect}</p></div>
+        )}
+        {restarted && <div className="chat-notice" role="status"><p>{chatText.restarted}</p></div>}
+        {connected && hasPermission === false && (
+          <div className="chat-notice">
+            <p>{chatText.noPermissions}</p>
+            <button type="button" onClick={openSettings}>{chatText.openSettings}</button>
+          </div>
+        )}
+      </div>
 
       <div className="chat-body">
         {messages.length > 0 && (
@@ -500,7 +635,7 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
             <AssistantLight state="idle" size="large" />
             <p className="chat-empty">{chatText.emptyConversation}</p>
             <div className="chat-starters">
-              {canBrief ? (
+              {canBrief && !bottom ? (
                 <button type="button" disabled={busy} onClick={() => void send(chatText.starters.briefMessage)}>
                   {chatText.starters.briefLabel}
                 </button>
@@ -530,7 +665,7 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
             placeholder={chatText.messagePlaceholder}
             onChange={event => setDraft(event.target.value)}
             onKeyDown={handleInputKeyDown} />
-          {tooLong && <p className="chat-validation" role="alert">{chatText.messageTooLong}</p>}
+          {!bottom && tooLong && <p className="chat-validation" role="alert">{chatText.messageTooLong}</p>}
           <div className="chat-composer-actions">
             <div className="chat-composer-main">
               {replying ? (
@@ -542,11 +677,17 @@ export function ChatPanel({ token, assistantName, open, close, openSettings, onD
                   {chatText.send}
                 </button>
               )}
+              {bottom && !hasMessages && canBrief && (
+                <button type="button" disabled={busy} onClick={() => void send(chatText.starters.briefMessage)}>
+                  {chatText.starters.briefLabel}
+                </button>
+              )}
             </div>
-            <button type="button" disabled={busy} onClick={() => setConfirm('disconnect')}>
+            <button type="button" className="chat-disconnect" disabled={busy} onClick={() => setConfirm('disconnect')}>
               {chatText.disconnect}
             </button>
           </div>
+          {bottom && tooLong && <p className="chat-validation" role="alert">{chatText.messageTooLong}</p>}
         </div>
       )}
 

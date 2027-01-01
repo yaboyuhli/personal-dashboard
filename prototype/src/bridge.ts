@@ -17,15 +17,20 @@ export interface ChatTurn {
   error?: string;
 }
 
+export const providers = ['ChatGPT', 'Gemini', 'Claude'] as const;
+export type ChatProvider = typeof providers[number];
+
 export interface ChatStatus {
-  signedIn: boolean;
-  plan: boolean;
+  provider: ChatProvider;
+  signedIn?: boolean;
+  plan?: boolean;
   account?: string;
   message?: string;
   turn?: ChatTurn;
 }
 
 export interface Dashboard {
+  chatProvider(provider: ChatProvider): Promise<string | undefined>;
   chatStatus(): Promise<ChatStatus>;
   chatSignIn(consent: boolean): Promise<string | undefined>;
   chatSignOut(): Promise<string | undefined>;

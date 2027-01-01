@@ -31,7 +31,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await simulate(async client => {
       const result = process.argv.includes('--list')
         ? await client.listTools()
-        : await client.callTool({ name: 'bookmarks.add', arguments: args });
+        : await client.callTool({ name: 'bookmarks_add', arguments: args });
       console.log(JSON.stringify(result));
     }, session);
   } catch (error) {

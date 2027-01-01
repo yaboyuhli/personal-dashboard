@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { _electron, expect, test } from '@playwright/test';
 
+import { pipeSessions } from '../src/ai/pipe-sessions';
 import { fakeChatGPT } from './chatgpt-fake';
 
 const run = promisify(execFile);
@@ -36,7 +37,7 @@ test('AI bookmark permissions and single-use approval', async ({}, testInfo) => 
     };
 
     const listed = await simulate(['--list']);
-    expect(listed.tools.map((tool: { name: string }) => tool.name)).toEqual(['bookmarks.add', 'bookmarks.list']);
+    expect(listed.tools.map((tool: { name: string }) => tool.name)).toEqual(['bookmarks_add', 'bookmarks_list']);
     await expect(page.getByRole('button', { name: 'Notes' })).toBeVisible();
     expect(await simulate()).toMatchObject({
       isError: true, content: [{ text: 'Permission denied' }],
@@ -76,6 +77,11 @@ test('AI bookmark permissions and single-use approval', async ({}, testInfo) => 
     expect(await simulate([], '0'.repeat(64))).toMatchObject({
       isError: true, content: [{ text: 'Unauthorized session' }],
     });
+    const sessions = pipeSessions();
+    const finishedRun = sessions.open();
+    expect(sessions.authorize(finishedRun.key).aborted).toBe(false);
+    finishedRun.close();
+    expect(() => sessions.authorize(finishedRun.key)).toThrow('Unauthorized session');
     const chat = page.getByRole('region', { name: 'ChatGPT' });
     const signIn = chat.getByRole('button', { name: 'Continue with ChatGPT' });
     await signIn.click();

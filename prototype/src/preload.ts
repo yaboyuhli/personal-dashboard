@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { Dashboard } from './bridge';
 
 const dashboard: Dashboard = {
+  chatProvider: provider => ipcRenderer.invoke('chat-provider', provider),
   chatStatus: () => ipcRenderer.invoke('chat-status'),
   chatSignIn: consent => ipcRenderer.invoke('chat-sign-in', consent),
   chatSignOut: () => ipcRenderer.invoke('chat-sign-out'),

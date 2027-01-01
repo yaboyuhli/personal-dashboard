@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmdirSync } from 'node:fs';
+import { mkdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +11,10 @@ import registry from './generated/core';
 import { gateway } from './gateway';
 import { ChatError, chatgptAuth } from './ai/chatgpt-auth';
 import { chatgpt } from './ai/chatgpt';
-import type { ChatTurn } from './bridge';
+import { claude } from './ai/claude';
+import { gemini } from './ai/gemini';
+import { pipeSessions } from './ai/pipe-sessions';
+import { providers, type ChatProvider, type ChatTurn } from './bridge';
 import type { CoreModule } from './module-types';
 
 const modules: CoreModule[] = registry;
@@ -23,10 +27,14 @@ const requestSchema = z.discriminatedUnion('kind', [
 ]);
 
 async function start() {
+  const sandboxes = join(app.getPath('userData'), 'sandboxes');
+  await rm(sandboxes, { recursive: true, force: true, maxRetries: 3 });
+  await mkdir(sandboxes, { mode: 0o700 });
   const directory = process.platform === 'win32' ? undefined : mkdtempSync(join(tmpdir(), 'dashboard-'));
   const endpoint = directory ? join(directory, 'mcp.sock') :
     '\\\\.\\pipe\\dashboard-' + randomBytes(12).toString('hex');
-  const key = randomBytes(32).toString('hex');
+  const sessions = pipeSessions();
+  const { key } = sessions.open();
   const server = createServer(socket => {
     const controller = new AbortController();
     socket.on('error', () => socket.destroy());
@@ -42,12 +50,8 @@ async function start() {
       socket.resume();
       try {
         const req = requestSchema.parse(JSON.parse(buffer));
-        const supplied = Buffer.from(req.key);
-        const expected = Buffer.from(key);
-        if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
-          throw new Error('Unauthorized session');
-        }
-        const result = req.kind === 'list' ? gate.tools() : await gate.call(req.name, req.args, controller.signal);
+        const signal = AbortSignal.any([controller.signal, sessions.authorize(req.key)]);
+        const result = req.kind === 'list' ? gate.tools() : await gate.call(req.name, req.args, signal);
         socket.end(JSON.stringify({ result }) + '\n');
       } catch (error) {
         socket.end(JSON.stringify({ error: error instanceof Error ? error.message : 'Request failed' }) + '\n');
@@ -83,31 +87,58 @@ async function start() {
     });
   }
   const auth = chatgptAuth(join(app.getPath('userData'), 'profiles', 'default'));
-  const chat = chatgpt(auth, gate);
+  const local = { sandboxes, endpoint, sessions, tools: gate.tools, helper: join(import.meta.dirname, 'tool-helper.mjs') };
+  const chats = { ChatGPT: chatgpt(auth, gate), Gemini: gemini(local), Claude: claude(local) };
+  let provider: ChatProvider = 'ChatGPT';
   let turn: ChatTurn | undefined;
+  let localRun: Promise<void> | undefined;
   let accountBusy = false;
-  const message = (error: unknown) => error instanceof ChatError ? error.message : 'ChatGPT operation failed.';
+  const message = (error: unknown, name: ChatProvider) =>
+    error instanceof ChatError ? error.message : name + ' operation failed.';
   async function accountAction(action: () => Promise<void>) {
-    if (accountBusy || turn?.running) return 'Wait for the current ChatGPT operation.';
+    if (provider !== 'ChatGPT' || accountBusy || turn?.running) return 'ChatGPT account controls are unavailable.';
     accountBusy = true;
     try { await action(); }
-    catch (error) { return message(error); }
-    finally { chat.reset(); turn = undefined; accountBusy = false; }
+    catch (error) { return message(error, 'ChatGPT'); }
+    finally { chats.ChatGPT.reset(); turn = undefined; accountBusy = false; }
   }
-  handle('chat-status', z.undefined(), async () => ({ ...await auth.status(), turn }));
+  handle('chat-status', z.undefined(), async () => {
+    const account = provider === 'ChatGPT' ? await auth.status() : undefined;
+    return { ...(provider === 'ChatGPT' ? account : undefined), provider, turn };
+  });
+  handle('chat-provider', z.enum(providers), next => {
+    if (accountBusy || turn?.running) return 'Wait for the current chat operation.';
+    if (next !== provider) {
+      chats[provider].reset();
+      provider = next;
+      turn = undefined;
+    }
+  });
   handle('chat-sign-in', z.boolean(), consent => accountAction(() => auth.signIn(consent)));
   handle('chat-sign-out', z.undefined(), () => accountAction(auth.signOut));
-  handle('chat-usage', z.undefined(), () => shell.openExternal('https://chatgpt.com/settings/usage'));
-  handle('chat-cancel', z.undefined(), () => chat.cancel());
-  handle('chat-send', z.string().trim().min(1).max(8000), async prompt => {
-    if (accountBusy || turn?.running) return 'Wait for the current ChatGPT operation.';
-    const current: ChatTurn = { text: '', running: true };
-    turn = current;
-    try { await chat.send(prompt, delta => { current.text += delta; }); }
-    catch (error) { current.error = message(error); }
-    finally { current.running = false; }
+  handle('chat-usage', z.undefined(), () => {
+    if (provider === 'ChatGPT') return shell.openExternal('https://chatgpt.com/settings/usage');
   });
-  window.on('closed', () => chat.cancel());
+  handle('chat-cancel', z.undefined(), () => chats[provider].cancel());
+  handle('chat-send', z.string().trim().min(1).max(8000), async prompt => {
+    if (accountBusy || turn?.running) return 'Wait for the current chat operation.';
+    const current: ChatTurn = { text: '', running: true };
+    const name = provider;
+    turn = current;
+    const reply = chats[name].send(prompt, delta => { current.text += delta; })
+      .catch(error => { current.error = message(error, name); })
+      .finally(() => { current.running = false; localRun = undefined; });
+    if (name !== 'ChatGPT') localRun = reply;
+    await reply;
+  });
+  window.on('closed', () => chats[provider].cancel());
+  app.on('before-quit', event => {
+    chats[provider].cancel();
+    if (localRun) {
+      event.preventDefault();
+      void localRun.then(() => app.quit());
+    }
+  });
 
   handle('snapshot', z.undefined(), () => ({
     approvals: gate.approvals(),

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ChatStatus } from './bridge';
+import { providers, type ChatProvider, type ChatStatus } from './bridge';
 
 export function ChatPanel() {
   const [status, setStatus] = useState<ChatStatus>();
@@ -7,6 +7,7 @@ export function ChatPanel() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
   const dashboard = window.dashboard;
+  const provider = status?.provider ?? 'ChatGPT';
 
   useEffect(() => {
     const poll = () => void dashboard.chatStatus().then(setStatus);
@@ -21,22 +22,31 @@ export function ChatPanel() {
     try {
       setNotice(await action());
       setStatus(await dashboard.chatStatus());
-    } catch { setNotice('ChatGPT operation failed.'); }
+    } catch { setNotice('Chat operation failed.'); }
     finally { setBusy(false); }
   }
 
-  return <section aria-label="ChatGPT">
-    <h2>ChatGPT</h2>
-    {status?.signedIn && status.account && <p>Signed in as {status.account}</p>}
-    {status?.plan && <p>Using ChatGPT plan <button onClick={() => {
-      void dashboard.chatUsage().catch(() => setNotice('Could not open ChatGPT usage settings.'));
-    }}>Manage usage</button></p>}
-    <button data-oai-siwc-button disabled={busy} onClick={() => void run(() => dashboard.chatSignIn(false))}>
-      Continue with ChatGPT
-    </button>
-    {status?.signedIn && !status.plan && <button disabled={busy}
-      onClick={() => void run(() => dashboard.chatSignIn(true))}>Enable ChatGPT plan usage</button>}
-    <button disabled={busy || !status?.signedIn} onClick={() => void run(dashboard.chatSignOut)}>Sign out</button>
+  return <section aria-label={provider}>
+    <label>Provider <select value={provider} disabled={busy || status?.turn?.running} onChange={event => {
+      const next = event.target.value as ChatProvider;
+      setDraft('');
+      void run(() => dashboard.chatProvider(next));
+    }}>
+      {providers.map(name => <option key={name}>{name}</option>)}
+    </select></label>
+    <h2>{provider}</h2>
+    {provider === 'ChatGPT' && <>
+      {status?.signedIn && status.account && <p>Signed in as {status.account}</p>}
+      {status?.plan && <p>Using ChatGPT plan <button onClick={() => {
+        void dashboard.chatUsage().catch(() => setNotice('Could not open ChatGPT usage settings.'));
+      }}>Manage usage</button></p>}
+      <button data-oai-siwc-button disabled={busy} onClick={() => void run(() => dashboard.chatSignIn(false))}>
+        Continue with ChatGPT
+      </button>
+      {status?.signedIn && !status.plan && <button disabled={busy}
+        onClick={() => void run(() => dashboard.chatSignIn(true))}>Enable ChatGPT plan usage</button>}
+      <button disabled={busy || !status?.signedIn} onClick={() => void run(dashboard.chatSignOut)}>Sign out</button>
+    </>}
     <form onSubmit={event => {
       event.preventDefault();
       if (!draft.trim() || busy) return;
@@ -48,7 +58,7 @@ export function ChatPanel() {
       <button disabled={busy || !draft.trim()}>Send</button>
       <button type="button" disabled={!status?.turn?.running} onClick={() => void dashboard.chatCancel()}>Cancel</button>
     </form>
-    <pre aria-label="ChatGPT reply" style={{ whiteSpace: 'pre-wrap' }}>{status?.turn?.text}</pre>
+    <pre aria-label={provider + ' reply'} style={{ whiteSpace: 'pre-wrap' }}>{status?.turn?.text}</pre>
     <p role="status">{notice ?? status?.turn?.error ?? status?.message}</p>
   </section>;
 }

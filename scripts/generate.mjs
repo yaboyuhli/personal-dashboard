@@ -9,7 +9,7 @@ try {
 
   const imports = (entries) => modules.flatMap((module, index) =>
     entries.map(entry =>
-      `import ${entry}${index} from '../modules/${module.folder}/${path.basename(module[entry])}';`
+      `import ${entry === 'core' ? '* as ' : ''}${entry}${index} from '../modules/${module.folder}/${path.basename(module[entry])}';`
     )
   ).join('\n');
 
@@ -18,7 +18,7 @@ import type { ComponentType } from 'react';
 
 export const modules: {
   manifest: { id: string; navigation: number; translations: { en: { navigation: string } } };
-  Page: ComponentType;
+  Page: ComponentType<{ token: string }>;
 }[] = [
 ${modules.map((_, index) => `  { manifest: manifest${index}, Page: ui${index} },`).join('\n')}
 ];
@@ -27,9 +27,14 @@ modules.sort((a, b) => a.manifest.navigation - b.manifest.navigation);
 
   await writeFile(new URL('core.ts', directory), `${imports(['contracts', 'core'])}
 import { register } from '../shared/modules.ts';
+import type { Migrations } from '../core/profiles.ts';
+
+const coreEntries: { default: unknown; migrations?: readonly string[] }[] = [${modules.map((_, index) => `core${index}`).join(', ')}];
+export const migrations: Migrations[] = [${modules.map(module => JSON.stringify(module.data.id)).join(', ')}]
+  .map((id, index) => ({ id, migrations: coreEntries[index].migrations ?? [] }));
 
 const entries = [
-${modules.map((_, index) => `  ...register(contracts${index}, core${index}),`).join('\n')}
+${modules.map((_, index) => `  ...register(${JSON.stringify(modules[index].data.id)}, contracts${index}, core${index}.default),`).join('\n')}
 ];
 
 export const operations: Record<string, ReturnType<typeof register>[number]> =

@@ -3,6 +3,7 @@ import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { z } from 'zod';
 import { manifestSchema, operationsSchema } from '../src/shared/modules.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -106,12 +107,8 @@ function checkImports(root, modules, files) {
   }
 }
 
-async function readDefault(file) {
-  try {
-    return (await import(pathToFileURL(file).href)).default;
-  } catch (error) {
-    fail(file, error.message);
-  }
+async function readEntry(file) {
+  return import(pathToFileURL(file).href).catch(error => fail(file, error.message));
 }
 
 function validate(schema, value, file) {
@@ -153,7 +150,8 @@ export async function checkModules(root = project) {
 
   const ids = new Set();
   for (const module of modules) {
-    const manifest = validate(manifestSchema, await readDefault(module.manifest), module.manifest);
+    const manifest = validate(manifestSchema, (await readEntry(module.manifest)).default, module.manifest);
+    if (manifest.id === 'core') fail(module.manifest, 'reserved module id: core');
     if (ids.has(manifest.id)) fail(module.manifest, `duplicate module id: ${manifest.id}`);
     ids.add(manifest.id);
     module.data = manifest;
@@ -174,7 +172,9 @@ export async function checkModules(root = project) {
       }
     }
 
-    const operations = validate(operationsSchema, await readDefault(module.contracts), module.contracts);
+    const { migrations } = await readEntry(module.core);
+    validate(z.array(z.string()).optional(), migrations, module.core);
+    const operations = validate(operationsSchema, (await readEntry(module.contracts)).default, module.contracts);
     for (const { name, permission } of operations) {
       if (names.has(name)) fail(module.contracts, `duplicate operation name: ${name}`);
       names.add(name);

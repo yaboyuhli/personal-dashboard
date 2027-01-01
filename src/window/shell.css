@@ -8,16 +8,16 @@ body {
   min-block-size: 100vh;
 }
 
-nav, main {
+aside, nav, main {
   padding-block: 1rem;
   padding-inline: 1rem;
 }
 
-nav {
+aside, nav {
   border-inline-end: 1px solid;
 }
 
-nav ul {
+aside ul, nav ul {
   list-style: none;
   padding-inline-start: 0;
 }

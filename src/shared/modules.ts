@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Database } from './database.ts';
 
 export const manifestSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9]*$/),
@@ -19,9 +20,11 @@ export const operationsSchema = z.array(z.strictObject({
 
 export type Operation = z.infer<typeof operationsSchema>[number];
 
+export type OperationContext = { database: Database; signal: AbortSignal };
+
 export type Handlers<Operations extends readonly Operation[]> = {
   [Entry in Operations[number] as Entry['name']]:
-    (input: z.output<Entry['input']>) =>
+    (input: z.output<Entry['input']>, context: OperationContext) =>
       z.input<Entry['output']> | Promise<z.input<Entry['output']>>;
 };
 
@@ -29,12 +32,16 @@ export function register<
   const Operations extends readonly Operation[],
   Implementations extends Handlers<NoInfer<Operations>>,
 >(
+  moduleId: string,
   operations: Operations,
   handlers: Implementations & Record<Exclude<keyof Implementations, Operations[number]['name']>, never>,
 ) {
-  const implementations: Record<string, (input: never) => unknown> = handlers;
+  const implementations: Record<string, (input: never, context: OperationContext) => unknown> = handlers;
   return operations.map(operation => ({
     ...operation,
-    run: (input: unknown) => implementations[operation.name](input as never),
+    moduleId,
+    run: (input: unknown, context: OperationContext) => implementations[operation.name](input as never, context),
   }));
 }
+
+export type RegisteredOperation = ReturnType<typeof register>[number];

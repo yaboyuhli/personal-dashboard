@@ -121,7 +121,7 @@ The first module after the first release. The user signs in on Microsoft's or Go
 English first. All interface text sits in language files and layout avoids fixed left and right, so language packs can be added later.
 
 ## 10. Releases
-GitHub Releases, free. The app says when a new version exists and opens the download page. Unsigned apps show system warnings. Automatic updates on macOS need a signed app, so they wait for a decision on paid signing.
+GitHub Releases, free. The app says when a new version exists and opens the download page. Unsigned apps show system warnings. Automatic updates on macOS need a signed app, so they wait for a decision on paid signing. Settings -> About checks GitHub Releases on click or, if turned on, once a day when the app opens, sending no personal data and downloading nothing. When a newer version is found, a quiet line in the navigation opens About and links to the release page.
 
 ## 11. Tests
 - **Daily journey:** create a profile, ask a simulated AI for a task, approve it, see it on Home, restart, still there. A second profile cannot see it.

@@ -1,7 +1,7 @@
 import type { ChatEvent } from './shared/chat.ts';
 import { contextBridge, ipcRenderer } from 'electron';
 import {
-  accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, assistantChannels, themeChannels, profileChannels, searchChannel,
+  accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, assistantChannels, updateChannels, themeChannels, profileChannels, searchChannel,
   unsavedChannel, welcomeChannel,
   type CallResult, type Dashboard,
 } from './shared/bridge.ts';
@@ -48,6 +48,10 @@ const dashboard: Dashboard = {
   welcome: token => invoke(welcomeChannel, token),
   readHomeLayout: token => invoke(homeLayoutChannels.read, token),
   saveHomeLayout: (token, layout) => invoke(homeLayoutChannels.save, token, layout),
+  updatesAtStart: () => invoke(updateChannels.start),
+  checkForUpdates: () => invoke(updateChannels.check),
+  setAutomaticUpdateCheck: automatic => invoke(updateChannels.automatic, automatic),
+  openUpdatePage: () => invoke(updateChannels.open),
   readAssistant: token => invoke(assistantChannels.read, token),
   saveAssistant: (token, settings) => invoke(assistantChannels.save, token, settings),
   readThemes: token => invoke(themeChannels.read, token),

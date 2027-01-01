@@ -1,15 +1,18 @@
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron';
 import { calendars, migrations, notifications, operations, operationLabels, permissionLabels, searches } from '../generated/core.ts';
 import {
-  accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, assistantChannels, themeChannels, profileChannels, searchChannel,
+  accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, assistantChannels, themeChannels, updateChannels, profileChannels, searchChannel,
   unsavedChannel, welcomeChannel,
   type CallResult,
 } from '../shared/bridge.ts';
 import { chatgptProvider } from './ai/chatgpt.ts';
+import { base } from './ai/chatgpt-auth.ts';
 import { ChatError } from './ai/provider.ts';
 import { Profiles } from './profiles.ts';
 import { themeOperationLabels, themePermissions, themeTools } from './theme-tools.ts';
+import { updates } from './updates.ts';
 import { leaveText } from '../shared/leave-text.ts';
 
 export function startDashboard(directory: URL, onReady?: (profiles: Profiles) => void) {
@@ -76,6 +79,12 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
           if (contents && !contents.isDestroyed()) contents.send(dataChanged, moduleId);
         },
       });
+      const updateService = updates({
+        file: join(app.getPath('userData'), 'updates.json'),
+        version: app.getVersion(),
+        origin: base(app.isPackaged, 'DASHBOARD_UPDATE_ORIGIN', 'https://api.github.com'),
+        open: url => shell.openExternal(url),
+      });
       onReady?.(profiles);
       function register(channel: string, action: (...args: unknown[]) => CallResult | Promise<CallResult>) {
         ipcMain.handle(channel, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<CallResult> => {
@@ -121,6 +130,17 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       register(welcomeChannel, token => profiles.welcome(token));
       register(homeLayoutChannels.read, token => profiles.readHomeLayout(token));
       register(homeLayoutChannels.save, (token, layout) => profiles.saveHomeLayout(token, layout));
+      register(updateChannels.start, async () => ({ ok: true, value: await updateService.checkIfDue() }));
+      register(updateChannels.check, async () => {
+        const status = await updateService.check();
+        return status ? { ok: true, value: status } : { ok: false, code: 'FAILED' };
+      });
+      register(updateChannels.automatic, automatic => typeof automatic === 'boolean'
+        ? { ok: true, value: updateService.setAutomatic(automatic) } : { ok: false, code: 'INVALID_INPUT' });
+      register(updateChannels.open, async () => {
+        await updateService.openPage();
+        return { ok: true, value: null };
+      });
       register(assistantChannels.read, token => profiles.readAssistant(token));
       register(assistantChannels.save, (token, settings) => profiles.saveAssistant(token, settings));
       register(themeChannels.read, token => profiles.readThemes(token));

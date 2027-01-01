@@ -9,7 +9,7 @@ import {
   localDay,
   runActions,
   sampleEntries,
-  select,
+  select, sharesOf,
   startState,
   textOf,
   valueOf,
@@ -36,6 +36,8 @@ test('days and weeks around midnight, Sunday and a year change', () => {
   const ctxSun = makeContext(example, entries, undefined, sundayLate);
   assert.deepEqual(select(ctxSun, 'drinks', [{ field: 'day', is: 'today' }]).map(e => e.id), ['4', '6']);
   assert.deepEqual(select(ctxSun, 'drinks', [{ field: 'day', is: 'this_week' }]).map(e => e.id), ['2', '3', '4', '6']);
+
+  assert.deepEqual(select(ctxSun, 'drinks', [{ field: 'day', is: 'this_month' }]).map(e => e.id), ['3', '4', '5', '6']);
 
   const ctxMon = makeContext(example, entries, undefined, mondayEarly);
   assert.deepEqual(select(ctxMon, 'drinks', [{ field: 'day', is: 'today' }]).map(e => e.id), ['5']);
@@ -131,4 +133,20 @@ test('5,000 entries evaluate under 50 ms', () => {
   assert.equal(avg, 3);
   assert.equal(latest, 4);
   assert.ok(elapsed < 50, `Expected < 50ms, took ${elapsed.toFixed(1)}ms`);
+});
+
+test('shares add up to the whole, whatever is stored', () => {
+  const now = new Date(2026, 0, 4, 12);
+  const entry = (glasses, day, index) => ({ id: String(index), collection: 'drinks', values: { glasses, day }, created_at: now.toISOString() });
+  const whole = { of: 'drinks', by: 'day', field: 'glasses' };
+  const mixed = makeContext(example, [[3, '2026-01-01'], [1, '2026-01-02'], [-5, '2026-01-02'], [null, '2026-01-03'], [4, undefined]].map(([g, d], i) => entry(g, d, i)), undefined, now);
+  const { total, shares } = sharesOf(mixed, whole, 'Other');
+  assert.equal(total, 8);
+  assert.deepEqual(shares.map(({ label, share }) => [label, share]), [['Other', 0.5], ['2026-01-01', 0.375], ['2026-01-02', 0.125]]);
+  assert.deepEqual(sharesOf(makeContext(example, [], undefined, now), whole, 'Other').shares, []);
+
+  const many = makeContext(example, Array.from({ length: 12 }, (_, index) => entry(1, `2026-01-${String(index + 1).padStart(2, '0')}`, index)), undefined, now);
+  const grouped = sharesOf(many, { of: 'drinks', by: 'day' }, 'Other').shares;
+  assert.equal(grouped.length, 8);
+  assert.deepEqual(grouped.at(-1), { label: 'Other', value: 5, share: 5 / 12 });
 });

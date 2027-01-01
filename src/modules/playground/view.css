@@ -360,6 +360,72 @@
   transition: fill var(--motion-normal) var(--motion-ease);
 }
 
+/* Shares of a whole */
+.rv-shares {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3) var(--space-4);
+}
+
+.rv-shares-ring {
+  inline-size: 8rem;
+  block-size: 8rem;
+}
+
+.rv-share {
+  fill: none;
+  stroke-width: 14;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  transition:
+    stroke-dasharray var(--motion-normal) var(--motion-ease),
+    stroke-dashoffset var(--motion-normal) var(--motion-ease);
+}
+
+.rv-shares-total {
+  fill: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.rv-shares-list {
+  flex: 1 1 9rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.rv-shares-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rv-share-dot {
+  flex: none;
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+}
+
+.rv-share-name {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.rv-share-value {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Timer */
 .rv-timer {
   display: flex;
@@ -397,7 +463,9 @@
   min-block-size: min(13rem, 100cqi * var(--rv-ratio));
 }
 
-.rv-row .rv-drawing {
+/* Beside other parts, a drawing is as wide as it says, for example a small mark next to a text. */
+.rv-row > .rv-drawing {
+  inline-size: min(100%, var(--rv-width));
   min-block-size: 0;
 }
 
@@ -491,6 +559,7 @@
 :root[data-motion='off'] .rv-number-value,
 :root[data-motion='off'] .rv-progress-fill,
 :root[data-motion='off'] .rv-progress-ring-fill,
+:root[data-motion='off'] .rv-share,
 :root[data-motion='off'] .rv-chart-line,
 :root[data-motion='off'] .rv-chart-dot,
 :root[data-motion='off'] .rv-chart-bar {

@@ -1,4 +1,4 @@
-import { matchesType, type Action, type Collection, type Color, type Condition, type Field, type PlainColor, type Recipe, type Scalar, type Text, type Value } from './recipe.ts';
+import { matchesType, type Action, type Collection, type Color, type Condition, type Field, type Part, type PlainColor, type Recipe, type Scalar, type Text, type Value } from './recipe.ts';
 
 export type Entries = readonly {
   id: string;
@@ -178,6 +178,8 @@ export function select(context: Context, collectionId: string, where?: readonly 
       } else if (cond.is === 'this_week') {
         const day = toLocalDay(val, cache.today);
         if (day === null || day < cache.weekStart || day > cache.weekEnd) { ok = false; break; }
+      } else if (cond.is === 'this_month') {
+        if (toLocalDay(val, cache.today)?.slice(0, 7) !== cache.today.slice(0, 7)) { ok = false; break; }
       } else {
         let lhs = val;
         let rhs = target;
@@ -262,6 +264,26 @@ function formatNumber(context: Context, n: number): string {
     cache.numberFormat = new Intl.NumberFormat(lang, { maximumFractionDigits: 2 });
   }
   return cache.numberFormat.format(n);
+}
+
+export type Share = { label: string; value: number; share: number };
+
+// The whole divided by one field: sums of a number field, or how many entries. Biggest first; what comes
+// after the seventh is put together, so that the parts always add up to the whole.
+export function sharesOf(context: Context, { of, by, field, where }: Pick<Extract<Part, { part: 'shares' }>, 'of' | 'by' | 'field' | 'where'>, other: string) {
+  const sums = new Map<string, number>();
+  for (const { values } of select(context, of, where)) {
+    const amount = field === undefined ? 1 : values[field];
+    if (typeof amount !== 'number' || !(amount > 0) || !Number.isFinite(amount)) continue;
+    const label = values[by] === undefined || values[by] === null || values[by] === '' ? other : textOf(context, [values[by]]);
+    sums.set(label, (sums.get(label) ?? 0) + amount);
+  }
+  const sorted = [...sums].sort((a, b) => b[1] - a[1]);
+  const shown = sorted.length > 8 ? sorted.slice(0, 7) : sorted;
+  const rest = sorted.slice(shown.length).reduce((sum, [, value]) => sum + value, 0);
+  if (rest) shown.push([other, rest]);
+  const total = shown.reduce((sum, [, value]) => sum + value, 0);
+  return { total, shares: shown.map(([label, value]): Share => ({ label, value, share: value / total })) };
 }
 
 export function textOf(context: Context, text: Text): string {

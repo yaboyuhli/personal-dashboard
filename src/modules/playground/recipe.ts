@@ -23,11 +23,13 @@ const field = z.strictObject({
 }).refine(({ type, choices }) => (type === 'choice') === (choices !== undefined), 'Only a choice field has choices, and it needs them');
 export type Field = z.infer<typeof field>;
 
+const periods = ['today', 'this_week', 'this_month'] as const;
+const isPeriod = (is: string) => periods.some(period => period === is);
 const condition = z.strictObject({
   field: id,
-  is: z.enum(['equal', 'not_equal', 'more', 'less', 'contains', 'today', 'this_week']),
+  is: z.enum(['equal', 'not_equal', 'more', 'less', 'contains', ...periods]),
   value: z.union([scalar, z.strictObject({ state: id })]).optional(),
-}).refine(({ is, value }) => (is === 'today' || is === 'this_week') === (value === undefined), 'today and this_week take no value, the others need one');
+}).refine(({ is, value }) => isPeriod(is) === (value === undefined), 'today, this_week and this_month take no value, the others need one');
 export type Condition = z.infer<typeof condition>;
 const where = z.array(condition).max(6).optional();
 
@@ -109,6 +111,10 @@ const leaf = [
   z.strictObject({
     part: z.literal('chart'), name: label, of: id, along: id, field: id, style: z.enum(['line', 'bars']),
     where, limit: z.number().int().min(2).max(100).optional(), color: color.optional(),
+  }),
+  z.strictObject({
+    part: z.literal('shares'), name: label, of: id, by: id, field: id.optional(), where,
+    unit: z.string().max(12).optional(), colors: z.array(plainColor).min(1).max(8).optional(),
   }),
   z.strictObject({ part: z.literal('timer'), name: label, seconds: z.number().int().min(1).max(86_400), done: actions.optional() }),
   z.strictObject({
@@ -210,7 +216,7 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
   }
   function checkWhere(from: string, list?: Condition[]) {
     for (const { field, is, value } of list ?? []) {
-      needField(from, field, is === 'today' || is === 'this_week' ? 'date' : undefined);
+      needField(from, field, isPeriod(is) ? 'date' : undefined);
       if (value && typeof value === 'object') needState(value.state);
     }
   }
@@ -290,6 +296,11 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
       case 'chart':
         needField(item.of, item.along);
         needField(item.of, item.field, 'number');
+        checkWhere(item.of, item.where);
+        break;
+      case 'shares':
+        needField(item.of, item.by);
+        if (item.field) needField(item.of, item.field, 'number');
         checkWhere(item.of, item.where);
         break;
       case 'timer': checkActions(item.done); break;

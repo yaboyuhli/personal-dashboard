@@ -13,6 +13,7 @@ export const viewText = {
     `${name}: ${label} ${value}`,
   shareNames: { blank: 'Not set', rest: 'All others' },
   shareTotal: (name: string, total: string) => `${name}: ${total}`,
+  daysSummary: (name: string, filled: number, all: number) => `${name}: ${filled} of ${all} days`,
   start: 'Start',
   pause: 'Pause',
   reset: 'Reset',

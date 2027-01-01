@@ -116,6 +116,10 @@ const leaf = [
     part: z.literal('shares'), name: label, of: id, by: id, field: id.optional(), where,
     unit: z.string().max(12).optional(), colors: z.array(plainColor).min(1).max(8).optional(),
   }),
+  z.strictObject({
+    part: z.literal('days'), name: label, of: id, day: id, field: id.optional(), where,
+    weeks: z.number().int().min(1).max(26), unit: z.string().max(12).optional(), color: plainColor.optional(),
+  }),
   z.strictObject({ part: z.literal('timer'), name: label, seconds: z.number().int().min(1).max(86_400), done: actions.optional() }),
   z.strictObject({
     part: z.literal('drawing'), name: label, width: z.number().min(1).max(2_000), height: z.number().min(1).max(2_000),
@@ -300,6 +304,11 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
         break;
       case 'shares':
         needField(item.of, item.by);
+        if (item.field) needField(item.of, item.field, 'number');
+        checkWhere(item.of, item.where);
+        break;
+      case 'days':
+        needField(item.of, item.day, 'date');
         if (item.field) needField(item.of, item.field, 'number');
         checkWhere(item.of, item.where);
         break;

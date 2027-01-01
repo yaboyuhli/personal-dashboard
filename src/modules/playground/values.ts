@@ -275,11 +275,13 @@ export function sharesOf(
   { of, by, field, where }: Pick<Extract<Part, { part: 'shares' }>, 'of' | 'by' | 'field' | 'where'>,
   names: { blank: string; rest: string },
 ) {
+  const byField = getCache(context).fields.get(of)?.get(by);
   const sums = new Map<Scalar, number>();
   for (const { values } of select(context, of, where)) {
     const amount = field === undefined ? 1 : values[field];
     if (typeof amount !== 'number' || !(amount > 0) || !Number.isFinite(amount)) continue;
-    const group = values[by] === undefined || values[by] === '' ? null : values[by];
+    const saved = fieldValue(byField, values[by]);
+    const group = saved === '' ? null : saved;
     sums.set(group, (sums.get(group) ?? 0) + amount);
   }
   const sorted = [...sums].sort((a, b) => b[1] - a[1]);
@@ -295,6 +297,29 @@ export function sharesOf(
     total: shown.reduce((sum, { value }) => sum + value, 0),
     shares: shown.map((entry): Share => ({ ...entry, share: entry.value / biggest / parts })),
   };
+}
+
+// One square for each day of the last weeks, this week included. Level 0 is nothing, 4 the fullest day.
+export function daysOf(
+  context: Context,
+  { of, day: dayField, field, where, weeks }: Pick<Extract<Part, { part: 'days' }>, 'of' | 'day' | 'field' | 'where' | 'weeks'>,
+) {
+  const { today, fields } = getCache(context);
+  const sums = new Map<string, number>();
+  for (const { values } of select(context, of, where)) {
+    const day = toLocalDay(fieldValue(fields.get(of)?.get(dayField), values[dayField]), today);
+    const amount = field === undefined ? 1 : values[field];
+    if (day === null || day > today || typeof amount !== 'number' || !(amount > 0) || !Number.isFinite(amount)) continue;
+    sums.set(day, (sums.get(day) ?? 0) + amount);
+  }
+  const { now } = context;
+  const first = now.getDate() - (now.getDay() + 6) % 7 - (weeks - 1) * 7;
+  const days = Array.from({ length: weeks * 7 }, (_, index) => {
+    const day = localDay(new Date(now.getFullYear(), now.getMonth(), first + index));
+    return { day, value: sums.get(day) ?? 0, future: day > today };
+  });
+  const most = Math.max(...days.map(({ value }) => value));
+  return days.map(entry => ({ ...entry, level: entry.value ? Math.max(1, Math.ceil(entry.value / most * 4)) : 0 }));
 }
 
 export function textOf(context: Context, text: Text): string {

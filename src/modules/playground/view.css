@@ -426,6 +426,33 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A square for each day */
+.rv-days {
+  inline-size: 100%;
+  max-inline-size: 16rem;
+  margin-inline: auto;
+}
+
+.rv-days[data-long] {
+  max-inline-size: 32rem;
+}
+
+.rv-day {
+  fill: var(--surface-subtle);
+  stroke: var(--border-default);
+  stroke-width: 0.5;
+  transition: fill var(--motion-normal) var(--motion-ease);
+}
+
+/* For screen readers */
+.rv-only-read {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /* Timer */
 .rv-timer {
   display: flex;
@@ -564,6 +591,7 @@
 :root[data-motion='off'] .rv-progress-fill,
 :root[data-motion='off'] .rv-progress-ring-fill,
 :root[data-motion='off'] .rv-share,
+:root[data-motion='off'] .rv-day,
 :root[data-motion='off'] .rv-chart-line,
 :root[data-motion='off'] .rv-chart-dot,
 :root[data-motion='off'] .rv-chart-bar {

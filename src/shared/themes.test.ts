@@ -4,6 +4,7 @@ import {
   backdropPresetNames, backdropPresets, backdropSchema, matchBackdropPreset, scaleBackdrop,
 } from './backdrop.ts';
 import { builtInThemes, checkReadability, themeSchema } from './themes.ts';
+import { applyTheme } from '../window/apply-theme.ts';
 
 describe('themes and backdrop', () => {
   it('keeps stored themes without frame or backdrop.react valid and unchanged', () => {
@@ -60,5 +61,24 @@ describe('themes and backdrop', () => {
     assert.equal(scaled.react, 'pull');
     assert.equal(scaled.strength, 60);
     assert.ok(scaled.layers[0].amount <= 120);
+  });
+
+  it('keeps an existing theme backdrop opacity unchanged in light mode', () => {
+    const ember = builtInThemes.find(({ id }) => id === 'ember')!.theme;
+    const props = new Map<string, string>();
+    const dataset: Record<string, string | undefined> = {};
+    const prevDocument = globalThis.document;
+    globalThis.document = {
+      documentElement: {
+        style: { setProperty: (name: string, value: string) => props.set(name, value) },
+        dataset,
+      },
+    } as unknown as Document;
+    try {
+      applyTheme(ember, 'light', false);
+      assert.equal(props.get('--backdrop-opacity'), String(ember.backdrop!.strength / 100));
+    } finally {
+      globalThis.document = prevDocument;
+    }
   });
 });

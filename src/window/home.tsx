@@ -178,6 +178,11 @@ export function Home({
     let pendingEvent: globalThis.PointerEvent | null = null;
     let activeCard: HTMLElement | null = null;
 
+    function isActiveFrame() {
+      const frame = document.documentElement.dataset.frame;
+      return !motionOff() && (frame === 'tech' || frame === 'holo');
+    }
+
     function clearCard() {
       if (!activeCard) return;
       delete activeCard.dataset.pointer;
@@ -191,8 +196,7 @@ export function Home({
       raf = 0;
       const event = pendingEvent;
       pendingEvent = null;
-      const frame = document.documentElement.dataset.frame;
-      if (!event || motionOff() || (frame !== 'tech' && frame !== 'holo')) {
+      if (!event || !isActiveFrame()) {
         clearCard();
         return;
       }
@@ -214,6 +218,10 @@ export function Home({
     }
 
     function onMove(event: globalThis.PointerEvent) {
+      if (!isActiveFrame()) {
+        clearCard();
+        return;
+      }
       pendingEvent = event;
       if (!raf) raf = window.requestAnimationFrame(flush);
     }
@@ -227,12 +235,20 @@ export function Home({
       clearCard();
     }
 
+    const observer = new MutationObserver(() => {
+      if (!isActiveFrame()) onLeave();
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion', 'data-frame'] });
+
     container.addEventListener('pointermove', onMove, { passive: true });
     container.addEventListener('pointerleave', onLeave, { passive: true });
+    window.addEventListener('blur', onLeave);
     return () => {
+      observer.disconnect();
       onLeave();
       container.removeEventListener('pointermove', onMove);
       container.removeEventListener('pointerleave', onLeave);
+      window.removeEventListener('blur', onLeave);
     };
   }, []);
 

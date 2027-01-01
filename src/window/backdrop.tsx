@@ -507,14 +507,14 @@ function drawGrid(
     : 0;
   const swayOffset = Math.sin(time * 0.45) * (layer.sway / 100) * width * 0.07 + pointerShift;
   const vanishX = width * 0.5 + swayOffset;
-  const baseAlpha = mode === 'dark' ? 0.5 : 0.26;
+  const baseAlpha = mode === 'dark' ? 0.5 : 0.16;
 
   // One soft glow along the horizon.
   const [hr, hg, hb] = sampleRgb(layer.colors, 0);
   const glowBand = Math.max(24, floorHeight * 0.16);
   const horizonGlow = ctx.createLinearGradient(0, horizonY - glowBand, 0, horizonY + glowBand);
   horizonGlow.addColorStop(0, `rgba(${hr}, ${hg}, ${hb}, 0)`);
-  horizonGlow.addColorStop(0.5, `rgba(${hr}, ${hg}, ${hb}, ${mode === 'dark' ? 0.24 : 0.11})`);
+  horizonGlow.addColorStop(0.5, `rgba(${hr}, ${hg}, ${hb}, ${mode === 'dark' ? 0.24 : 0.06})`);
   horizonGlow.addColorStop(1, `rgba(${hr}, ${hg}, ${hb}, 0)`);
   ctx.fillStyle = horizonGlow;
   ctx.fillRect(0, horizonY - glowBand, width, glowBand * 2);
@@ -759,9 +759,10 @@ function drawLinkLines(
   }
 
   const [r, g, b] = sampleRgb(layer.colors, 0);
-  const maxAlpha = mode === 'dark' ? 0.45 : 0.25;
+  const maxAlpha = mode === 'dark' ? 0.45 : 0.15;
   const maxDistSq = LINK_DIST * LINK_DIST;
   const links = new Uint8Array(count);
+  ctx.globalAlpha = 1;
   ctx.lineWidth = 1;
 
   for (const [key, bucket] of cells) {
@@ -937,7 +938,7 @@ function drawLayers(
   if ((react === 'light' || fieldLocalGlow) && pointer.alpha > 0.01 && states.length > 0) {
     const [r, g, b] = sampleRgb(states[0].layer.colors, 0);
     const radius = react === 'light' ? 190 : 140;
-    const peak = (mode === 'dark' ? 0.18 : 0.09) * pointer.alpha;
+    const peak = (mode === 'dark' ? 0.18 : 0.05) * pointer.alpha;
     const grad = ctx.createRadialGradient(pointer.x, pointer.y, 0, pointer.x, pointer.y, radius);
     grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${peak})`);
     grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${peak * 0.35})`);
@@ -1044,14 +1045,30 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
       lastDraw = 0;
     }
 
+    function clearPointerEffects(): boolean {
+      let hadEffect = pointer.alpha > 0;
+      pointer.active = false;
+      pointer.alpha = 0;
+      for (const state of states) {
+        if (state.kind !== 'particles') continue;
+        for (const piece of state.pieces) {
+          if (piece.ox !== 0 || piece.oy !== 0) {
+            piece.ox = 0;
+            piece.oy = 0;
+            hadEffect = true;
+          }
+        }
+      }
+      return hadEffect;
+    }
+
     function tick(now: number) {
       rafId = 0;
       if (isSuspended()) return;
       const resized = applyPendingResize();
       if (isStatic()) {
-        pointer.active = false;
-        pointer.alpha = 0;
-        if (resized || !hasDrawn) renderOnce();
+        const cleared = clearPointerEffects();
+        if (resized || cleared || !hasDrawn) renderOnce();
         return;
       }
       if (lastDraw && now - lastDraw < FRAME_MS) {
@@ -1101,7 +1118,8 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
       if (isSuspended()) return;
       const resized = applyPendingResize();
       if (isStatic()) {
-        if (resized || !hasDrawn) renderOnce();
+        const cleared = clearPointerEffects();
+        if (resized || cleared || !hasDrawn) renderOnce();
         return;
       }
       if (resized || !hasDrawn) renderOnce();
@@ -1115,6 +1133,7 @@ export function BackdropCanvas({ backdrop, motion, mode }: {
     }
 
     function onPointerMove(event: PointerEvent) {
+      if (isStatic() || isSuspended()) return;
       pointer.targetX = event.clientX;
       pointer.targetY = event.clientY;
       if (!pointer.active) {

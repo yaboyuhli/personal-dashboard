@@ -55,9 +55,6 @@ export function applyTheme(input: Theme, mode: Mode, calm: boolean) {
   };
   const hasBackdrop = !!theme.backdrop && theme.backdrop.strength > 0;
   const frame = theme.frame ?? 'soft';
-  const backdropOpacity = hasBackdrop
-    ? String((theme.backdrop!.strength / 100) * (mode === 'light' ? 0.55 : 1))
-    : '0';
   const tokens = {
     ...decorations,
     ...(calm ? calmTokens[mode] : {}),
@@ -66,7 +63,7 @@ export function applyTheme(input: Theme, mode: Mode, calm: boolean) {
     '--font-sans': fontStacks[theme.textFont],
     '--font-heading': fontStacks[theme.headingFont],
     '--page-glow': hasBackdrop ? 'transparent' : tint(p.glow, pageGlow(p, theme.glow, [p.text, c.muted, c.link])),
-    '--backdrop-opacity': backdropOpacity,
+    '--backdrop-opacity': hasBackdrop ? String(theme.backdrop!.strength / 100) : '0',
     '--heading-weight': theme.headingFont === 'elegant' ? '400' : '600',
     '--heading-scale': theme.headingFont === 'elegant' ? '1.15' : '1',
     '--heading-spacing': frame === 'tech' ? '0.06em' : (theme.headingFont === 'elegant' ? '0' : '-0.015em'),

@@ -63,7 +63,7 @@
 }
 
 /* Tech frame entrance scan line */
-:root[data-frame='tech'] .home-widget[data-enter='true']:not([data-pointer='true'])::after {
+:root[data-frame='tech']:not([data-motion='off']) .home-widget[data-enter='true']:not([data-pointer='true'])::after {
   content: '';
   position: absolute;
   inset-inline: 0;
@@ -354,10 +354,14 @@ input[type='checkbox']:checked::after {
 
   .page-view,
   .home-widget[data-enter='true'],
-  .home-widget[data-enter='true']::after,
   .chat-message:nth-last-child(-n + 2),
   nav[data-searching],
   .search-results {
+    animation: none;
+  }
+
+  :root[data-frame='tech']:not([data-motion='off']) .home-widget[data-enter='true']:not([data-pointer='true'])::after {
+    display: none;
     animation: none;
   }
 }

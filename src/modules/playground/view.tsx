@@ -1053,10 +1053,8 @@ function DrawingPart({
                 fontSize={shape.size}
                 textAnchor={shape.anchor}
                 fill={shape.fill ? fill : 'var(--text-primary)'}
-                stroke={shape.stroke ? stroke : 'var(--surface-card)'} // an edge, so that it can be read on any shape
-                strokeWidth={shape.stroke ? shape.width : shape.size * 0.16}
-                paintOrder="stroke"
-                strokeLinejoin="round"
+                stroke={stroke}
+                strokeWidth={shape.width}
                 opacity={shape.opacity}
                 className={className}
                 tabIndex={interactive ? 0 : undefined}

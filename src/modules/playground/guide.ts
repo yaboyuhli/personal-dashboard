@@ -40,6 +40,7 @@ Drawings
 
 Style
 - Prefer theme colours (accent, glow, text, muted, card, subtle, shade, danger), so the widget fits every theme. Use fixed colours only when the colour itself matters.
+- Words on a shape filled with "accent" or "danger" need the fill "on_accent" to be readable, with the same rules as the shape when its colour changes.
 - "shade" is for shapes that are clearly visible but not active; "subtle" is hardly visible on a card, so never use it for something that can be pressed.
 - Short names, no explanations inside the widget, and no more than one title.`;
 

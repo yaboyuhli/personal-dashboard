@@ -46,7 +46,7 @@ export type Value = z.infer<typeof value>;
 const text = z.union([words, z.array(value).min(1).max(12)]);
 export type Text = z.infer<typeof text>;
 
-const themeColors = ['accent', 'glow', 'text', 'muted', 'card', 'subtle', 'shade', 'danger', 'none'] as const;
+const themeColors = ['accent', 'on_accent', 'glow', 'text', 'muted', 'card', 'subtle', 'shade', 'danger', 'none'] as const;
 const plainColor = z.union([z.enum(themeColors), z.string().regex(/^#[0-9a-f]{6}$/i)]);
 export type PlainColor = z.infer<typeof plainColor>;
 // The first rule that fits wins, otherwise "otherwise" is used.

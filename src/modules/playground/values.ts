@@ -30,6 +30,7 @@ const caches = new WeakMap<Context, Cache>();
 
 const themeColorVars: Record<PlainColor extends string ? Exclude<PlainColor, `#${string}`> : never, string> = {
   accent: 'var(--accent)',
+  on_accent: 'var(--text-on-accent)',
   glow: 'color-mix(in srgb, var(--accent) 50%, var(--surface-card))',
   text: 'var(--text-primary)',
   muted: 'var(--text-secondary)',
@@ -180,7 +181,7 @@ export function select(context: Context, collectionId: string, where?: readonly 
         if (day === null || day < cache.weekStart || day > cache.weekEnd) { ok = false; break; }
       } else if (cond.is === 'last_days') {
         const left = daysLeft(context, val);
-        if (left === null || typeof target !== 'number' || left > 0 || left <= -target) { ok = false; break; }
+        if (left === null || typeof target !== 'number' || left > 0 || left <= -Math.floor(target)) { ok = false; break; }
       } else if (cond.is === 'this_month') {
         if (toLocalDay(val, cache.today)?.slice(0, 7) !== cache.today.slice(0, 7)) { ok = false; break; }
       } else {

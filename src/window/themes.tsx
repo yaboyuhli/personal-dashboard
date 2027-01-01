@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import {
   backdropPresetNames, backdropPresets, matchBackdropPreset, scaleBackdrop, type Backdrop,
 } from '../shared/backdrop.ts';
@@ -11,13 +11,14 @@ import { useUnsaved } from './unsaved.ts';
 
 const paletteKeys = Object.keys(t.colors) as (keyof Palette)[];
 
-export function Themes({ token, value, change, preview, mode, disabled }: {
+export function Themes({ token, value, change, preview, mode, disabled, permissionVersion }: {
   token: string;
   value: ThemeCollection;
   change: (next: ThemeCollection) => void;
   preview: (draft?: { theme: Theme; mode: Mode }) => void;
   mode: Mode;
   disabled: boolean;
+  permissionVersion: number;
 }) {
   const [draft, setDraft] = useState<{
     id: string;
@@ -29,7 +30,17 @@ export function Themes({ token, value, change, preview, mode, disabled }: {
   }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const [canBuild, setCanBuild] = useState<boolean | null>(null);
   useUnsaved(!!draft);
+
+  useEffect(() => {
+    let live = true;
+    void window.dashboard.listPermissions(token).then(result => {
+      if (!live || !result.ok) return;
+      setCanBuild(result.value.some(permission => permission.name === 'themes.build' && permission.granted));
+    });
+    return () => { live = false; };
+  }, [token, permissionVersion]);
 
   const current = activeTheme(value);
   const owned = value.themes.some(({ id }) => id === current.id);
@@ -98,6 +109,13 @@ export function Themes({ token, value, change, preview, mode, disabled }: {
       </>}
       {value.themes.length >= themeLimit && <p>{t.limit}</p>}
     </div>}
+    {!draft && <div className="theme-actions">
+      <span>{t.askHint}</span>
+      <button type="button" disabled={locked} onClick={() => {
+        window.dispatchEvent(new CustomEvent('dashboard:ask-assistant', { detail: { text: t.askPrompt } }));
+      }}>{t.askButton}</button>
+    </div>}
+    {!draft && canBuild === false && <p>{t.permissionNeeded}</p>}
     {draft && <form onSubmit={event => {
       event.preventDefault();
       const parsed = themeSchema.safeParse(draft.theme);

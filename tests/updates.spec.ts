@@ -52,7 +52,7 @@ test('checks for updates on click, opens the release page, and notices daily upd
       expect(opened).toEqual(['https://github.com/yaboyuhli/personal-dashboard/releases/tag/v99.0.0']);
 
       const automatic = about.getByRole('checkbox', { name: 'Check once a day when the app opens', exact: true });
-      await automatic.check();
+      await automatic.click();
       await expect(automatic).toBeChecked();
     } finally {
       await app.close();

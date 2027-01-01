@@ -5,7 +5,7 @@ import aboutText from './about-text.ts';
 export type UpdateControls = {
   status: UpdateStatus | null;
   busy: boolean;
-  error: boolean;
+  error: 'unreachable' | 'notSaved' | null;
   check: () => Promise<void>;
   setAutomatic: (automatic: boolean) => Promise<void>;
   openPage: () => Promise<void>;
@@ -31,8 +31,8 @@ export function About({ status, busy, error, check, setAutomatic, openPage, disa
         <span>{aboutText.automatic}</span>
       </label>
       <p>{aboutText.note}</p>
-      {error && <p role="status">{aboutText.unreachable}</p>}
-      {!error && status?.available && (
+      {error && <p role="status">{aboutText[error]}</p>}
+      {status?.available && (
         <p>
           <span role="status">{aboutText.available(status.available)}</span>{' '}
           <button type="button" disabled={locked} onClick={() => void openPage()}>

@@ -7,6 +7,7 @@ export default {
   newest: 'You have the newest version.',
   available: (version: string) => `Version ${version} is available.`,
   open: 'Open the download page',
+  notSaved: 'The setting could not be saved.',
   unreachable: 'GitHub could not be reached.',
   navAvailable: (version: string) => `Version ${version} is available`,
 };

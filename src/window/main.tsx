@@ -811,7 +811,7 @@ function Shell() {
   const [error, setError] = useState('');
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
-  const [updateError, setUpdateError] = useState(false);
+  const [updateError, setUpdateError] = useState<UpdateControls['error']>(null);
   const bridge = window.dashboard;
 
   useEffect(() => {
@@ -872,16 +872,18 @@ function Shell() {
     error: updateError,
     check: async () => {
       setUpdateBusy(true);
-      setUpdateError(false);
+      setUpdateError(null);
       const result = await bridge.checkForUpdates();
       if (result.ok) setUpdateStatus(result.value);
-      else setUpdateError(true);
+      else setUpdateError('unreachable');
       setUpdateBusy(false);
     },
     setAutomatic: async (automatic: boolean) => {
       setUpdateBusy(true);
+      setUpdateError(null);
       const result = await bridge.setAutomaticUpdateCheck(automatic);
       if (result.ok) setUpdateStatus(result.value);
+      else setUpdateError('notSaved');
       setUpdateBusy(false);
     },
     openPage: async () => {

@@ -51,6 +51,17 @@ test('GitHub is asked only by a click, or once a day after the user turned it on
   await create().checkIfDue();
   assert.equal(requests.length, 3);
 
+  // A failed check does not use up the day, and the page is the release's own.
+  now += 25 * 60 * 60 * 1000;
+  answer = [500, {}];
+  await create().checkIfDue();
+  answer = [200, { tag_name: '0.3.0' }];
+  const retried = create();
+  assert.equal((await retried.checkIfDue()).available, '0.3.0');
+  assert.equal(requests.length, 5);
+  await retried.openPage();
+  assert.ok(opened.at(-1).endsWith('/releases/tag/0.3.0'));
+
   answer = [404, {}];
   assert.deepEqual(await service.check(), { version: '0.1.0', automatic: true, available: null, checked: true });
   for (answer of [[500, {}], [200, { tag_name: '../evil' }], [302, {}, { Location: 'http://127.0.0.1:1/' }]]) {

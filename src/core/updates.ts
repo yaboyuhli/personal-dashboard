@@ -25,6 +25,7 @@ export function updates({ file, version, origin, open, now = Date.now }: {
   now?: () => number;
 }) {
   let available: string | null = null;
+  let page = ''; // the release's own tag, with or without the v
   let checked = false;
   let running: Promise<boolean> | undefined;
   let settings = { automatic: false, last: 0 };
@@ -50,8 +51,9 @@ export function updates({ file, version, origin, open, now = Date.now }: {
       available = null;
     } else {
       if (!response.ok) throw new Error('Update check failed');
-      const tag = release.parse(await response.json()).tag_name.replace(/^v/, '');
-      available = newerVersion(tag, version) ? tag : null;
+      const tag = release.parse(await response.json()).tag_name;
+      available = newerVersion(tag, version) ? tag.replace(/^v/, '') : null;
+      page = tag;
     }
     checked = true;
     return true;
@@ -74,13 +76,19 @@ export function updates({ file, version, origin, open, now = Date.now }: {
       } catch {
         return status(); // without a saved time it would ask at every start
       }
-      await check();
+      if (!await check()) {
+        try {
+          save({ ...settings, last: 0 }); // offline: try again at the next start
+        } catch {
+          // Then it waits a day.
+        }
+      }
       return status();
     },
     setAutomatic(automatic: boolean) {
       save({ ...settings, automatic });
       return status();
     },
-    openPage: () => open(`https://github.com/${repository}/releases${available ? '/tag/v' + available : ''}`),
+    openPage: () => open(`https://github.com/${repository}/releases${available ? '/tag/' + page : ''}`),
   };
 }

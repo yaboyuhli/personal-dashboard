@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import type { CalendarCommand, CalendarItem } from '../shared/calendar.ts';
+import { calendarChangeCurrent, type CalendarCommand, type CalendarItem } from '../shared/calendar.ts';
 import { localMinute, onLocalDay, readDue } from '../shared/dates.ts';
 import { actions, addPages, date, day, itemKey, month, monthStart, names, nextTime, number, quickPages, time,
   shiftMonth, useCalendar, weekday, weekStart } from './calendar-data.tsx';
@@ -41,6 +41,7 @@ export function Calendar({ token, choose, add }: {
   const titleField = useRef<HTMLInputElement>(null);
   const moveFocus = useRef(false);
   const mounted = useRef(false);
+  const saving = useRef(false);
   const previewTimer = useRef<number>(undefined);
   const noticeTimer = useRef<number>(undefined);
   const lastChosen = useRef<{ stamp: number; items: CalendarItem[] }>(undefined);
@@ -76,6 +77,10 @@ export function Calendar({ token, choose, add }: {
   const chosenItems = chosenCovered ? byDay.get(selected) ?? [] :
     lastChosen.current?.stamp === selected ? lastChosen.current.items : [];
   const module = quickPages.find(page => page.manifest.id === moduleId);
+  const fullForm = addPages.find(page => page.manifest.id === moduleId);
+  const previewItem = preview && results?.items.find(item => itemKey(item) === itemKey(preview.item));
+  const undo = notice?.undo;
+  const canUndo = undo && (!snapshot || calendarChangeCurrent(snapshot, undo.change.before));
   const title = month.format(current);
 
   useLayoutEffect(() => {
@@ -113,8 +118,12 @@ export function Calendar({ token, choose, add }: {
 
   useLayoutEffect(() => { if (quick) titleField.current?.focus(); }, [quick]);
   useLayoutEffect(() => {
-    if (preview && !preview.anchor.isConnected) closePreview();
+    if (preview && (!preview.anchor.isConnected || !previewItem)) closePreview();
   });
+
+  useLayoutEffect(() => {
+    if (undo && !canUndo) setNotice(undefined);
+  }, [undo, canUndo]);
 
   function rangeStart(value: Date) {
     return weekStart(view === 'month' ? monthStart(value) : value);
@@ -159,11 +168,6 @@ export function Calendar({ token, choose, add }: {
   }
 
   function onKey(event: KeyboardEvent<HTMLElement>) {
-    if (event.key === 'Escape' && preview) {
-      event.preventDefault();
-      closePreview(true);
-      return;
-    }
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
         (event.target as HTMLElement).closest('input, select, textarea, [contenteditable]')) return;
     switch (event.key.toLowerCase()) {
@@ -217,7 +221,10 @@ export function Calendar({ token, choose, add }: {
   }
 
   async function save(command: CalendarCommand, change?: Change, success?: Notice) {
-    if (busy) return false;
+    if (saving.current) return false;
+    saving.current = true;
+    clearTimeout(noticeTimer.current);
+    setNotice(undefined);
     setBusy(true);
     setPending(change);
     setError('');
@@ -228,6 +235,7 @@ export function Calendar({ token, choose, add }: {
     } catch {
       ok = false;
     }
+    saving.current = false;
     if (!mounted.current) return false;
     setBusy(false);
     setPending(undefined);
@@ -274,9 +282,10 @@ export function Calendar({ token, choose, add }: {
     active, enter: enterEvent, leave: leavePreview,
     press(item, anchor, keyboard) {
       if (!keyboard && drag.suppress.current) { drag.suppress.current = false; return; }
+      if (!keyboard && preview?.anchor === anchor && preview.activated) { closePreview(); return; }
       clearTimeout(previewTimer.current);
       setActive(itemKey(item));
-      setPreview({ item, anchor, focus: keyboard });
+      setPreview({ item, anchor, focus: keyboard, activated: true });
     },
     drag: drag.start,
   };
@@ -285,10 +294,7 @@ export function Calendar({ token, choose, add }: {
     return localMinute(chosen).slice(0, 10) + 'T' + (quick ? draftTime : nextTime());
   }
 
-  return <div className="calendar" onKeyDown={onKey} data-dragging={drag.dragging || undefined}
-    onPointerDown={event => {
-      if (preview && !(event.target as HTMLElement).closest('.calendar-popover, .calendar-event')) closePreview();
-    }}>
+  return <div className="calendar" onKeyDown={onKey} data-dragging={drag.dragging || undefined}>
     <header className="calendar-toolbar">
       <h1 id={heading} aria-live="polite">{title}</h1>
       <div className="calendar-navigation">
@@ -311,7 +317,7 @@ export function Calendar({ token, choose, add }: {
       <p>{text.showing(number.format(results.items.length), number.format(results.count))}</p>}
     {!currentRange && !failed && <p role="status">{text.loading}</p>}
     {error && <p role="alert">{error}</p>}
-    {notice && <div className="calendar-notice">
+    {notice && (!undo || canUndo) && <div className="calendar-notice">
       <span role="status">{notice.message}</span>
       {notice.undo && <button disabled={busy} onClick={async () => {
         const { command, change } = notice.undo!;
@@ -358,11 +364,7 @@ export function Calendar({ token, choose, add }: {
           <button aria-label={text.save} disabled={busy}><Icon name="plus" /></button>
         </form> : quickPages.length > 0 && <button onClick={() => openQuick(chosen)}>{text.quickAdd}</button>}
         <div className="calendar-full-forms">
-          {(quick ? addPages.filter(page => page.manifest.id === moduleId) : addPages).map(({ manifest, calendarAdd }) =>
-            <button className="calendar-link" key={manifest.id} onClick={() => add(manifest.id, draftDate())}>
-              {text.fullForm(calendarAdd ?? names.get(manifest.id) ?? text.quickAdd)}
-            </button>,
-          )}
+          {fullForm && <button className="calendar-link" onClick={() => add(moduleId, draftDate())}>{text.fullForm}</button>}
         </div>
         {chosenCovered && !chosenItems.length && <p>{text.empty}</p>}
         {!!chosenItems.length && <ul className="calendar-day-items">
@@ -370,10 +372,10 @@ export function Calendar({ token, choose, add }: {
         </ul>}
       </section>
     </div>
-    {preview?.anchor.isConnected && <EventPreview key={itemKey(preview.item)} {...preview} busy={busy}
+    {preview?.anchor.isConnected && previewItem && <EventPreview key={itemKey(previewItem)} {...preview} item={previewItem} busy={busy}
       close={closePreview} hold={() => clearTimeout(previewTimer.current)} leave={leavePreview}
-      open={() => { closePreview(); choose(preview.item); }}
-      move={at => void move(preview.item, at)} complete={() => complete(preview.item)} />}
+      open={() => { closePreview(); choose(previewItem); }}
+      move={at => void move(previewItem, at)} complete={() => complete(previewItem)} />}
   </div>;
 }
 

@@ -11,7 +11,29 @@ import taskContracts from '../src/modules/tasks/contracts.ts';
 import tasks, { migrations as taskMigrations, calendar as taskCalendar } from '../src/modules/tasks/core.ts';
 import reminderContracts from '../src/modules/reminders/contracts.ts';
 import reminders, { migrations as reminderMigrations, calendar as reminderCalendar } from '../src/modules/reminders/core.ts';
-import { onLocalDay } from '../src/shared/dates.ts';
+import { compactTime, onLocalDay } from '../src/shared/dates.ts';
+import { calendarChangeCurrent } from '../src/shared/calendar.ts';
+
+test('month chip times use locale hours and compact US day periods', () => {
+  const morning = new Date(2026, 2, 8, 9, 30);
+  const afternoon = new Date(2026, 2, 8, 16);
+  assert.equal(compactTime('en-US')(morning), '9:30a');
+  assert.equal(compactTime('en-US')(afternoon), '4p');
+  assert.equal(compactTime('en-GB')(morning), '9:30');
+  assert.equal(compactTime('en-GB')(afternoon), '16:00');
+});
+
+test('undo survives an out-of-range item but expires after a conflicting refresh', () => {
+  const item = { moduleId: 'tasks', id: 'one', title: 'Event', at: '2026-03-08T12:00:00.000Z', done: false };
+  const start = '2026-03-08T00:00:00.000Z';
+  const end = '2026-03-09T00:00:00.000Z';
+  const snapshot = items => ({ start, end, results: { items, count: items.length, incomplete: false } });
+  assert.equal(calendarChangeCurrent(snapshot([item]), item), true);
+  assert.equal(calendarChangeCurrent(snapshot([]), item), false);
+  assert.equal(calendarChangeCurrent(snapshot([]), { ...item, at: end }), true);
+  assert.equal(calendarChangeCurrent(snapshot([{ ...item, at: start }]), item), false);
+  assert.equal(calendarChangeCurrent(snapshot([{ ...item, done: true }]), item), false);
+});
 
 test('moving preserves local wall time across the spring clock change', () => {
   const zone = process.env.TZ;

@@ -6,6 +6,7 @@ main > .page-view:has(> .calendar) {
   --calendar-row: 5.5rem;
   --calendar-chip: 1.5rem;
   --calendar-card: 3.5rem;
+  --calendar-event-gap: 3px;
   container: calendar / inline-size;
   block-size: 100%;
   display: flex;
@@ -136,6 +137,7 @@ main > .page-view:has(> .calendar) {
 }
 
 .calendar-grid td {
+  container-type: inline-size;
   position: relative;
   min-inline-size: 0;
   min-block-size: 0;
@@ -198,7 +200,7 @@ main > .page-view:has(> .calendar) {
 
 .calendar-entries {
   position: absolute;
-  inset: 1.9rem var(--space-1) var(--space-1);
+  inset: 1.9rem var(--space-1) calc(var(--space-1) - var(--calendar-event-gap)); /* the gap after the last row needs no room */
   overflow: hidden;
   pointer-events: none;
 }
@@ -206,11 +208,12 @@ main > .page-view:has(> .calendar) {
 .calendar-measure {
   position: absolute;
   visibility: hidden;
-  block-size: var(--calendar-chip);
+  block-size: calc(var(--calendar-chip) + var(--calendar-event-gap));
   inline-size: 1px;
 }
 
-.calendar-grid[data-view='week'] .calendar-measure { block-size: var(--calendar-card); }
+.calendar-grid[data-view='week'] .calendar-measure { block-size: calc(var(--calendar-card) + var(--calendar-event-gap)); }
+.calendar-entries .calendar-event { margin-block-end: var(--calendar-event-gap); }
 
 .calendar .calendar-event,
 .calendar .calendar-more {
@@ -238,7 +241,11 @@ main > .page-view:has(> .calendar) {
 .calendar-event time, .calendar-event small { color: var(--text-secondary); white-space: nowrap; }
 .calendar-event-title, .calendar-event small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-event[data-done] .calendar-event-title { color: var(--text-secondary); text-decoration: line-through; }
-.calendar-event:not([data-done]) { touch-action: none; }
+.calendar-relative { white-space: nowrap; }
+
+@container (width < 8rem) {
+  .calendar-event[data-kind='month'] time { display: none; }
+}
 
 .calendar-mark {
   display: inline-block;

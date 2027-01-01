@@ -4,7 +4,7 @@ import { localMinute, readDue } from '../shared/dates.ts';
 import { actions, date, names, relativeDay, time } from './calendar-data.tsx';
 import text from './calendar-text.ts';
 
-export type Preview = { item: CalendarItem; anchor: HTMLButtonElement; focus?: boolean };
+export type Preview = { item: CalendarItem; anchor: HTMLButtonElement; focus?: boolean; activated?: boolean };
 
 export function EventPreview({ item, anchor, focus, busy, close, hold, leave, open, move, complete }: Preview & {
   busy: boolean;
@@ -17,9 +17,29 @@ export function EventPreview({ item, anchor, focus, busy, close, hold, leave, op
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const commands = actions.get(item.moduleId);
   const at = new Date(item.at);
+
+  useLayoutEffect(() => {
+    function outside(event: PointerEvent) {
+      const path = event.composedPath();
+      if (!path.includes(panel.current!) && !path.includes(anchor)) close();
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        close(true);
+      }
+    }
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [anchor, close]);
 
   useLayoutEffect(() => {
     const element = panel.current!;
@@ -65,20 +85,24 @@ export function EventPreview({ item, anchor, focus, busy, close, hold, leave, op
     onPointerEnter={hold} onPointerLeave={leave} onFocus={hold}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) leave(); }}>
     <strong dir="auto">{item.title}</strong>
-    <p><time dateTime={item.at}>{date.format(at)} · {time.format(at)}</time> · {relativeDay(item.at)}</p>
-    <p>{names.get(item.moduleId)}{item.done && <> · {text.completed}</>}</p>
-    {editing ? <form onSubmit={event => {
+    <p><time dateTime={item.at}>{date.format(at)} · {time.format(at)}</time></p>
+    <p><span className="calendar-relative">{relativeDay(item.at)}</span> · {names.get(item.moduleId)}{item.done && <> · {text.completed}</>}</p>
+    {editing && !item.done && commands?.move ? <form onSubmit={event => {
       event.preventDefault();
       const value = readDue(String(new FormData(event.currentTarget).get('at') ?? ''), setError, text);
       if (value) move(value);
     }}>
       <label>{text.dateTime}<input required type="datetime-local" name="at"
-        defaultValue={localMinute(new Date(item.at))} /></label>
+        value={draft} onChange={event => setDraft(event.target.value)} /></label>
       <button disabled={busy}>{text.save}</button>
+      <button type="button" onClick={() => { setEditing(false); setError(''); }}>{text.cancel}</button>
       {error && <p role="alert">{error}</p>}
     </form> : <div className="calendar-preview-actions">
       {!item.done && commands?.complete && <button disabled={busy} onClick={complete}>{text.done}</button>}
-      {!item.done && commands?.move && <button disabled={busy} onClick={() => setEditing(true)}>{text.move}</button>}
+      {!item.done && commands?.move && <button disabled={busy} onClick={() => {
+        setDraft(localMinute(at));
+        setEditing(true);
+      }}>{text.move}</button>}
       <button onClick={open}>{text.open}</button>
       <button onClick={() => close(true)}>{text.close}</button>
     </div>}

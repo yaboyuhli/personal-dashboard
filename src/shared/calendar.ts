@@ -14,3 +14,9 @@ export type CalendarActions = {
   complete?: (item: CalendarItem) => CalendarCommand;
   reopen?: (item: CalendarItem) => CalendarCommand;
 };
+
+export function calendarChangeCurrent(snapshot: CalendarRange & { results: CalendarResults }, expected: CalendarItem) {
+  const item = snapshot.results.items.find(entry => entry.moduleId === expected.moduleId && entry.id === expected.id);
+  if (item) return item.at === expected.at && item.done === expected.done && item.title === expected.title;
+  return expected.at < snapshot.start || expected.at >= snapshot.end;
+}

@@ -360,7 +360,7 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await existing.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(due).toHaveCount(0);
     await calendar.click();
-    await (await chooseDay(0)).getByRole('button', { name: 'Add reminder · full form', exact: true }).click().then(() => calendar.click());
+    await (await chooseDay(0)).getByRole('button', { name: 'Full form', exact: true }).click().then(() => calendar.click());
     await (await chooseDay(0)).getByRole('button', { name: 'Existing task', exact: true }).click();
     await page.getByRole('dialog', { name: 'Existing task' }).getByRole('button', { name: 'Open', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible();
@@ -379,7 +379,12 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await quickAdd.getByLabel('Module').selectOption('tasks');
     await quickAdd.getByLabel('Time', { exact: true }).fill('14:30');
     await quickAdd.getByLabel('Title').fill('Quick calendar task');
-    await quickAdd.getByLabel('Title').press('Enter');
+    await quickAdd.evaluate(form => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+      }
+    });
+    await expect(quickDay.getByRole('button', { name: 'Quick calendar task', exact: true })).toHaveCount(1);
     await quickDay.getByRole('button', { name: 'Quick calendar task', exact: true }).press('Enter');
     const preview = page.getByRole('dialog', { name: 'Quick calendar task' });
     await preview.getByRole('button', { name: 'Move', exact: true }).click();

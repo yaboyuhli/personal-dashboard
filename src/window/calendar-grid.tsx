@@ -1,8 +1,11 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
 import type { CalendarItem } from '../shared/calendar.ts';
+import { compactTime } from '../shared/dates.ts';
 import { Icon } from './icons.tsx';
 import { date, itemKey, names, number, time } from './calendar-data.tsx';
 import text from './calendar-text.ts';
+
+const chipTime = compactTime();
 
 function ModuleMark({ id }: { id: string }) {
   const hue = Array.from(id).reduce((value, letter) => (value * 31 + letter.charCodeAt(0)) % 360, 0);
@@ -32,7 +35,7 @@ export function EventButton({ item, handlers, kind }: {
     onPointerDown={event => handlers.drag(event, item)}
     onClick={event => handlers.press(item, event.currentTarget, event.detail === 0)}>
     <ModuleMark id={item.moduleId} />
-    <time dateTime={item.at}>{time.format(new Date(item.at))}</time>
+    <time dateTime={item.at}>{kind === 'month' ? chipTime(new Date(item.at)) : time.format(new Date(item.at))}</time>
     <span className="calendar-event-title" dir="auto">{item.title}</span>
     {kind !== 'month' && <small>{names.get(item.moduleId)}{item.done && <> · {text.completed}</>}</small>}
   </button>;

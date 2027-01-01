@@ -18,19 +18,28 @@ export function useCalendarDrag(page: (offset: number) => void, drop: (item: Cal
     suppress.current = false;
     if (item.done || !actions.get(item.moduleId)?.move) return;
     const { pointerId: id, clientX: x, clientY: y } = event;
+    const touch = event.pointerType === 'touch';
     const current = { item, id, x, y, active: false };
     gesture.current = current;
     let timer: number | undefined;
+    const hold = touch ? window.setTimeout(begin, 300) : undefined;
     let direction = 0;
     const at = (pointer: globalThis.PointerEvent) => document.elementFromPoint(pointer.clientX, pointer.clientY);
+    function begin() {
+      current.active = true;
+      suppress.current = true;
+      setDragging(true);
+      callbacks.current.hidePreview();
+    }
+    function touchMove(event: TouchEvent) {
+      if (current.active && event.cancelable) event.preventDefault();
+    }
     function track(pointer: globalThis.PointerEvent) {
       if (pointer.pointerId !== id) return;
       if (!current.active) {
         if (Math.hypot(pointer.clientX - x, pointer.clientY - y) < 6) return;
-        current.active = true;
-        suppress.current = true;
-        setDragging(true);
-        callbacks.current.hidePreview();
+        if (touch) { end(); return; }
+        begin();
       }
       const element = at(pointer);
       const cell = element?.closest<HTMLElement>('[data-calendar-day]');
@@ -62,9 +71,11 @@ export function useCalendarDrag(page: (offset: number) => void, drop: (item: Cal
     }
     function teardown() {
       clearTimeout(timer);
+      clearTimeout(hold);
       gesture.current = undefined;
       cleanup.current = undefined;
       window.removeEventListener('pointermove', track);
+      window.removeEventListener('touchmove', touchMove);
       window.removeEventListener('pointerup', finish);
       window.removeEventListener('pointercancel', finish);
       window.removeEventListener('keydown', escape, true);
@@ -72,6 +83,7 @@ export function useCalendarDrag(page: (offset: number) => void, drop: (item: Cal
     }
     cleanup.current = teardown;
     window.addEventListener('pointermove', track);
+    if (touch) window.addEventListener('touchmove', touchMove, { passive: false });
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', finish);
     window.addEventListener('keydown', escape, true);

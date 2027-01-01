@@ -95,6 +95,58 @@ nav ul button[aria-current='page'] {
     height var(--motion-normal) var(--motion-ease);
 }
 
+/* Inline navigation search */
+.nav-menu {
+  transition:
+    opacity var(--motion-fast) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease);
+}
+
+nav[data-has-query] .nav-menu {
+  opacity: 0;
+  transform: translateY(var(--motion-distance));
+  pointer-events: none;
+}
+
+.search-results:not([hidden]) {
+  animation: search-results-enter var(--motion-fast) var(--motion-ease) backwards;
+}
+
+@keyframes search-results-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance));
+  }
+}
+
+@media (width >= 40rem) {
+  nav[data-searching] {
+    animation: nav-expand var(--motion-normal) var(--motion-ease) backwards;
+  }
+}
+
+@keyframes nav-expand {
+  from {
+    clip-path: inset(0 calc(100% - 11rem) 0 0);
+  }
+  to {
+    clip-path: inset(0 -2rem 0 0);
+  }
+}
+
+:dir(rtl) nav[data-searching] {
+  animation-name: nav-expand-rtl;
+}
+
+@keyframes nav-expand-rtl {
+  from {
+    clip-path: inset(0 0 0 calc(100% - 11rem));
+  }
+  to {
+    clip-path: inset(0 0 0 -2rem);
+  }
+}
+
 /* Dialogs */
 dialog {
   transform-origin: var(--dialog-ox, 50%) var(--dialog-oy, 50%);
@@ -244,11 +296,14 @@ input[type='checkbox']:checked::after {
 /* Off setting and system reduced motion show the end state at once */
 :root[data-motion='off'] .page-view,
 :root[data-motion='off'] .home-widget[data-enter='true'],
-:root[data-motion='off'] .chat-message:nth-last-child(-n + 2) {
+:root[data-motion='off'] .chat-message:nth-last-child(-n + 2),
+:root[data-motion='off'] nav[data-searching],
+:root[data-motion='off'] .search-results {
   animation: none;
 }
 
 :root[data-motion='off'] .nav-highlight,
+:root[data-motion='off'] .nav-menu,
 :root[data-motion='off'] dialog,
 :root[data-motion='off'] dialog::backdrop,
 :root[data-motion='off'] .chat-panel,
@@ -272,7 +327,9 @@ input[type='checkbox']:checked::after {
 
   .page-view,
   .home-widget[data-enter='true'],
-  .chat-message:nth-last-child(-n + 2) {
+  .chat-message:nth-last-child(-n + 2),
+  nav[data-searching],
+  .search-results {
     animation: none;
   }
 }

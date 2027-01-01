@@ -42,7 +42,7 @@ A module may contribute any of these, all optional:
 - A module owns its tables, named `<id>_*`.
 - The build fails on duplicate ids, undeclared permissions or forbidden imports.
 
-Modules can export a core search contribution, which the generated registry discovers. Window search validates the trimmed query and each module's results, uses only the active profile's database, and returns up to 20 results per module with an indication of partial failure. The shell groups results by module and passes the selected item ID to the page after checking for unsaved changes.
+Modules can export a core search contribution, which the generated registry discovers. Window search validates the trimmed query and each module's results, uses only the active profile's database, and returns up to 20 results per module with an indication of partial failure. The shell hosts non-modal search in the navigation bar, groups results by module, and passes the selected item ID to the page after checking for unsaved changes.
 
 Modules may contribute dated open items and name a write operation to complete them. The active profile's window reads up to 100 due items in time order, their full count, and the next due time, with an indication if a module's results are missing. Home and the Due dialog show the list, and reminders appear only while the app is open.
 

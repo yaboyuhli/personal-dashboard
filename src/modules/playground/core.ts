@@ -8,6 +8,7 @@ import { example, guide } from './guide.ts';
 const widgetLimit = 100;
 const undoLimit = 20;
 const entrySizeLimit = 8 * 1024;
+const savedSizeLimit = 8 * 1024 * 1024; // all entries of one widget
 
 // "recipe" is what Home shows and only the user changes it. "draft" is what the Playground shows.
 export const migrations = [
@@ -58,6 +59,18 @@ function collectionOf(database: Database, id: string, name: string) {
   return found;
 }
 
+// Saved values of the old type would be overwritten by the next edit, so another type needs another field.
+function changedType(onHome: string | null, next: Recipe) {
+  for (const { id, fields } of (onHome === null ? undefined : readRecipe(onHome))?.data ?? []) {
+    for (const field of next.data.find(item => item.id === id)?.fields ?? []) {
+      const before = fields.find(item => item.id === field.id);
+      if (before && before.type !== field.type) {
+        return `"${field.id}" in "${id}" already holds saved values of the type ${before.type}: use a new field id for ${field.type}`;
+      }
+    }
+  }
+}
+
 // The window turns "today" into the user's local day; the assistant must give a real date.
 function savedDates({ fields }: { fields: readonly { id: string; type: string }[] }, values: Record<string, Scalar>) {
   if (fields.some(({ id, type }) => type === 'date' && values[id] === 'today')) throw new Error('A saved date must be a real date');
@@ -95,7 +108,9 @@ export default {
           .run(created, draft, '{}', now);
         return { saved: true as const, id: created };
       }
-      const before = readWidget(database, id).draft;
+      const { draft: before, recipe: onHome } = readWidget(database, id);
+      const problem = changedType(onHome, checked.recipe);
+      if (problem) return { saved: false as const, problems: [problem] };
       if (before !== draft) {
         database.prepare('INSERT INTO playground_undo (widget_id, draft) VALUES (?, ?)').run(id, before);
         const oldest = database.prepare('SELECT number FROM playground_undo WHERE widget_id = ? ORDER BY number DESC LIMIT 1 OFFSET ?')
@@ -110,6 +125,7 @@ export default {
     readWidget(database, id);
     const last = database.prepare('SELECT number, draft FROM playground_undo WHERE widget_id = ? ORDER BY number DESC LIMIT 1').get(id);
     if (!last) return false;
+    if (!readRecipe(String(last.draft))) throw new Error('The previous draft cannot be read');
     database.prepare('UPDATE playground_widgets SET draft = ?, updated_at = ? WHERE id = ?').run(last.draft, new Date().toISOString(), id);
     database.prepare('DELETE FROM playground_undo WHERE number = ?').run(last.number);
     return true;
@@ -147,8 +163,8 @@ export default {
     const problem = entryProblem(target, values);
     if (problem) throw new Error(problem);
     savedDates(target, values);
-    const count = Number(database.prepare('SELECT count(id) AS count FROM playground_entries WHERE widget_id = ?').get(id)!.count);
-    if (count >= entryLimit) throw new Error('This widget is full');
+    const saved = database.prepare('SELECT count(id) AS count, sum(length(entry)) AS size FROM playground_entries WHERE widget_id = ?').get(id)!;
+    if (Number(saved.count) >= entryLimit || Number(saved.size) >= savedSizeLimit) throw new Error('This widget is full');
     database.prepare('INSERT INTO playground_entries (id, widget_id, collection, entry, created_at) VALUES (?, ?, ?, ?, ?)')
       .run(randomUUID(), id, collection, entryText(values), new Date().toISOString());
     return null;
@@ -161,8 +177,9 @@ export default {
     const problem = valuesProblem(collection, values) ?? missingField(collection, { ...stored, ...values });
     if (problem) throw new Error(problem);
     savedDates(collection, values);
+    entryText(Object.fromEntries(collection.fields.map(({ id }) => [id, values[id] ?? stored[id] ?? null])));
     // Values of fields the recipe no longer names stay stored, so they can come back.
-    database.prepare('UPDATE playground_entries SET entry = ? WHERE id = ?').run(entryText({ ...stored, ...values }), entry);
+    database.prepare('UPDATE playground_entries SET entry = ? WHERE id = ?').run(JSON.stringify({ ...stored, ...values }), entry);
     return null;
   }),
   'playground.remove_entry': ({ id, entry }, { database }) => {

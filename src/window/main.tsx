@@ -209,8 +209,11 @@ function LeaveDialog({ decide }: { decide: (leave: boolean) => void }) {
   );
 }
 
+const liveWidgetHooks = modules.flatMap(({ useWidgets }) => (useWidgets ? [useWidgets] : []));
+
 function DashboardHome({ token, name, due }: { token: string; name: string; due: ReactNode }) {
   const [now, setNow] = useState(() => new Date());
+  const liveWidgets = liveWidgetHooks.flatMap(useModuleWidgets => useModuleWidgets(token));
   useEffect(() => {
     let timer: number;
     function update() {
@@ -227,11 +230,16 @@ function DashboardHome({ token, name, due }: { token: string; name: string; due:
     };
   }, []);
 
-  return <Home token={token} name={name} now={now} due={due} widgets={modules.flatMap(({ manifest, widgets }) =>
-    widgets.map(({ id, titleKey, size, Widget }) => ({
-      id, title: manifest.translations.en[titleKey], size, content: <Widget token={token} />,
+  return <Home token={token} name={name} now={now} due={due} widgets={[
+    ...modules.flatMap(({ manifest, widgets }) =>
+      widgets.map(({ id, titleKey, size, Widget }) => ({
+        id, title: manifest.translations.en[titleKey], size, content: <Widget key={id} token={token} />,
+      })),
+    ),
+    ...liveWidgets.map(({ id, title, size, Widget }) => ({
+      id, title, size, content: <Widget key={id} token={token} />,
     })),
-  )} />;
+  ]} />;
 }
 
 type ProfileControls = {
@@ -392,6 +400,25 @@ function Workspace({ token, name, controls }: {
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
   }, [welcome, controls.busy, pending, searching]);
+
+  useEffect(() => {
+    function onAskAssistant() {
+      setChatOpen(true);
+    }
+    function onOpenSettings() {
+      if (selected === 'settings') return;
+      guard(() => {
+        setTarget(undefined);
+        select('settings');
+      });
+    }
+    window.addEventListener('dashboard:ask-assistant', onAskAssistant);
+    window.addEventListener('dashboard:open-settings', onOpenSettings);
+    return () => {
+      window.removeEventListener('dashboard:ask-assistant', onAskAssistant);
+      window.removeEventListener('dashboard:open-settings', onOpenSettings);
+    };
+  }, [selected]);
 
   function guard(action: () => void) {
     if (pageDirty.current) setPending(() => action);

@@ -1,47 +1,50 @@
 import { useLayoutEffect, useState } from 'react';
 import type { ErrorCode } from './bridge.ts';
 
-type Snapshot<T> = { token: string; data?: T; error: ErrorCode | null };
+type Snapshot<T> = { token: string; key: string; data?: T; error: ErrorCode | null };
 
 // The last view of each list, so returning to a page shows it at once. Holds one profile session only.
 let remembered = { token: '', lists: new Map<string, unknown>() };
 
-function recall(token: string, operation: string) {
-  return remembered.token === token ? remembered.lists.get(operation) : undefined;
+function recall(token: string, key: string) {
+  return remembered.token === token ? remembered.lists.get(key) : undefined;
 }
 
-function remember(token: string, operation: string, data: unknown) {
+function remember(token: string, key: string, data: unknown) {
   if (remembered.token !== token) remembered = { token, lists: new Map() };
-  remembered.lists.set(operation, data);
+  remembered.lists.set(key, data);
 }
 
 // Operations return plain JSON with a fixed field order, so equal text means equal data.
 const equal = (previous: unknown, next: unknown) => JSON.stringify(previous) === JSON.stringify(next);
 
-export function useLive<T>(token: string, moduleId: string, operation: string) {
+export function useLive<T>(token: string, moduleId: string, operation: string, input: unknown = null) {
+  const inputKey = JSON.stringify(input) ?? 'null';
+  const key = `${operation}:${inputKey}`;
   const [snapshot, setSnapshot] = useState<Snapshot<T>>(() =>
-    ({ token, data: recall(token, operation) as T | undefined, error: null }));
+    ({ token, key, data: recall(token, key) as T | undefined, error: null }));
 
   useLayoutEffect(() => {
     let latest = 0;
     let closed = false;
+    const payload = JSON.parse(inputKey) as unknown;
 
     async function load() {
       const request = ++latest;
-      const result = await window.dashboard.call(token, operation, null);
+      const result = await window.dashboard.call(token, operation, payload);
       if (closed || request !== latest) return;
-      if (result.ok) remember(token, operation, result.value);
+      if (result.ok) remember(token, key, result.value);
 
       setSnapshot(previous => {
-        const current = previous.token === token ? previous : undefined;
+        const current = previous.token === token && previous.key === key ? previous : undefined;
         if (!result.ok) {
-          return current?.error === result.code ? current : { token, data: current?.data, error: result.code };
+          return current?.error === result.code ? current : { token, key, data: current?.data, error: result.code };
         }
         const next = result.value as T;
         if (current?.data !== undefined && equal(current.data, next)) {
           return current.error === null ? current : { ...current, error: null };
         }
-        return { token, data: next, error: null };
+        return { token, key, data: next, error: null };
       });
     }
 
@@ -58,7 +61,8 @@ export function useLive<T>(token: string, moduleId: string, operation: string) {
       unsubscribe();
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [token, moduleId, operation]);
+  }, [token, moduleId, operation, inputKey, key]);
 
-  return snapshot.token === token ? snapshot : { data: undefined, error: null };
+  if (snapshot.token === token && snapshot.key === key) return snapshot;
+  return { data: recall(token, key) as T | undefined, error: null };
 }

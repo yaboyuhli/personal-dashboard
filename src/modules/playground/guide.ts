@@ -12,7 +12,7 @@ How to work
 Recipe
 - size: Home has 12 columns; one row is 2 rem high. A small widget is about 4 by 8.
 - data: kinds of entries the widget saves. Give 2 to 5 realistic samples: the Playground shows them until the widget is on Home.
-- Keep the ids of data and fields when you change a widget, otherwise its saved entries no longer show. Nothing saved is deleted when a field is left out.
+- Keep the ids of data and fields when you change a widget, otherwise its saved entries no longer show. Nothing saved is deleted when a field is left out. A field that should hold another type needs a new id.
 - state: values that change while the widget is used, such as the picked item. With "keep": true the value is still there after a restart.
 - view: one part, usually a column with other parts in it.
 

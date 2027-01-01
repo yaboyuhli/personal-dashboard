@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
+import { example } from '../src/modules/playground/guide.ts';
+import { checkRecipe } from '../src/modules/playground/recipe.ts';
+import {
+  colorOf,
+  compare,
+  localDay,
+  runActions,
+  sampleEntries,
+  select,
+  startState,
+  textOf,
+  valueOf,
+} from '../src/modules/playground/values.ts';
+
+function makeContext(recipe, entries, state, now) {
+  return { recipe, entries, state: state ?? startState(recipe), now };
+}
+
+test('days and weeks around midnight, Sunday and a year change', () => {
+  // Sunday 2026-01-04 23:59:30 local time: Monday-first week is 2025-12-29 .. 2026-01-04
+  const sundayLate = new Date(2026, 0, 4, 23, 59, 30);
+  const mondayEarly = new Date(2026, 0, 5, 0, 0, 1);
+
+  const entries = [
+    { id: '1', collection: 'drinks', values: { glasses: 1, day: '2025-12-28' }, created_at: '2025-12-28T12:00:00.000Z' },
+    { id: '2', collection: 'drinks', values: { glasses: 2, day: '2025-12-29' }, created_at: '2025-12-29T12:00:00.000Z' },
+    { id: '3', collection: 'drinks', values: { glasses: 3, day: '2026-01-01' }, created_at: '2026-01-01T12:00:00.000Z' },
+    { id: '4', collection: 'drinks', values: { glasses: 4, day: '2026-01-04' }, created_at: '2026-01-04T12:00:00.000Z' },
+    { id: '5', collection: 'drinks', values: { glasses: 5, day: '2026-01-05' }, created_at: '2026-01-05T12:00:00.000Z' },
+    { id: '6', collection: 'drinks', values: { glasses: 6, day: new Date(2026, 0, 4, 0, 0, 5).toISOString() }, created_at: '2026-01-04T12:01:00.000Z' },
+  ];
+
+  const ctxSun = makeContext(example, entries, undefined, sundayLate);
+  assert.deepEqual(select(ctxSun, 'drinks', [{ field: 'day', is: 'today' }]).map(e => e.id), ['4', '6']);
+  assert.deepEqual(select(ctxSun, 'drinks', [{ field: 'day', is: 'this_week' }]).map(e => e.id), ['2', '3', '4', '6']);
+
+  const ctxMon = makeContext(example, entries, undefined, mondayEarly);
+  assert.deepEqual(select(ctxMon, 'drinks', [{ field: 'day', is: 'today' }]).map(e => e.id), ['5']);
+  assert.deepEqual(select(ctxMon, 'drinks', [{ field: 'day', is: 'this_week' }]).map(e => e.id), ['5']);
+});
+
+test('type changes: mismatched stored values count as null and kept state is checked', () => {
+  const checked = checkRecipe(example);
+  assert.equal(checked.ok, true);
+
+  assert.deepEqual(startState(example, { goal: 12 }), { goal: 12 });
+  assert.deepEqual(startState(example, { goal: 'not-a-number' }), { goal: 8 });
+  assert.deepEqual(startState(example, { goal: null }), { goal: 8 });
+
+  const now = new Date(2026, 5, 10, 12, 0, 0);
+  const entries = [
+    { id: 'a', collection: 'drinks', values: { glasses: 'bad', day: '2026-06-10' }, created_at: '2026-06-10T10:00:00.000Z' },
+    { id: 'b', collection: 'drinks', values: { glasses: 3, day: '2026-06-10' }, created_at: '2026-06-10T11:00:00.000Z' },
+  ];
+  const ctx = makeContext(example, entries, undefined, now);
+  assert.equal(valueOf(ctx, { calculate: 'sum', of: 'drinks', field: 'glasses' }), 3);
+  assert.equal(valueOf(ctx, { calculate: 'average', of: 'drinks', field: 'glasses' }), 3);
+});
+
+test('empty data, null comparisons and formatting', () => {
+  const now = new Date(2026, 5, 10, 12, 0, 0);
+  const ctx = makeContext(example, [], undefined, now);
+
+  assert.equal(valueOf(ctx, { calculate: 'sum', of: 'drinks', field: 'glasses' }), 0);
+  assert.equal(valueOf(ctx, { calculate: 'average', of: 'drinks', field: 'glasses' }), null);
+  assert.equal(valueOf(ctx, { calculate: 'lowest', of: 'drinks', field: 'glasses' }), null);
+  assert.equal(valueOf(ctx, { calculate: 'highest', of: 'drinks', field: 'glasses' }), null);
+  assert.equal(valueOf(ctx, { calculate: 'latest', of: 'drinks', field: 'glasses' }), null);
+
+  assert.equal(compare(null, 'more', 0), false);
+  assert.equal(compare(null, 'less', 0), false);
+  assert.equal(compare(0, 'more', null), false);
+  assert.equal(compare(0, 'less', null), false);
+
+  assert.equal(textOf(ctx, ['Avg: ', { calculate: 'average', of: 'drinks', field: 'glasses' }]), 'Avg: ');
+  assert.equal(colorOf(ctx, 'accent'), 'var(--accent)');
+  assert.equal(colorOf(ctx, 'none'), 'transparent');
+  assert.equal(colorOf(ctx, '#123456'), '#123456');
+
+  const samples = sampleEntries(example, now);
+  assert.equal(samples.length, 2);
+  assert.equal(samples[0].id, 'sample:drinks:0');
+  assert.equal(samples[0].values.day, localDay(now));
+});
+
+test('runActions applies state in order, resolves today and keeps add_to finite', () => {
+  const now = new Date(2026, 0, 1, 9, 0, 0);
+  const ctx = makeContext(example, [], { goal: 8 }, now);
+
+  const res = runActions(ctx, [
+    { do: 'add_to', state: 'goal', amount: 2 },
+    { do: 'add_entry', to: 'drinks', values: { glasses: { state: 'goal' }, day: 'today' } },
+    { do: 'add_to', state: 'goal', amount: Number.MAX_VALUE },
+  ]);
+
+  assert.equal(res.state.goal, 10);
+  assert.equal(ctx.state.goal, 8);
+  assert.deepEqual(res.add, [{ collection: 'drinks', values: { glasses: 10, day: '2026-01-01' } }]);
+});
+
+test('5,000 entries evaluate under 50 ms', () => {
+  const now = new Date(2026, 5, 10, 12, 0, 0);
+  const entries = [];
+  for (let i = 0; i < 5_000; i++) {
+    entries.push({
+      id: `e${i}`,
+      collection: 'drinks',
+      values: { glasses: (i % 5) + 1, day: i % 2 === 0 ? '2026-06-10' : '2026-06-09' },
+      created_at: new Date(now.getTime() - (5_000 - i) * 1000).toISOString(),
+    });
+  }
+  const ctx = makeContext(example, entries, undefined, now);
+  const where = [{ field: 'day', is: 'today' }];
+
+  const t0 = performance.now();
+  const count = valueOf(ctx, { count: 'drinks', where });
+  const sum = valueOf(ctx, { calculate: 'sum', of: 'drinks', field: 'glasses', where });
+  const avg = valueOf(ctx, { calculate: 'average', of: 'drinks', field: 'glasses', where });
+  const latest = valueOf(ctx, { calculate: 'latest', of: 'drinks', field: 'glasses', where });
+  const elapsed = performance.now() - t0;
+
+  assert.equal(count, 2500);
+  assert.equal(sum, 7500);
+  assert.equal(avg, 3);
+  assert.equal(latest, 4);
+  assert.ok(elapsed < 50, `Expected < 50ms, took ${elapsed.toFixed(1)}ms`);
+});

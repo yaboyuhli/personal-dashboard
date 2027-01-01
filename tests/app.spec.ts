@@ -475,3 +475,75 @@ test('task widget leaving, unticking, focus transfer, motion off, and widget dra
     await app.close();
   }
 });
+
+
+test('builds a Playground widget, keeps entries across restart, hides and restores on Home, and deletes for good', async ({}, testInfo) => {
+  test.setTimeout(60_000);
+  const launch = () => electron.launch({
+    args: [`--user-data-dir=${testInfo.outputPath('data')}`, 'out/electron/main.mjs'],
+  });
+  const first = await launch();
+  try {
+    const page = await first.firstWindow();
+    await first.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
+    await page.getByLabel('Profile name').fill('Personal');
+    await page.getByRole('button', { name: 'Create profile' }).click();
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+
+    const nav = page.getByRole('navigation');
+    await nav.getByRole('button', { name: 'Playground', exact: true }).click();
+
+    // Start from an example and use it with sample data
+    await page.getByRole('button', { name: 'Habit Week' }).click();
+    await expect(page.getByText('Sample data', { exact: true })).toBeVisible();
+    const preview = page.getByRole('region', { name: 'Habit Week' });
+    await preview.getByLabel('Habit').fill('Sample stretch');
+    await preview.getByRole('button', { name: 'Add habit' }).click();
+    await expect(preview.getByText('Sample stretch')).toBeVisible();
+
+    // Add to dashboard and see it on Home
+    await page.getByRole('button', { name: 'Add to dashboard' }).click();
+    await nav.getByRole('button', { name: 'Home', exact: true }).click();
+    const widget = page.getByRole('region', { name: 'Habit Week' });
+    await expect(widget).toBeVisible();
+
+    // Add a real entry on Home
+    await widget.getByLabel('Habit').fill('Evening walk');
+    await widget.getByRole('button', { name: 'Add habit' }).click();
+    await expect(widget.getByText('Evening walk')).toBeVisible();
+  } finally {
+    await first.close();
+  }
+
+  // Restart and verify the entry is still there
+  const second = await launch();
+  try {
+    const page = await second.firstWindow();
+    await second.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
+    const nav = page.getByRole('navigation');
+    const widget = page.getByRole('region', { name: 'Habit Week' });
+    await expect(widget.getByText('Evening walk')).toBeVisible();
+
+    // Hide it on Home and bring it back
+    await page.getByRole('button', { name: 'Customize' }).click();
+    await page.getByRole('button', { name: 'Hide Habit Week' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(widget).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Customize' }).click();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(widget.getByText('Evening walk')).toBeVisible();
+
+    // Delete for good in Playground
+    await nav.getByRole('button', { name: 'Playground', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete for good' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete widget for good?' });
+    await expect(dialog).toContainText('1 saved entry');
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await dialog.getByRole('button', { name: 'Delete for good' }).click();
+    await expect(page.getByText('No widgets yet. Pick an example to begin.')).toBeVisible();
+  } finally {
+    await second.close();
+  }
+});

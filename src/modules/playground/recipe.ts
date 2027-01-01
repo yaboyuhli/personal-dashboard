@@ -7,7 +7,7 @@ export const entryLimit = 5_000;
 const nodeLimit = 200;
 const depthLimit = 8;
 
-const id = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/);
+const id = z.string().regex(/^(?!constructor$)[a-z][a-z0-9_]{0,31}$/);
 const label = z.string().trim().min(1).max(80);
 const words = z.string().max(500);
 const scalar = z.union([z.string().max(2_000), z.number(), z.boolean(), z.null()]);
@@ -67,6 +67,10 @@ export type Action = z.infer<typeof action>;
 const actions = z.array(action).min(1).max(5);
 
 const coordinate = z.number().min(-2_000).max(2_000);
+// Only drawing commands with numbers, starting with a move to a point.
+const path = z.string().max(4_000).regex(/^\s*[Mm][MmLlHhVvCcSsQqTtAaZz0-9+\-.,\s]*$/)
+  .refine(text => (text.match(/\d+(?:\.\d*)?|\.\d+/g) ?? []).filter(number => Number(number) <= 10_000).length >= 4 &&
+    !/\d{6}/.test(text.replace(/\.\d+/g, '')), 'A path needs at least two points with normal coordinates');
 const length = z.number().min(0).max(2_000);
 const look = {
   id: id.optional(),
@@ -79,7 +83,7 @@ const look = {
   motion: z.enum(['breathe', 'turn', 'sway', 'float', 'flicker']).optional(),
 };
 const shape = z.discriminatedUnion('shape', [
-  z.strictObject({ shape: z.literal('path'), d: z.string().min(1).max(4_000).regex(/^[MmLlHhVvCcSsQqTtAaZz0-9eE+\-.,\s]+$/), ...look }),
+  z.strictObject({ shape: z.literal('path'), d: path, ...look }),
   z.strictObject({ shape: z.literal('circle'), x: coordinate, y: coordinate, r: length, ...look }),
   z.strictObject({ shape: z.literal('ellipse'), x: coordinate, y: coordinate, rx: length, ry: length, ...look }),
   z.strictObject({ shape: z.literal('box'), x: coordinate, y: coordinate, w: length, h: length, round: length.optional(), ...look }),
@@ -142,13 +146,15 @@ export const recipeSchema = z.strictObject({
 });
 export type Recipe = z.infer<typeof recipeSchema>;
 
+const savedDate = z.union([z.iso.date(), z.iso.datetime({ offset: true })]);
+
 // "today" stands for the current day in samples and actions; saved entries hold the real day.
 export function matchesType({ type, choices }: Pick<Field, 'type' | 'choices'>, item: Scalar) {
   if (item === null) return true;
   switch (type) {
     case 'number': return typeof item === 'number' && Number.isFinite(item);
     case 'yesno': return typeof item === 'boolean';
-    case 'date': return item === 'today' || typeof item === 'string' && /^\d{4}-\d{2}-\d{2}/.test(item) && !Number.isNaN(Date.parse(item));
+    case 'date': return item === 'today' || savedDate.safeParse(item).success;
     case 'choice': return typeof item === 'string' && choices!.includes(item);
     case 'text': return typeof item === 'string';
   }
@@ -232,7 +238,17 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
         case 'toggle': needState(item.state, 'yesno'); break;
         case 'add_entry':
           if (!collections.has(item.to)) found.push(`There is no data "${item.to}"`);
-          for (const [name, entry] of Object.entries(item.values)) { needField(item.to, name); checkValue(entry); }
+          for (const [name, entry] of Object.entries(item.values)) {
+            needField(item.to, name);
+            checkValue(entry);
+            const known = collections.get(item.to)?.fields.find(field => field.id === name);
+            if (known && (entry === null || typeof entry !== 'object') && !matchesType(known, entry)) {
+              found.push(`"${name}" in "${item.to}" must be a ${known.type}`);
+            }
+          }
+          for (const { id, required } of collections.get(item.to)?.fields ?? []) {
+            if (required && !Object.hasOwn(item.values, id)) found.push(`Adding to "${item.to}" needs the required field "${id}"`);
+          }
       }
     }
   }

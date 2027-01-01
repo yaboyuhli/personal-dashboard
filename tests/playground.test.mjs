@@ -45,6 +45,11 @@ test('a recipe with mistakes is refused in words and never stored', t => {
     [change(recipe => { recipe.view.parts[0].shapes[0].onclick = 'x'; }), /onclick/],
     [change(recipe => { recipe.view.parts[2].state = 'missing'; }), /no state "missing"/],
     [change(recipe => { recipe.data[0].samples[0].glasses = 'two'; }), /must be a number/],
+    [change(recipe => { recipe.data[0].samples[0].day = '2026-02-30'; }), /must be a date/],
+    [change(recipe => { recipe.view.parts[0].shapes[0].d = 'Z'; }), /view\.parts\.0/],
+    [change(recipe => { recipe.view.parts[0].shapes[0].d = 'M0 0 L1000000 1'; }), /view\.parts\.0/],
+    [change(recipe => { recipe.view.parts[0].shapes[0].press[0].values = { glasses: 'two' }; }), /must be a number[\s\S]*required field "day"/],
+    [change(recipe => { recipe.data[0].fields[0].id = 'constructor'; }), /data\.0/],
   ]) {
     const result = run('draft', { id: null, recipe });
     assert.equal(result.saved, false);
@@ -85,6 +90,9 @@ test('saved values survive a removed field and go only when deleted for good', t
   assert.equal(entry.values.note, 'tea');
   run('edit_entry', { id, entry: entry.id, values: { glasses: 3 } });
   assert.deepEqual(run('entries', { id })[0].values, { ...drink, glasses: 3, note: 'tea' });
+  const retyped = run('draft', { id, recipe: change(recipe => { recipe.data[0].fields[0].type = 'text'; recipe.view = { part: 'text', text: '' }; recipe.data[0].samples = []; }) });
+  assert.equal(retyped.saved, false);
+  assert.match(retyped.problems[0], /new field id/);
   assert.throws(() => run('add_entry', { id, collection: 'drinks', values: { ...drink, note: 'x' } }), /no field/);
   assert.throws(() => run('add_entry', { id, collection: 'drinks', values: { glasses: 1, day: 'today' } }), /real date/);
   assert.throws(() => run('add_entry', { id, collection: 'drinks', values: { day: '2026-12-31' } }), /required/);

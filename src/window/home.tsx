@@ -8,13 +8,13 @@ import { useGlide } from './useGlide.ts';
 import { useUnsaved } from './unsaved.ts';
 import './home.css';
 
-import type { WidgetSize } from './widget.ts';
-export type { WidgetSize } from './widget.ts';
+import type { WidgetFootprint } from './widget.ts';
+export type { WidgetFootprint, WidgetSize } from './widget.ts';
 
 export interface HomeWidget {
   id: string;
   title: string;
-  size: WidgetSize;
+  size: WidgetFootprint;
   content: ReactNode;
 }
 

@@ -1,7 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
 import { Icon } from '../../window/icons.tsx';
 import { motionOff } from '../../window/useGlide.ts';
 import type { Action, Collection, Field, Part, PlainColor, Recipe, Scalar, Shape } from './recipe.ts';
+import { weekdays } from './recipe.ts';
 import { colorOf, compare, localDay, runActions, select, daysLeft, daysOf, fieldText, groupsOf, sharesOf, sorted, textOf, valueOf, type Context, type Entries } from './values.ts';
 import { viewText } from './view-text.ts';
 import './view.css';
@@ -263,6 +264,7 @@ function PartView(props: PartProps) {
       );
     }
 
+    case 'week':
     case 'list':
       return (
         <EntryList
@@ -558,7 +560,7 @@ function EntryList({
   onRemove,
   setSaving,
 }: {
-  part: Extract<Part, { part: 'list' }>;
+  part: Extract<Part, { part: 'list' | 'week' }>;
   context: Context;
   locked: boolean;
   onEdit: (entryId: string, values: Record<string, Scalar>) => Promise<boolean>;
@@ -566,22 +568,28 @@ function EntryList({
   setSaving: (saving: boolean) => void;
 }) {
   const [shown, setShown] = useState(50);
+  const weekRef = useRef<HTMLUListElement>(null);
+  const todayRef = useRef<HTMLLIElement>(null);
+  const pendingToday = useRef(false);
+  const day = part.part === 'week' ? localDay(context.now) : null;
+
+  function revealToday() {
+    const week = weekRef.current;
+    const today = todayRef.current;
+    if (!pendingToday.current || !week || !today || week.matches(':hover, :focus-within')) return;
+    pendingToday.current = false;
+    const top = week.getBoundingClientRect().top + week.clientTop;
+    const row = today.getBoundingClientRect();
+    if (row.top < top || row.height > week.clientHeight) week.scrollTop += row.top - top;
+    else if (row.bottom > top + week.clientHeight) week.scrollTop += row.bottom - top - week.clientHeight;
+  }
+
+  useLayoutEffect(() => {
+    pendingToday.current = day !== null;
+    revealToday();
+  }, [day]);
   const col = context.recipe.data.find(c => c.id === part.of);
   const fieldsById = new Map(col?.fields.map(f => [f.id, f]) ?? []);
-  let allRows = [...select(context, part.of, part.where)];
-  if (part.sort) {
-    allRows = sorted(context, part.of, allRows, part.sort);
-  } else if (part.newest_first) {
-    allRows.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
-  }
-  const cap = part.limit ?? shown;
-  const rows = allRows.slice(0, cap);
-  const hasMore = part.limit === undefined && allRows.length > shown;
-
-  if (rows.length === 0) {
-    return <p className="rv-empty" dir="auto">{part.empty ?? viewText.emptyList}</p>;
-  }
-
   const formatCell = (fieldId: string, raw: Scalar | undefined) => {
     if (raw === undefined || raw === null) return '';
     const field = fieldsById.get(fieldId);
@@ -589,67 +597,117 @@ function EntryList({
     return field?.unit && text ? `${text} ${field.unit}` : text;
   };
 
-  return (
-    <>
-      <ul className="rv-list">
-        {rows.map(entry => {
-          const title = formatCell(part.title, entry.values[part.title]);
-          const left = part.days_left ? daysLeft(context, entry.values[part.days_left]) : null;
-          const checked = part.check ? Boolean(entry.values[part.check]) : false;
+  const removeButton = (entry: Entries[number], label: string) => part.can_remove && (
+    <button
+      type="button"
+      className="rv-list-remove"
+      disabled={locked}
+      aria-label={viewText.removeItem(label)}
+      onClick={async () => {
+        if (locked) return;
+        setSaving(true);
+        try {
+          await onRemove(entry.id);
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <Icon name="close" />
+    </button>
+  );
+
+  const renderEntry = (entry: Entries[number]) => {
+    const title = formatCell(part.title, entry.values[part.title]);
+    const left = part.part === 'list' && part.days_left ? daysLeft(context, entry.values[part.days_left]) : null;
+    const check = part.part === 'list' ? part.check : undefined;
+    const checked = check ? Boolean(entry.values[check]) : false;
+    return (
+      <li key={entry.id} className="rv-list-item" data-checked={checked ? 'true' : undefined}>
+        {check && (
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={locked}
+            aria-label={title}
+            onChange={async () => {
+              if (locked) return;
+              setSaving(true);
+              try {
+                await onEdit(entry.id, { [check]: !checked });
+              } finally {
+                setSaving(false);
+              }
+            }}
+          />
+        )}
+        <div className="rv-list-body">
+          <span className="rv-list-title" dir="auto">{title}</span>
+          {part.details && part.details.length > 0 && (
+            <div className="rv-list-details">
+              {part.details.map(fid => {
+                const detail = formatCell(fid, entry.values[fid]);
+                return detail ? <span key={fid} dir="auto">{detail}</span> : null;
+              })}
+            </div>
+          )}
+        </div>
+        {left !== null && <span className="rv-list-left" data-past={left < 0 || undefined}>{viewText.daysLeft(left)}</span>}
+        {removeButton(entry, title)}
+      </li>
+    );
+  };
+
+  let rows = select(context, part.of, part.where);
+  if (part.part === 'week') {
+    const today = valueOf(context, { today: 'weekday' });
+    const weekday = part.weekday;
+    return (
+      <ul ref={weekRef} className="rv-week" aria-label={part.name} tabIndex={0}
+        onPointerLeave={revealToday} onBlur={() => requestAnimationFrame(revealToday)}>
+        {weekdays.map(day => {
+          const groups = new Map<string, Entries[number][]>();
+          for (const entry of rows) {
+            if (entry.values[weekday] !== day) continue;
+            const title = formatCell(part.title, entry.values[part.title]);
+            const group = groups.get(title);
+            if (group) group.push(entry);
+            else groups.set(title, [entry]);
+          }
           return (
-            <li key={entry.id} className="rv-list-item" data-checked={checked ? 'true' : undefined}>
-              {part.check && (
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={locked}
-                  aria-label={title}
-                  onChange={async () => {
-                    if (locked) return;
-                    setSaving(true);
-                    try {
-                      await onEdit(entry.id, { [part.check!]: !checked });
-                    } finally {
-                      setSaving(false);
-                    }
-                  }}
-                />
-              )}
-              <div className="rv-list-body">
-                <span className="rv-list-title" dir="auto">{title}</span>
-                {part.details && part.details.length > 0 && (
-                  <div className="rv-list-details">
-                    {part.details.map(fid => {
-                      const detail = formatCell(fid, entry.values[fid]);
-                      return detail ? <span key={fid} dir="auto">{detail}</span> : null;
+            <li key={day} ref={day === today ? todayRef : undefined} className="rv-week-day" aria-current={day === today ? 'date' : undefined}>
+              <span className="rv-week-label">{day}</span>
+              <div className="rv-week-entries">
+                {groups.size === 0 && <span className="rv-empty">{viewText.emptyDay}</span>}
+                {[...groups].map(([title, entries]) => (
+                  <span key={title} className="rv-week-group">
+                    <span className="rv-list-title" dir="auto">{title}</span>
+                    {entries.map((entry, index) => {
+                      const details = part.details?.map(field => formatCell(field, entry.values[field])).filter(Boolean).join(', ');
+                      return (
+                        <span key={entry.id} className="rv-week-entry">
+                          <span dir="auto">{details}{details && index < entries.length - 1 ? ',' : ''}</span>
+                          {removeButton(entry, [day, title, details].filter(Boolean).join(', '))}
+                        </span>
+                      );
                     })}
-                  </div>
-                )}
+                  </span>
+                ))}
               </div>
-              {left !== null && <span className="rv-list-left" data-past={left < 0 || undefined}>{viewText.daysLeft(left)}</span>}
-              {part.can_remove && (
-                <button
-                  type="button"
-                  className="rv-list-remove"
-                  disabled={locked}
-                  aria-label={viewText.removeItem(title)}
-                  onClick={async () => {
-                    if (locked) return;
-                    setSaving(true);
-                    try {
-                      await onRemove(entry.id);
-                    } finally {
-                      setSaving(false);
-                    }
-                  }}
-                >
-                  <Icon name="close" />
-                </button>
-              )}
             </li>
           );
         })}
       </ul>
+    );
+  }
+
+  if (rows.length === 0) return <p className="rv-empty" dir="auto">{part.empty ?? viewText.emptyList}</p>;
+  if (part.sort) rows = sorted(context, part.of, rows, part.sort);
+  else if (part.newest_first) rows = [...rows].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+  const hasMore = part.limit === undefined && rows.length > shown;
+  return (
+    <>
+      <ul className="rv-list">{rows.slice(0, part.limit ?? shown).map(renderEntry)}</ul>
       {hasMore && (
         <button type="button" onClick={() => setShown(n => n + 50)}>{viewText.showMore}</button>
       )}

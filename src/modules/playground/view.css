@@ -244,6 +244,14 @@
   inline-size: auto;
 }
 
+.rv-form > .rv-field:not(.rv-field-switch) {
+  align-self: flex-start;
+}
+
+.rv-form .rv-field :is(input:not([type='checkbox']), select) {
+  min-block-size: calc(1lh + 2 * var(--space-2) + 2px);
+}
+
 .rv-form > .rv-form-error {
   flex: 1 0 100%;
 }
@@ -334,6 +342,84 @@
   margin: 0;
   font-size: var(--text-xs);
   color: var(--text-secondary);
+}
+
+.rv-root:has(.rv-week),
+.pg-home-widget:has(.rv-week),
+.home-widget-body:has(.pg-home-widget .rv-week) {
+  block-size: 100%;
+}
+
+.pg-home-widget:has(.rv-week) {
+  display: flex;
+  flex-direction: column;
+}
+
+.rv-column:has(.rv-week) {
+  flex: 0 1 auto;
+  min-block-size: 0;
+}
+
+.rv-week {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-block-size: 3rem;
+  inline-size: 100%;
+  max-block-size: 18rem;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  list-style: none;
+}
+
+.rv-week-day {
+  display: grid;
+  grid-template-columns: minmax(0, min(5.5rem, 32%)) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.rv-week-group {
+  margin-inline-end: var(--space-2);
+}
+
+.rv-week-entry {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  max-inline-size: 100%;
+  margin-inline-start: 0.25rem;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.rv-week-entry > span {
+  min-inline-size: 0;
+}
+
+.rv-week .rv-list-remove {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  padding: 0;
+}
+
+.rv-week .rv-list-remove svg {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+}
+
+.rv-week-label {
+  font-size: var(--text-sm);
+}
+
+.rv-week-day[aria-current='date'] .rv-week-label {
+  font-weight: 700;
+  text-decoration: underline;
 }
 
 /* Chart */

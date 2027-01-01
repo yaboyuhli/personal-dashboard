@@ -1,4 +1,5 @@
 import { body } from './body.ts';
+import { weekdays } from './recipe.ts';
 import type { Color, Condition, Recipe, Shape, Value } from './recipe.ts';
 import { localDay } from './values.ts';
 
@@ -425,6 +426,91 @@ const readingLog: Recipe = {
   },
 };
 
+const trainingPlan = [
+  { weekday: 'Monday', focus: 'Chest', muscle: 'Chest' },
+  { weekday: 'Tuesday', focus: 'Back', muscle: 'Upper back' },
+  { weekday: 'Tuesday', focus: 'Back', muscle: 'Lower back' },
+  { weekday: 'Wednesday', focus: 'Legs', muscle: 'Quads' },
+  { weekday: 'Wednesday', focus: 'Legs', muscle: 'Hamstrings' },
+  { weekday: 'Thursday', focus: 'Shoulders', muscle: 'Shoulders' },
+  { weekday: 'Friday', focus: 'Arms and abs', muscle: 'Biceps' },
+  { weekday: 'Friday', focus: 'Arms and abs', muscle: 'Triceps' },
+  { weekday: 'Friday', focus: 'Arms and abs', muscle: 'Abs' },
+  { weekday: 'Saturday', focus: 'Rest', muscle: null },
+  { weekday: 'Sunday', focus: 'Rest', muscle: null },
+];
+
+const trainingToday: Condition = { field: 'weekday', is: 'equal', value: { today: 'weekday' } };
+const muscleRest: Value = {
+  days_since: 'training', field: 'day', where: [{ field: 'muscle', is: 'equal', value: { state: 'muscle' } }],
+};
+
+const trainingWeek: Recipe = {
+  version: 1,
+  title: 'Training week',
+  icon: 'barbell',
+  size: { w: 5, h: 21 },
+  data: [
+    { id: 'plan', name: 'Training plan', fields: [
+      { id: 'weekday', name: 'Weekday', type: 'choice', choices: [...weekdays], required: true },
+      { id: 'focus', name: 'Focus', type: 'text', required: true },
+      { id: 'muscle', name: 'Muscle', type: 'choice', choices: muscleChoices },
+    ], samples: trainingPlan },
+    { id: 'training', name: 'Completed training', fields: [
+      { id: 'muscle', name: 'Muscle', type: 'choice', choices: muscleChoices, required: true },
+      { id: 'day', name: 'Day', type: 'date', required: true },
+    ] },
+  ],
+  state: [
+    { id: 'muscle', name: 'Selected muscle', type: 'text', start: '' },
+    { id: 'loaded', name: 'Starter plan loaded', type: 'yesno', start: false, keep: true },
+    { id: 'editing', name: 'Editing plan', type: 'yesno', start: false },
+  ],
+  view: { part: 'column', gap: 'small', parts: [
+    { part: 'text', style: 'title', text: ['Today: ', { calculate: 'latest', of: 'plan', field: 'focus', where: [trainingToday] }] },
+    { part: 'text', text: ['Tomorrow: ', { calculate: 'latest', of: 'plan', field: 'focus', where: [
+      { field: 'weekday', is: 'equal', value: { today: 'weekday', plus: 1 } },
+    ] }] },
+    { part: 'drawing', name: 'Select a muscle', width: 220, height: 235, shapes: body.map<Shape>(({ muscle, d }) => ({
+      shape: 'path', d, stroke: 'card', width: 0.6,
+      ...(passiveParts.has(muscle) ? { fill: 'shade' } : {
+        name: muscle,
+        width: 1.2,
+        stroke: { rules: [{ if: { state: 'muscle' }, is: 'equal', than: muscle, color: 'text' }], otherwise: 'card' },
+        press: [{ do: 'set', state: 'muscle', to: muscle }],
+        fill: { rules: [{
+          if: { count: 'plan', where: [trainingToday, { field: 'muscle', is: 'equal', value: muscle }] },
+          is: 'more', than: 0, color: 'danger',
+        }], otherwise: 'shade' },
+      }),
+    })) },
+    { part: 'column', show_if: { state: 'muscle', is: 'equal', than: '' }, parts: [
+      { part: 'text', text: 'Pick a muscle', style: 'small' },
+    ] },
+    { part: 'row', align: 'spread', gap: 'small', show_if: { state: 'muscle', is: 'not_equal', than: '' }, parts: [
+      { part: 'text', text: ['Picked: ', { state: 'muscle' }] },
+      { part: 'number', name: 'Days rested', value: muscleRest, color: {
+        rules: [{ if: muscleRest, is: 'more', than: 3, color: 'accent' }, { if: muscleRest, is: 'less', than: 4, color: 'text' }],
+        otherwise: 'muted',
+      } },
+      { part: 'button', name: 'Trained today', press: [
+        { do: 'add_entry', to: 'training', values: { muscle: { state: 'muscle' }, day: 'today' } },
+      ] },
+    ] },
+    { part: 'week', name: 'Training plan', of: 'plan', weekday: 'weekday', title: 'focus', details: ['muscle'], can_remove: true },
+    { part: 'column', show_if: { state: 'loaded', is: 'equal', than: false }, parts: [
+      { part: 'button', name: 'Load starter plan', press: [
+        ...trainingPlan.map(values => ({ do: 'add_entry' as const, to: 'plan', values })),
+        { do: 'set', state: 'loaded', to: true },
+      ] },
+    ] },
+    { part: 'button', name: 'Edit plan', press: [{ do: 'toggle', state: 'editing' }] },
+    { part: 'column', show_if: { state: 'editing', is: 'equal', than: true }, parts: [
+      { part: 'form', to: 'plan', fields: ['weekday', 'focus', 'muscle'], button: 'Add to plan' },
+    ] },
+  ] },
+};
+
 export const examples: readonly Recipe[] = [
   workoutMuscles,
   habitWeek,
@@ -432,4 +518,5 @@ export const examples: readonly Recipe[] = [
   focusTimer,
   spending,
   readingLog,
+  trainingWeek,
 ];

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Database } from './database.ts';
+import type { SourceInfo } from './sources.ts';
 import { iconNames } from './icons.ts';
 
 export const manifestSchema = z.strictObject({
@@ -23,7 +24,7 @@ export const operationsSchema = z.array(z.strictObject({
 
 export type Operation = z.infer<typeof operationsSchema>[number];
 
-export type OperationContext = { database: Database; signal: AbortSignal };
+export type OperationContext = { database: Database; signal: AbortSignal; sources: readonly SourceInfo[] };
 
 export type Handlers<Operations extends readonly Operation[]> = {
   [Entry in Operations[number] as Entry['name']]:

@@ -25,6 +25,8 @@ export const viewText = {
   pause: 'Pause',
   reset: 'Reset',
   timerRemaining: (name: string, time: string) => `${name}: ${time}`,
+  today: 'Today',
+  ringTotal: (value: string, goal: string) => `${value} of ${goal}`,
   progressOf: (value: string, goal: string, unit?: string) =>
     unit ? `${value} / ${goal} ${unit}` : `${value} / ${goal}`,
   yes: 'Yes',

@@ -1,8 +1,29 @@
+import { sourceDay, sourceLimit, type SourceContribution } from '../../shared/sources.ts';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '../../shared/database.ts';
 import type { Handlers } from '../../shared/modules.ts';
 import { literalSearch, type SearchContribution } from '../../shared/search.ts';
 import type operations from './contracts.ts';
+
+function wordCount(text: string): number {
+  let words = 0;
+  for (const _ of text.matchAll(/\S+/g)) words++;
+  return words;
+}
+
+export const source: SourceContribution = {
+  name: 'sourceName',
+  fields: [
+    { id: 'title', name: 'Title', type: 'text' },
+    { id: 'preview', name: 'Preview', type: 'text' },
+    { id: 'text', name: 'Text', type: 'text' },
+    { id: 'words', name: 'Words', type: 'number' },
+    { id: 'created', name: 'Created', type: 'date' },
+    { id: 'updated', name: 'Updated', type: 'date' },
+  ],
+  read: database => database.prepare('SELECT id, title, substr(body, 1, 2000) AS text, created_at, updated_at, body FROM notes_items ORDER BY updated_at DESC, id LIMIT ?')
+    .all(sourceLimit).map(row => ({ id: String(row.id), values: { title: String(row.title), preview: String(row.text).slice(0, 200), text: String(row.text).slice(0, 2000), words: wordCount(String(row.body)), created: sourceDay(row.created_at), updated: sourceDay(row.updated_at) } })),
+};
 
 export const migrations = [
   `CREATE TABLE notes_items (

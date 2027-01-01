@@ -5,5 +5,5 @@ export default {
   navigation: 2,
   icon: 'bell' as const,
   permissions: { 'reminders.read': 'permissionRead', 'reminders.write': 'permissionWrite' },
-  translations: { en },
+  translations: { en: { ...en, sourceName: 'Your reminders' } },
 };

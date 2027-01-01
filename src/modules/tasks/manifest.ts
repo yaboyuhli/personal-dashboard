@@ -5,5 +5,5 @@ export default {
   navigation: 0,
   icon: 'list-check' as const,
   permissions: { 'tasks.read': 'permissionRead', 'tasks.write': 'permissionWrite' },
-  translations: { en },
+  translations: { en: { ...en, sourceName: 'Your tasks' } },
 };

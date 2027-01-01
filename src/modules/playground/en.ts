@@ -1,4 +1,8 @@
 export default {
+  widgetReads: 'Shows {names}. Nothing leaves this computer through this widget.',
+  widgetReadFailed: '{name} could not be loaded.',
+  widgetDataUnavailable: 'The data for this widget could not be loaded.',
+  widgetDataEmpty: 'Nothing here yet.',
   navigation: 'Playground',
   permissionBuild: 'Build widgets in the Playground',
   permissionRead: 'Read what your own widgets saved',

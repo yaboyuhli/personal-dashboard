@@ -107,6 +107,8 @@ Arranging happens on the dashboard: the user clicks Customize, moves or hides wi
 ### Playground
 The Playground lets users start from built-in examples or work with the assistant on checked JSON widget recipes. Drafts preview at their real Home size using a local copy of sample data (or read-only saved data once on Home), and nothing reaches Home until the user presses "Add to dashboard" or "Update on dashboard" for the exact draft on screen. Each widget on Home renders inside an error boundary, keeps its own entries and debounced kept state, stays stored when hidden, and can be deleted for good only after confirmation.
 
+Modules can contribute a named widget source with fixed fields and a reader through the generated core registry. Both callers get only source metadata in operation context; the checked window source channel reads the requested modules in the active profile, caps each result at 2,000 rows and discards results after a profile change. The assistant gateway never uses that channel, and source rows stay out of recipes and widget persistence.
+
 Recipe values can use local weekdays and measure days since a saved date, and a week part groups editable entries from Monday to Sunday.
 
 Collections can optionally match adds on required fields and update the matching entry in one transaction, preserving omitted values. Mood Garden uses local calendar weeks, choice colours and spoken labels for its diary.

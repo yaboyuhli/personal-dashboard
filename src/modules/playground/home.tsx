@@ -1,10 +1,11 @@
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { Component, memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useLive } from '../../shared/useLive.ts';
 import type { LiveWidgetsResult } from '../../window/widget.ts';
+import { reuseSourceResult, selectSourceSnapshot, type SourceResult, type SourceSnapshot } from '../../shared/sources.ts';
 import type { HomeRecipe, WidgetEntry } from './contracts.ts';
 import en from './en.ts';
 import manifest from './manifest.ts';
-import type { Recipe, Scalar } from './recipe.ts';
+import { fillSources, type Part, type Recipe, type Scalar } from './recipe.ts';
 import { localDay, startState } from './values.ts';
 import { RecipeView } from './view.tsx';
 
@@ -45,6 +46,69 @@ export function useToday(): Date {
   return now;
 }
 
+export function sourceNames(recipe?: Recipe) {
+  return recipe?.data.flatMap(item => 'source' in item ? [item.source] : []) ?? [];
+}
+
+export function useSources(token: string, names: string[], now: Date) {
+  const key = [...new Set(names)].sort().join(',');
+  const day = localDay(now);
+  const [snapshot, setSnapshot] = useState<{ token: string; key: string; results: Map<string, SourceResult | null> }>();
+  useEffect(() => {
+    if (!key) return;
+    const ids = key.split(',');
+    let active = true;
+    const versions = new Map<string, number>();
+    const refresh = async (id: string) => {
+      const version = (versions.get(id) ?? 0) + 1;
+      versions.set(id, version);
+      const result = await window.dashboard.sources(token, [id]);
+      if (!active || versions.get(id) !== version) return;
+      setSnapshot(previous => {
+        const current = previous?.token === token && previous.key === key ? previous : undefined;
+        const before = current?.results.get(id);
+        const next = reuseSourceResult(before, result.ok ? result.value[0] : null);
+        if (current && before === next) return current;
+        const results = new Map(current?.results);
+        results.set(id, next);
+        return { token, key, results };
+      });
+    };
+    const unsubscribe = window.dashboard.onDataChanged(id => {
+      if (ids.includes(id)) void refresh(id);
+    });
+    ids.forEach(id => void refresh(id));
+    return () => { active = false; unsubscribe(); };
+  }, [token, key, day]);
+  return snapshot?.token === token && snapshot.key === key ? snapshot.results : undefined;
+}
+
+function hasListEmptyText(part: Part): boolean {
+  if (part.part === 'list') return !!part.empty;
+  return (part.part === 'row' || part.part === 'column') && part.parts.some(hasListEmptyText);
+}
+
+export function useSourceDisplay(recipe: Recipe | undefined, rows: SourceSnapshot | undefined) {
+  return useMemo(() => {
+    const names = sourceNames(recipe);
+    const info = [...new Set(names)].flatMap(id => rows?.get(id) ?? []);
+    const entries = recipe?.data.flatMap(item => 'source' in item
+      ? (rows?.get(item.source)?.rows ?? []).map(({ id, values }, index) => ({
+          id: `${item.id}:${id}`, collection: item.id, values, created_at: new Date(-index * 1000).toISOString(),
+        }))
+      : []) ?? [];
+    return {
+      recipe: recipe && fillSources(recipe, info), entries, info,
+      loading: names.some(id => !rows?.has(id)),
+      empty: !!recipe && names.length > 0 && !hasListEmptyText(recipe.view) &&
+        names.every(id => rows?.get(id)?.rows?.length === 0),
+      failed: [...new Set(names)].filter(id => rows?.has(id) && !rows.get(id)?.rows).map(id => ({
+        id, name: rows?.get(id)?.name,
+      })),
+    };
+  }, [recipe, rows]);
+}
+
 // Per-widget serialized save queue across unmounts so saves and timer completions never drop or reorder.
 const saveChains = new Map<string, Promise<void>>();
 const pendingKept = new Map<string, Record<string, Scalar>>();
@@ -79,7 +143,8 @@ function keptValues(recipe: Recipe, state: Record<string, Scalar>): Record<strin
   return kept;
 }
 
-function PlaygroundHomeWidget({ token, item }: { token: string; item: HomeRecipe }) {
+const PlaygroundHomeWidget = memo(function PlaygroundHomeWidget({ token, item, rows }: { token: string; item: HomeRecipe; rows: SourceSnapshot | undefined }) {
+  const display = useSourceDisplay(item.recipe, rows);
   const key = `${token}:${item.id}`;
   const { data: entries, error: loadError } = useLive<WidgetEntry[]>(token, manifest.id, 'playground.entries', { id: item.id });
   const [state, setState] = useState<Record<string, Scalar>>(() =>
@@ -208,24 +273,32 @@ function PlaygroundHomeWidget({ token, item }: { token: string; item: HomeRecipe
     <WidgetErrorBoundary key={item.id}>
       <div className="pg-home-widget">
         {(loadError || error) && <p role="alert" className="pg-error">{error || en.loadFailed}</p>}
-        <RecipeView
-          recipe={item.recipe}
-          entries={entries ?? []}
-          state={state}
-          now={now}
-          busy={busy}
-          onState={handleState}
-          onAdd={handleAdd}
-          onEdit={handleEdit}
-          onRemove={handleRemove}
-        />
+        {display.loading ? <p role="status">{en.loading}</p> : <>
+          {display.empty && <p className="pg-note">{en.widgetDataEmpty}</p>}
+          {display.failed.map(({ id, name }) => <p role="status" key={id}>{name ? en.widgetReadFailed.replace('{name}', () => name) : en.widgetDataUnavailable}</p>)}
+          <RecipeView
+            recipe={display.recipe!}
+            entries={[...(entries ?? []), ...display.entries]}
+            state={state}
+            now={now}
+            busy={busy}
+            onState={handleState}
+            onAdd={handleAdd}
+            onEdit={handleEdit}
+            onRemove={handleRemove}
+          />
+        </>}
       </div>
     </WidgetErrorBoundary>
   );
-}
+});
 
 export function usePlaygroundWidgets(token: string): LiveWidgetsResult {
   const { data, error, reload } = useLive<HomeRecipe[]>(token, manifest.id, 'playground.home');
+  const now = useToday();
+  const rows = useSources(token, (data ?? []).flatMap(item => sourceNames(item.recipe)), now);
+  const currentToken = useRef(token);
+  const selections = useRef(new Map<string, SourceSnapshot>());
   const itemsRef = useRef(new Map<string, HomeRecipe>());
   const componentsRef = useRef(new Map<string, ComponentType<{ token: string }>>());
 
@@ -234,6 +307,14 @@ export function usePlaygroundWidgets(token: string): LiveWidgetsResult {
     const nextItems = new Map<string, HomeRecipe>();
     for (const item of items) nextItems.set(item.id, item);
     itemsRef.current = nextItems;
+    const previous = currentToken.current === token ? selections.current : undefined;
+    currentToken.current = token;
+    const next = new Map<string, SourceSnapshot>();
+    for (const item of items) {
+      const selected = selectSourceSnapshot(sourceNames(item.recipe), rows, previous?.get(item.id));
+      if (selected) next.set(item.id, selected);
+    }
+    selections.current = next;
 
     return items.map(item => {
       let Widget = componentsRef.current.get(item.id);
@@ -241,8 +322,8 @@ export function usePlaygroundWidgets(token: string): LiveWidgetsResult {
         const widgetId = item.id;
         Widget = function PlaygroundWidget({ token: widgetToken }: { token: string }) {
           const current = itemsRef.current.get(widgetId);
-          if (!current) return null;
-          return <PlaygroundHomeWidget token={widgetToken} item={current} />;
+          if (!current || widgetToken !== currentToken.current) return null;
+          return <PlaygroundHomeWidget token={widgetToken} item={current} rows={selections.current.get(widgetId)} />;
         };
         componentsRef.current.set(item.id, Widget);
       }
@@ -255,7 +336,7 @@ export function usePlaygroundWidgets(token: string): LiveWidgetsResult {
         Widget,
       };
     });
-  }, [data]);
+  }, [data, rows, token]);
 
   const status = data !== undefined ? 'ready' : error ? 'error' : 'loading';
   return { widgets, status, retry: reload };

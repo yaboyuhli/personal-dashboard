@@ -9,6 +9,7 @@ const MAX_DPR = 1.5;
 const GLOW_SCALE = 0.25;
 const COLOR_STEPS = 8;
 const SPRITE_SIZE = 64;
+const CODE_CHARACTERS = '0123456789アイウエオカキクケコサシスセソタツテナニヌネハヒホマミムメモヤヨラリワ+*=<>';
 const BUDGET_LIMIT_MS = 12;
 const BUDGET_WINDOW = 16;
 
@@ -60,6 +61,22 @@ function createSprite(shape: Exclude<BackdropShape, FieldShape>, color: string, 
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
   const half = SPRITE_SIZE / 2;
+
+  if (shape === 'code') {
+    const side = SPRITE_SIZE * 3; // characters need more detail
+    canvas.width = canvas.height = side;
+    const rng = mulberry32(Number(color.replace(/\D/g, '').slice(0, 9)));
+    const rows = 8;
+    ctx.font = `600 ${side / rows * 0.95}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    for (let row = 0; row < rows; row++) {
+      ctx.globalAlpha = ((row + 1) / rows) ** 1.4; // the lowest leads
+      ctx.fillText(CODE_CHARACTERS[Math.floor(rng() * CODE_CHARACTERS.length)], side / 2, (row + 0.5) * side / rows);
+    }
+    return canvas;
+  }
 
   if (shape === 'glow') {
     const grad = ctx.createRadialGradient(half, half, 0, half, half, half);

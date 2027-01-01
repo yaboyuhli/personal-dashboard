@@ -27,9 +27,11 @@ const periods = ['today', 'this_week', 'this_month'] as const;
 const isPeriod = (is: string) => periods.some(period => period === is);
 const condition = z.strictObject({
   field: id,
-  is: z.enum(['equal', 'not_equal', 'more', 'less', 'contains', ...periods]),
+  is: z.enum(['equal', 'not_equal', 'more', 'less', 'contains', 'last_days', ...periods]),
   value: z.union([scalar, z.strictObject({ state: id })]).optional(),
-}).refine(({ is, value }) => isPeriod(is) === (value === undefined), 'today, this_week and this_month take no value, the others need one');
+}).refine(({ is, value }) => isPeriod(is) === (value === undefined), 'today, this_week and this_month take no value, the others need one')
+  .refine(({ is, value }) => is !== 'last_days' || (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 366)
+    || (value !== null && typeof value === 'object'), 'last_days needs a whole number of days from 1 to 366');
 export type Condition = z.infer<typeof condition>;
 const where = z.array(condition).max(6).optional();
 
@@ -220,7 +222,7 @@ function problems(recipe: { data: Collection[]; state: State[]; view: Part }): s
   }
   function checkWhere(from: string, list?: Condition[]) {
     for (const { field, is, value } of list ?? []) {
-      needField(from, field, isPeriod(is) ? 'date' : undefined);
+      needField(from, field, isPeriod(is) || is === 'last_days' ? 'date' : undefined);
       if (value && typeof value === 'object') needState(value.state);
     }
   }

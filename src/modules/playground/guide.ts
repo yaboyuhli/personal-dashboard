@@ -19,7 +19,7 @@ Recipe
 Values
 - A value is fixed, {"state": id}, {"count": data, "where": [...]} or {"calculate": "sum", "of": data, "field": field, "where": [...]}.
 - A text can be a list of values that are joined, for example ["Total: ", {"count": "sets"}].
-- "today", "this_week" and "this_month" in a condition compare a date field with the current day, week or month. In values of add_entry, the word "today" in a date field becomes the current day.
+- "today", "this_week" and "this_month" in a condition compare a date field with the current day, calendar week or month. "last_days" with the value 7 means today and the six days before. In values of add_entry, the word "today" in a date field becomes the current day.
 - A form can save more than the user types: "also" gives the other fields a value, such as {"muscle": {"state": "picked"}, "day": "today"}. Ask only for what the user alone knows.
 
 Lists

@@ -39,6 +39,11 @@ test('days and weeks around midnight, Sunday and a year change', () => {
 
   assert.deepEqual(select(ctxSun, 'drinks', [{ field: 'day', is: 'this_month' }]).map(e => e.id), ['3', '4', '5', '6']);
 
+  const lastDays = value => select(ctxSun, 'drinks', [{ field: 'day', is: 'last_days', value }]).map(e => e.id);
+  assert.deepEqual([lastDays(1), lastDays(4), lastDays(7)], [['4', '6'], ['3', '4', '6'], ['2', '3', '4', '6']]);
+  const filtered = value => checkRecipe({ ...example, view: { part: 'list', of: 'drinks', title: 'glasses', where: [{ field: 'day', is: 'last_days', value }] } }).ok;
+  assert.deepEqual([7, 0, 'x', undefined].map(filtered), [true, false, false, false]);
+
   const ctxMon = makeContext(example, entries, undefined, mondayEarly);
   assert.deepEqual(select(ctxMon, 'drinks', [{ field: 'day', is: 'today' }]).map(e => e.id), ['5']);
   assert.deepEqual(select(ctxMon, 'drinks', [{ field: 'day', is: 'this_week' }]).map(e => e.id), ['5']);

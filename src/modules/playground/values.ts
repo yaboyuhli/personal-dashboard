@@ -178,6 +178,9 @@ export function select(context: Context, collectionId: string, where?: readonly 
       } else if (cond.is === 'this_week') {
         const day = toLocalDay(val, cache.today);
         if (day === null || day < cache.weekStart || day > cache.weekEnd) { ok = false; break; }
+      } else if (cond.is === 'last_days') {
+        const left = daysLeft(context, val);
+        if (left === null || typeof target !== 'number' || left > 0 || left <= -target) { ok = false; break; }
       } else if (cond.is === 'this_month') {
         if (toLocalDay(val, cache.today)?.slice(0, 7) !== cache.today.slice(0, 7)) { ok = false; break; }
       } else {

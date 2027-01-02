@@ -46,7 +46,7 @@ test('connects chat, approves a tool change, stops a reply and starts a new conv
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
     await page.getByLabel('Profile name').fill('Personal');
     await page.getByRole('button', { name: 'Create profile' }).click();
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
 
     const nav = page.getByRole('navigation');
     await nav.getByRole('button', { name: 'Assistant', exact: true }).click();

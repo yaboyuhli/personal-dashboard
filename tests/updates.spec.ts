@@ -36,7 +36,7 @@ test('checks for updates on click, opens the release page, and notices daily upd
       const page = await app.firstWindow();
       await page.getByLabel('Profile name').fill('Personal');
       await page.getByRole('button', { name: 'Create profile', exact: true }).click();
-      await page.getByRole('button', { name: 'Skip', exact: true }).click();
+      await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
 
       expect(requests).toBe(0);
 
@@ -61,6 +61,7 @@ test('checks for updates on click, opens the release page, and notices daily upd
     const restarted = await launch();
     try {
       const page = await restarted.firstWindow();
+      await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
       const notice = page.getByRole('navigation').getByRole('button', { name: 'Version 99.0.0 is available', exact: true });
       await expect(notice).toBeVisible();
       expect(requests).toBe(2);

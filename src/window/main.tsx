@@ -20,6 +20,8 @@ import { Search } from './search.tsx';
 import { openDialogFromTrigger } from './useGlide.ts';
 import { UnsavedContext } from './unsaved.ts';
 import { Welcome } from './welcome.tsx';
+import { WelcomeSettingsSection } from './welcome-settings.tsx';
+import { defaultWelcome, type WelcomeSettings } from '../shared/welcome-day.ts';
 import { activeTheme, defaultThemes, modes, themeCollectionSchema, themeLimit, themeSchema, type Mode, type Theme } from '../shared/themes.ts';
 import { assistantSchema, defaultAssistant, type AssistantSettings } from '../shared/assistant.ts';
 import { AssistantSettingsSection } from './assistant-settings.tsx';
@@ -389,6 +391,9 @@ function Workspace({ token, name, controls, updates }: {
   const searchInput = useRef<HTMLInputElement>(null);
   const beforeSearchFocus = useRef<HTMLElement | null>(null);
   const restoreSearchFocus = useRef(false);
+  const [welcomeWordIndex, setWelcomeWordIndex] = useState(0);
+  const [welcomeSettings, setWelcomeSettings] = useState<WelcomeSettings>(defaultWelcome);
+  const [focusWelcomeWords, setFocusWelcomeWords] = useState(false);
   const [welcome, setWelcome] = useState<'loading' | 'show' | 'done'>('loading');
   const [pending, setPending] = useState<(() => void) | null>(null);
   const pageDirty = useRef(false);
@@ -449,7 +454,8 @@ function Workspace({ token, name, controls, updates }: {
       bridge.welcome(token),
       bridge.readThemes(token),
       bridge.readAssistant(token),
-    ]).then(([stored, result, collection, storedAssistant]) => {
+      bridge.readWelcomeSettings(token),
+    ]).then(([stored, result, collection, storedAssistant, storedWelcome]) => {
       if (!active) return;
       if (stored.ok) {
         savedPreferences.current = stored.value;
@@ -464,7 +470,10 @@ function Workspace({ token, name, controls, updates }: {
       const checkedAssistant = storedAssistant.ok && assistantSchema.safeParse(storedAssistant.value);
       if (checkedAssistant && checkedAssistant.success) setAssistant(checkedAssistant.data);
       else setAssistantReadError(true);
-      setWelcome(result.ok && result.value ? 'show' : 'done');
+      const settings = storedWelcome.ok ? storedWelcome.value : defaultWelcome;
+      setWelcomeSettings(settings);
+      setWelcomeWordIndex(result.ok ? result.value.wordIndex : 0);
+      setWelcome(result.ok ? (result.value.show ? 'show' : 'done') : settings.mode === 'every start' ? 'show' : 'done');
     });
     void readDraft();
     const unsubscribe = bridge.onDataChanged(moduleId => {
@@ -523,8 +532,8 @@ function Workspace({ token, name, controls, updates }: {
   }
 
   useLayoutEffect(() => {
-    if (welcome === 'done') main.current?.focus();
-  }, [welcome]);
+    if (welcome === 'done' && !focusWelcomeWords) main.current?.focus();
+  }, [welcome, focusWelcomeWords]);
 
   useLayoutEffect(() => {
     if (selected === 'settings' && focusAbout.current) {
@@ -625,6 +634,7 @@ function Workspace({ token, name, controls, updates }: {
   }
 
   function revealPage(id: string) {
+    setFocusWelcomeWords(false);
     setChatLarge(false);
     if (automaticChatCoverRef.current) setChatOpen(false);
     select(id);
@@ -658,7 +668,7 @@ function Workspace({ token, name, controls, updates }: {
     <UnsavedContext.Provider value={report}>
       {welcome !== 'loading' && <BackdropCanvas backdrop={shownTheme.backdrop} motion={preferences.motion} mode={shownMode} />}
       <div className="workspace-frame">
-        <div className="workspace" inert={welcome !== 'done'} data-starting={welcome === 'loading' || undefined}>
+        <div className="workspace" inert={welcome !== 'done'} data-starting={welcome !== 'done' || undefined}>
           <div className="nav-slot">
             <nav ref={navRef} aria-label={en.navigation}
               data-searching={searching || undefined}
@@ -756,6 +766,8 @@ function Workspace({ token, name, controls, updates }: {
                         disabled={savingPreferences || controls.busy} />
                       {preferenceError && <p role="alert">{preferenceError}</p>}
                     </section>
+                    <WelcomeSettingsSection token={token} name={name} pages={links} value={welcomeSettings}
+                      onSaved={setWelcomeSettings} disabled={controls.busy} focusWords={focusWelcomeWords} />
                     <AssistantSettingsSection token={token} value={assistant} onSaved={setAssistant}
                       disabled={controls.busy || assistantReadError} />
                     {assistantReadError && <p role="alert">{assistantText.readError}</p>}
@@ -844,7 +856,15 @@ function Workspace({ token, name, controls, updates }: {
         setDueOpen(false);
         dueButton.current?.focus();
       }} />}
-      {welcome === 'show' && <Welcome name={name} onDone={() => setWelcome('done')} />}
+      {welcome === 'show' && <Welcome name={name} token={token} settings={welcomeSettings} pages={links}
+        wordIndex={welcomeWordIndex} onDone={destination => {
+          if (destination) {
+            revealPage(destination.page);
+            setTarget(destination.itemId ? { itemId: destination.itemId, visit: 1 } : undefined);
+            setFocusWelcomeWords(!!destination.words);
+          }
+          setWelcome('done');
+        }} />}
       {pending && <LeaveDialog decide={leave => {
         setPending(null);
         const returnFocus = beforeSearchFocus.current;

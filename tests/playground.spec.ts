@@ -44,7 +44,7 @@ test('the assistant builds and corrects a widget, and only the user puts it on H
     }, fake.origin);
     await page.getByLabel('Profile name').fill('Personal');
     await page.getByRole('button', { name: 'Create profile' }).click();
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
     const nav = page.getByRole('navigation');
     await nav.getByRole('button', { name: 'Settings', exact: true }).click();
     const allowed = page.getByRole('checkbox', { name: 'Build widgets in the Playground' });

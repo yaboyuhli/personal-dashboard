@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell, type 
 import { calendars, migrations, notifications, operations, operationLabels, permissionLabels, searches } from '../generated/core.ts';
 import {
   accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, assistantChannels, themeChannels, updateChannels, profileChannels, searchChannel,
-  unsavedChannel, titleBarChannel, welcomeChannel,
+  unsavedChannel, titleBarChannel, welcomeChannel, welcomeSettingsChannels,
   type CallResult,
 } from '../shared/bridge.ts';
 import { chatgptProvider } from './ai/chatgpt.ts';
@@ -137,6 +137,8 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       register(accessChannels.set, (token, name, granted) => profiles.setPermission(token, name, granted));
       register(accessChannels.pending, token => profiles.pendingApproval(token));
       register(accessChannels.decide, (token, id, approve) => profiles.decideApproval(token, id, approve));
+      register(welcomeSettingsChannels.read, token => profiles.readWelcomeSettings(token));
+      register(welcomeSettingsChannels.save, (token, settings) => profiles.saveWelcomeSettings(token, settings));
       register(welcomeChannel, token => profiles.welcome(token));
       register(homeLayoutChannels.read, token => profiles.readHomeLayout(token));
       register(homeLayoutChannels.save, (token, layout) => profiles.saveHomeLayout(token, layout));

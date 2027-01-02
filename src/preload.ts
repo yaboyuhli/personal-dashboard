@@ -2,7 +2,7 @@ import type { ChatEvent } from './shared/chat.ts';
 import { contextBridge, ipcRenderer } from 'electron';
 import {
   accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, assistantChannels, updateChannels, themeChannels, profileChannels, searchChannel,
-  unsavedChannel, titleBarChannel, welcomeChannel,
+  unsavedChannel, titleBarChannel, welcomeChannel, welcomeSettingsChannels,
   type CallResult, type Dashboard,
 } from './shared/bridge.ts';
 
@@ -45,6 +45,8 @@ const dashboard: Dashboard = {
     return () => { ipcRenderer.removeListener(dataChanged, notify); };
   },
   listProfiles: () => invoke(profileChannels.list),
+  readWelcomeSettings: token => invoke(welcomeSettingsChannels.read, token),
+  saveWelcomeSettings: (token, settings) => invoke(welcomeSettingsChannels.save, token, settings),
   welcome: token => invoke(welcomeChannel, token),
   readHomeLayout: token => invoke(homeLayoutChannels.read, token),
   saveHomeLayout: (token, layout) => invoke(homeLayoutChannels.save, token, layout),

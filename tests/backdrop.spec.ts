@@ -1,5 +1,87 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 
+test('previews see-through while dragging and remembers it on release', async ({}, testInfo) => {
+  const app = await electron.launch({
+    args: [`--user-data-dir=${testInfo.outputPath('data')}`, 'out/electron/main.mjs'],
+  });
+  try {
+    const page = await app.firstWindow();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
+    const openDashboard = () => page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
+    await page.getByLabel('Profile name').fill('Personal');
+    await page.getByRole('button', { name: 'Create profile' }).click();
+    await openDashboard();
+
+    const nav = page.getByRole('navigation');
+    const openSettings = () => nav.getByRole('button', { name: 'Settings', exact: true }).click();
+    const slider = page.getByRole('slider', { name: 'See-through' });
+    const alpha = () => nav.evaluate(element => {
+      const parsed = new OffscreenCanvas(1, 1).getContext('2d')!;
+      parsed.fillStyle = getComputedStyle(element).backgroundColor;
+      parsed.fillRect(0, 0, 1, 1);
+      return parsed.getImageData(0, 0, 1, 1).data[3] / 255;
+    });
+    const savedStrength = () => page.evaluate(async () => {
+      const profiles = await window.dashboard.listProfiles();
+      if (!profiles.ok || !profiles.value.active) return undefined;
+      const stored = await window.dashboard.readPreferences(profiles.value.active.token);
+      return stored.ok ? (stored.value.seeThrough ?? 0) : undefined;
+    });
+
+    await openSettings();
+    await page.getByRole('region', { name: 'Themes' }).getByRole('button', { name: 'Ember' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-backdrop', 'true');
+    await expect.poll(alpha).toBe(1);
+    await slider.scrollIntoViewIfNeeded();
+    const track = (await slider.boundingBox())!;
+    await page.mouse.move(track.x + 8, track.y + track.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(track.x + track.width * 0.75, track.y + track.height / 2);
+    // The system setting decides first, and test machines differ in it.
+    const cdp = await page.context().newCDPSession(page);
+    const transparency = (value: string) => cdp.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-transparency', value }],
+    });
+    const off = page.getByText('Transparency is turned off in your system settings');
+    await transparency('reduce');
+    await expect.poll(alpha).toBe(1);
+    await expect(off).toBeVisible();
+    await transparency('no-preference');
+    await expect(off).toBeHidden();
+    await expect.poll(alpha).toBeLessThan(1);
+    expect(await savedStrength()).toBe(0);
+    await page.mouse.up();
+    const selected = await slider.inputValue();
+    await expect.poll(savedStrength).toBe(Number(selected));
+
+    await page.reload();
+    await openDashboard();
+    await expect.poll(alpha).toBeLessThan(1);
+    await openSettings();
+    await expect(slider).toHaveValue(selected);
+    await expect(page.getByRole('checkbox', { name: 'Sidebar' })).toBeChecked();
+    await nav.getByRole('button', { name: 'Assistant', exact: true }).click();
+    const panel = page.getByRole('complementary', { name: 'Assistant' });
+    await expect.poll(() => panel.evaluate(element => getComputedStyle(element, '::after').backdropFilter)).toBe('blur(16px)');
+    const resize = panel.getByRole('separator', { name: 'Resize assistant panel' });
+    const width = Number(await resize.getAttribute('aria-valuenow'));
+    await resize.press('ArrowLeft');
+    await expect.poll(async () => Number(await resize.getAttribute('aria-valuenow'))).toBeGreaterThan(width);
+    const heading = panel.getByRole('heading', { name: 'Assistant' });
+    await heading.dblclick();
+    await expect.poll(() => page.evaluate(() => getSelection()?.toString().trim())).toBe('Assistant');
+    await panel.getByRole('button', { name: 'Make large', exact: true }).click();
+    await expect.poll(() => panel.evaluate(element => getComputedStyle(element, '::after').backdropFilter)).toBe('none');
+    await panel.getByRole('button', { name: 'Make normal again', exact: true }).click();
+    await slider.press('Home');
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Solid, 0%');
+    await expect.poll(alpha).toBe(1);
+    await expect.poll(savedStrength).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
 async function uncoveredTexts(page: import('@playwright/test').Page): Promise<string[]> {
   return page.evaluate(() => {
     const canvas = document.querySelector<HTMLCanvasElement>('canvas.workspace-backdrop');

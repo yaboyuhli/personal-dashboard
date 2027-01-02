@@ -26,7 +26,7 @@ import { defaultWelcome, shouldWelcome, welcomeLimit, welcomeSchema, type Welcom
 import { defaultHomeLayout, homeLayoutSchema, readHomeLayout, type HomeLayout } from '../shared/home-layout.ts';
 import { themeCollectionSchema, themeSchema, type Theme, type ThemeCollection } from '../shared/themes.ts';
 import { freeThemeName, readThemeCollection, readThemeDraft, removeThemeDraft, type themeTools } from './theme-tools.ts';
-import { appearances, assistantPlaces, defaultPreferences, motions, type ProfilePreferences } from '../shared/profile-preferences.ts';
+import { appearances, assistantPlaces, defaultPreferences, motions, seeThroughPlaces, type ProfilePreferences } from '../shared/profile-preferences.ts';
 
 const uuid = z.uuid();
 const nameSchema = z.string().trim().min(1).max(60);
@@ -64,17 +64,24 @@ const preferences = z.strictObject({
   assistantPlace: z.enum(assistantPlaces).optional(),
   assistantSideWidth: z.number().int().positive().optional(),
   assistantBottomHeight: z.number().int().positive().optional(),
+  seeThrough: z.number().int().min(0).max(100).optional(),
+  seeThroughPlaces: z.array(z.enum(seeThroughPlaces)).max(seeThroughPlaces.length)
+    .refine(places => new Set(places).size === places.length).optional(),
 });
 const storedPreferences = z.object({
   ...preferences.shape,
   assistantPlace: preferences.shape.assistantPlace.catch(undefined),
   assistantSideWidth: preferences.shape.assistantSideWidth.catch(undefined),
   assistantBottomHeight: preferences.shape.assistantBottomHeight.catch(undefined),
-}).transform(({ assistantPlace, assistantSideWidth, assistantBottomHeight, ...base }): ProfilePreferences => ({
+  seeThrough: preferences.shape.seeThrough.catch(undefined),
+  seeThroughPlaces: preferences.shape.seeThroughPlaces.catch(undefined),
+}).transform(({ assistantPlace, assistantSideWidth, assistantBottomHeight, seeThrough, seeThroughPlaces, ...base }): ProfilePreferences => ({
   ...base,
   ...(assistantPlace === undefined ? {} : { assistantPlace }),
   ...(assistantSideWidth === undefined ? {} : { assistantSideWidth }),
   ...(assistantBottomHeight === undefined ? {} : { assistantBottomHeight }),
+  ...(seeThrough === undefined ? {} : { seeThrough }),
+  ...(seeThroughPlaces === undefined ? {} : { seeThroughPlaces }),
 }));
 
 function storePreferences(db: DatabaseSync, value: ProfilePreferences) {

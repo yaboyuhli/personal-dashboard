@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { homeColumns, homeRowRem } from '../../shared/home-layout.ts';
 import { iconNames, type IconName } from '../../shared/icons.ts';
 import { useLive } from '../../shared/useLive.ts';
+import { usePointerGrid } from '../../window/alive.ts';
 import { Icon } from '../../window/icons.tsx';
 import { useUnsaved } from '../../window/unsaved.ts';
 import { openDialogFromTrigger } from '../../window/useGlide.ts';
@@ -80,11 +81,13 @@ function DeleteDialog({ token, widgetId, title, onConfirm, onCancel }: {
 }
 
 function ExampleCards({ creating, onPick }: { creating: boolean; onPick: (recipe: Recipe) => void }) {
+  const gridRef = useRef<HTMLUListElement>(null);
+  usePointerGrid(gridRef, '.pg-example-card');
   return (
-    <ul className="plain-list pg-examples-grid">
+    <ul ref={gridRef} className="plain-list pg-examples-grid">
       {examples.map(example => (
         <li key={example.title}>
-          <button type="button" className="pg-example-card" disabled={creating} onClick={() => onPick(example)}>
+          <button type="button" className="pg-example-card alive-card" disabled={creating} onClick={() => onPick(example)}>
             <Icon name={example.icon} />
             <span className="pg-list-title">{example.title}</span>
           </button>
@@ -501,7 +504,7 @@ export default function PlaygroundPage({ token }: { token: string }) {
         <div className="pg-layout">
           <aside className="pg-sidebar" aria-labelledby="pg-my-widgets">
             <h2 id="pg-my-widgets">{en.myWidgets}</h2>
-            <ul className="plain-list pg-list">
+            <ul className="plain-list pg-list alive-list">
               {list.map(item => (
                 <li key={item.id}>
                   <button

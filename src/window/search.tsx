@@ -121,7 +121,7 @@ export function Search({ token, navRef, inputRef, onQueryChange, close, choose }
           return (
             <section key={manifest.id} aria-labelledby={`search-group-${manifest.id}`}>
               <h3 id={`search-group-${manifest.id}`}>{manifest.translations.en.navigation}</h3>
-              <ul className="plain-list">
+              <ul className="plain-list alive-list">
                 {hits.map((hit, index) => (
                   <li key={index}>
                     <button type="button" data-search-hit aria-disabled={!fresh || undefined}

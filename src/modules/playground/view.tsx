@@ -1,5 +1,7 @@
 import { DateField } from '../../window/date-field.tsx';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
+import { useAnimatedNumber, usePointerGrid } from '../../window/alive.ts';
+import { EmptyState } from '../../window/empty-state.tsx';
 import { Icon } from '../../window/icons.tsx';
 import { motionOff } from '../../window/useGlide.ts';
 import { bodyShapes, muscleNames } from './body.ts';
@@ -163,95 +165,11 @@ function PartView(props: PartProps) {
       );
     }
 
-    case 'number': {
-      const val = valueOf(context, part.value);
-      const formatted = val === null ? '—' : textOf(context, [val]);
-      const style = part.color ? { color: colorOf(context, part.color) } : undefined;
-      return (
-        <div className="rv-number">
-          <span className="rv-number-label" dir="auto">{part.name}</span>
-          <span className="rv-number-value" style={style}>
-            {formatted}
-            {part.unit && <span className="rv-unit" dir="auto">{part.unit}</span>}
-          </span>
-        </div>
-      );
-    }
+    case 'number':
+      return <NumberPart part={part} context={context} />;
 
-    case 'progress': {
-      const rawVal = valueOf(context, part.value);
-      const rawGoal = valueOf(context, part.goal);
-      const numVal = typeof rawVal === 'number' && Number.isFinite(rawVal) ? rawVal : 0;
-      const goal = typeof rawGoal === 'number' && Number.isFinite(rawGoal) && rawGoal > 0 ? rawGoal : 0;
-      const numGoal = part.goal_is_remaining ? numVal + goal : goal;
-      const clear = part.clear && (part.goal_is_remaining ? goal === 0 : numGoal === 0) ? part.clear : undefined;
-      const ratio = clear ? 1 : numGoal > 0 ? Math.max(0, Math.min(1, numVal / numGoal)) : 0;
-      const valText = textOf(context, [numVal]);
-      const goalText = textOf(context, [numGoal]);
-      const readable = viewText.progressOf(valText, goalText, part.unit);
-      const accent = part.color ? colorOf(context, part.color) : 'var(--accent)';
-
-      if (part.style === 'ring') {
-        const radius = 34;
-        const circumference = 2 * Math.PI * radius;
-        const offset = circumference * (1 - ratio);
-        return (
-          <div className="rv-progress-ring-wrap" data-featured={part.featured || undefined}>
-            <svg
-              className="rv-progress-ring"
-              viewBox="0 0 80 80"
-              role="progressbar"
-              aria-label={part.name}
-              aria-valuemin={0}
-              aria-valuemax={clear ? 1 : numGoal}
-              aria-valuenow={clear ? 1 : numVal}
-              aria-valuetext={clear ?? readable}
-            >
-              <circle className="rv-progress-ring-track" cx="40" cy="40" r={radius} />
-              <circle
-                className="rv-progress-ring-fill"
-                cx="40"
-                cy="40"
-                r={radius}
-                strokeDasharray={circumference}
-                strokeDashoffset={offset}
-                style={{ stroke: clear ? 'var(--text-secondary)' : accent }}
-              />
-              <text className="rv-progress-ring-text" x="40" y={part.featured && !clear ? 34 : 40}>
-                {`${Math.round(ratio * 100)}%`}
-              </text>
-              {part.featured && !clear && <text className="rv-progress-ring-total" x="40" y="49">
-                {viewText.ringTotal(valText, goalText)}
-              </text>}
-            </svg>
-            <span className="rv-progress-label" dir="auto">{clear ?? part.name}</span>
-          </div>
-        );
-      }
-
-      return (
-        <div className="rv-progress">
-          <div className="rv-progress-head">
-            <span className="rv-progress-label" dir="auto">{part.name}</span>
-            <span className="rv-progress-value" dir="auto">{readable}</span>
-          </div>
-          <div
-            className="rv-progress-track"
-            role="progressbar"
-            aria-label={part.name}
-            aria-valuemin={0}
-            aria-valuemax={numGoal}
-            aria-valuenow={numVal}
-            aria-valuetext={readable}
-          >
-            <div
-              className="rv-progress-fill"
-              style={{ inlineSize: `${ratio * 100}%`, backgroundColor: accent }}
-            />
-          </div>
-        </div>
-      );
-    }
+    case 'progress':
+      return <ProgressPart part={part} context={context} />;
 
     case 'button':
       return (
@@ -346,6 +264,150 @@ function PartView(props: PartProps) {
       return <DrawingPart part={drawing} context={context} locked={locked} onRun={onPick} image={!pick} />;
     }
   }
+}
+
+function NumberPart({ part, context }: { part: Extract<Part, { part: 'number' }>; context: Context }) {
+  const val = valueOf(context, part.value);
+  const numeric = typeof val === 'number' && Number.isFinite(val) ? val : null;
+  const animated = useAnimatedNumber(numeric);
+  const finalFormatted = val === null ? '—' : textOf(context, [val]);
+  const displayVal = numeric !== null && animated !== null
+    ? (Number.isInteger(numeric) ? Math.round(animated) : Math.round(animated * 100) / 100)
+    : val;
+  const animatedFormatted = displayVal === null ? '—' : textOf(context, [displayVal]);
+  const style = part.color ? { color: colorOf(context, part.color) } : undefined;
+  return (
+    <div className="rv-number">
+      <span className="rv-number-label" dir="auto">{part.name}</span>
+      <span className="rv-number-value" style={style}>
+        <span className="rv-only-read">{finalFormatted}</span>
+        <span aria-hidden="true">{animatedFormatted}</span>
+        {part.unit && <span className="rv-unit" dir="auto">{part.unit}</span>}
+      </span>
+    </div>
+  );
+}
+
+function ProgressPart({ part, context }: { part: Extract<Part, { part: 'progress' }>; context: Context }) {
+  const rawVal = valueOf(context, part.value);
+  const rawGoal = valueOf(context, part.goal);
+  const numVal = typeof rawVal === 'number' && Number.isFinite(rawVal) ? rawVal : 0;
+  const goal = typeof rawGoal === 'number' && Number.isFinite(rawGoal) && rawGoal > 0 ? rawGoal : 0;
+  const numGoal = part.goal_is_remaining ? numVal + goal : goal;
+  const clear = part.clear && (part.goal_is_remaining ? goal === 0 : numGoal === 0) ? part.clear : undefined;
+  const ratio = clear ? 1 : numGoal > 0 ? Math.max(0, Math.min(1, numVal / numGoal)) : 0;
+  const animVal = useAnimatedNumber(numVal) ?? numVal;
+  const animRatio = useAnimatedNumber(ratio * 100) ?? ratio * 100;
+  const shownVal = Number.isInteger(numVal) ? Math.round(animVal) : Math.round(animVal * 100) / 100;
+  const valText = textOf(context, [numVal]);
+  const shownValText = textOf(context, [shownVal]);
+  const goalText = textOf(context, [numGoal]);
+  const readable = viewText.progressOf(valText, goalText, part.unit);
+  const shownReadable = viewText.progressOf(shownValText, goalText, part.unit);
+  const accent = part.color ? colorOf(context, part.color) : 'var(--accent)';
+
+  if (part.style === 'ring') {
+    const radius = 34;
+    const circumference = 2 * Math.PI * radius;
+    const offset = circumference * (1 - ratio);
+    return (
+      <div className="rv-progress-ring-wrap" data-featured={part.featured || undefined}>
+        <svg
+          className="rv-progress-ring"
+          viewBox="0 0 80 80"
+          role="progressbar"
+          aria-label={part.name}
+          aria-valuemin={0}
+          aria-valuemax={clear ? 1 : numGoal}
+          aria-valuenow={clear ? 1 : numVal}
+          aria-valuetext={clear ?? readable}
+        >
+          <circle className="rv-progress-ring-track" cx="40" cy="40" r={radius} />
+          <circle
+            className="rv-progress-ring-fill"
+            cx="40"
+            cy="40"
+            r={radius}
+            strokeDasharray={circumference}
+            strokeDashoffset={offset}
+            style={{ stroke: clear ? 'var(--text-secondary)' : accent }}
+          />
+          <text className="rv-progress-ring-text" x="40" y={part.featured && !clear ? 34 : 40} aria-hidden="true">
+            {`${Math.round(animRatio)}%`}
+          </text>
+          {part.featured && !clear && <text className="rv-progress-ring-total" x="40" y="49" aria-hidden="true">
+            {viewText.ringTotal(shownValText, goalText)}
+          </text>}
+        </svg>
+        <span className="rv-progress-label" dir="auto">{clear ?? part.name}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rv-progress">
+      <div className="rv-progress-head">
+        <span className="rv-progress-label" dir="auto">{part.name}</span>
+        <span className="rv-progress-value" dir="auto">
+          <span className="rv-only-read">{readable}</span>
+          <span aria-hidden="true">{shownReadable}</span>
+        </span>
+      </div>
+      <div
+        className="rv-progress-track"
+        role="progressbar"
+        aria-label={part.name}
+        aria-valuemin={0}
+        aria-valuemax={numGoal}
+        aria-valuenow={numVal}
+        aria-valuetext={readable}
+      >
+        <div
+          className="rv-progress-fill"
+          style={{ inlineSize: `${ratio * 100}%`, backgroundColor: accent }}
+        />
+      </div>
+    </div>
+  );
+}
+
+type TipState = { label: string; value: string; rect: DOMRect } | null;
+
+function ChartTip({ tip }: { tip: TipState }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (!tip) {
+      if (el.matches(':popover-open')) el.hidePopover();
+      setPos(null);
+      return;
+    }
+    if (!el.matches(':popover-open')) el.showPopover();
+    const margin = 8;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    let left = tip.rect.left + tip.rect.width / 2 - w / 2;
+    left = Math.max(margin, Math.min(window.innerWidth - w - margin, left));
+    let top = tip.rect.top - h - 6;
+    if (top < margin) top = Math.min(window.innerHeight - h - margin, tip.rect.bottom + 6);
+    setPos({ left: Math.round(left), top: Math.round(top) });
+  }, [tip]);
+
+  return (
+    <div
+      ref={ref}
+      popover="manual"
+      className="rv-tip"
+      role="tooltip"
+      style={tip && pos ? { left: `${pos.left}px`, top: `${pos.top}px` } : { visibility: 'hidden', left: 0, top: 0 }}
+    >
+      {tip?.label && <span className="rv-tip-label" dir="auto">{tip.label}</span>}
+      {tip && <strong className="rv-tip-value" dir="auto">{tip.value}</strong>}
+    </div>
+  );
 }
 
 function StateInput({
@@ -633,7 +695,9 @@ function EntryList({
 }) {
   const [shown, setShown] = useState(50);
   const listRef = useRef<HTMLUListElement>(null);
-  const emptyRef = useRef<HTMLParagraphElement>(null);
+  const emptyRef = useRef<HTMLDivElement>(null);
+  const isCardList = part.part === 'list' && (part.style === 'cards' || part.style === 'tiles');
+  usePointerGrid(listRef, '.rv-list-item', { disabled: !isCardList });
   const removalFocus = useRef<{ removed: HTMLButtonElement; candidates: HTMLButtonElement[] } | null>(null);
   const todayRef = useRef<HTMLLIElement>(null);
   const pendingToday = useRef(false);
@@ -687,7 +751,7 @@ function EntryList({
   const removeButton = (entry: Entries[number], label: string) => part.can_remove && (
     <button
       type="button"
-      className="rv-list-remove"
+      className="rv-list-remove alive-row-action"
       disabled={locked}
       aria-label={viewText.removeItem(label)}
       onClick={async event => {
@@ -716,7 +780,7 @@ function EntryList({
     const check = part.part === 'list' ? part.check : undefined;
     const checked = check ? Boolean(entry.values[check]) : false;
     return (
-      <li key={entry.id} className="rv-list-item" data-checked={checked ? 'true' : undefined}>
+      <li key={entry.id} className={isCardList ? 'rv-list-item alive-card' : 'rv-list-item'} data-checked={checked ? 'true' : undefined}>
         {check && (
           <input
             type="checkbox"
@@ -801,13 +865,20 @@ function EntryList({
     );
   }
 
-  if (rows.length === 0) return <p ref={emptyRef} tabIndex={-1} className="rv-empty" dir="auto">{part.empty ?? viewText.emptyList}</p>;
+  if (rows.length === 0) return (
+    <div ref={emptyRef} tabIndex={-1} className="rv-empty-wrap">
+      <EmptyState icon={context.recipe.icon} title={part.empty ?? viewText.emptyList} compact />
+    </div>
+  );
   if (part.sort) rows = sorted(context, part.of, rows, part.sort);
   else if (part.newest_first) rows = [...rows].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
   const hasMore = part.limit === undefined && rows.length > shown;
+  const listClass = isCardList
+    ? `rv-list rv-list-${part.style}`
+    : part.style ? `rv-list rv-list-${part.style} alive-list` : 'rv-list alive-list';
   return (
     <>
-      <ul ref={listRef} tabIndex={-1} className={part.style ? `rv-list rv-list-${part.style}` : 'rv-list'}>{rows.slice(0, part.limit ?? shown).map(renderEntry)}</ul>
+      <ul ref={listRef} tabIndex={-1} className={listClass}>{rows.slice(0, part.limit ?? shown).map(renderEntry)}</ul>
       {hasMore && (
         <button type="button" onClick={() => setShown(n => n + 50)}>{viewText.showMore}</button>
       )}
@@ -822,6 +893,8 @@ function EntryChart({
   part: Extract<Part, { part: 'chart' }>;
   context: Context;
 }) {
+  const [active, setActive] = useState<number | null>(null);
+  const [tip, setTip] = useState<TipState>(null);
   const selected = select(context, part.of, part.where);
   const overTime = context.recipe.data.find(({ id }) => id === part.of)?.fields.find(({ id }) => id === part.along)?.type === 'date';
   const rows = overTime
@@ -842,7 +915,7 @@ function EntryChart({
     return (
       <div className="rv-chart">
         <span className="rv-number-label" dir="auto">{part.name}</span>
-        <p className="rv-empty">{viewText.noData}</p>
+        <EmptyState icon={context.recipe.icon} title={viewText.noData} compact />
       </div>
     );
   }
@@ -876,8 +949,20 @@ function EntryChart({
   const accent = part.color ? colorOf(context, part.color) : 'var(--accent)';
   const zeroY = yOf(Math.max(min, Math.min(max, 0)));
 
+  const show = (i: number, el: Element) => {
+    setActive(i);
+    setTip({ label: points[i].label, value: textOf(context, [points[i].value]), rect: el.getBoundingClientRect() });
+  };
+  const hide = () => {
+    setActive(null);
+    setTip(null);
+  };
+  const onKey = (e: KeyboardEvent<SVGElement>) => {
+    if (e.key === 'Escape') hide();
+  };
+
   return (
-    <div className="rv-chart">
+    <div className="rv-chart" data-has-active={active !== null || undefined} onPointerLeave={hide}>
       <span className="rv-number-label" dir="auto">{part.name}</span>
       <svg className="rv-chart-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary}>
         <line className="rv-chart-axis" x1={padL} y1={padT} x2={padL} y2={padT + plotH} />
@@ -897,7 +982,20 @@ function EntryChart({
             const y = yOf(pt.value);
             const top = Math.min(y, zeroY);
             const h = Math.max(1, Math.abs(zeroY - y));
-            return <rect key={i} className="rv-chart-bar" x={x} y={top} width={bw} height={h} rx={2} fill={accent} />;
+            return (
+              <rect
+                key={i}
+                className="rv-chart-bar rv-chart-item"
+                data-active={active === i || undefined}
+                tabIndex={0}
+                aria-label={`${pt.label}: ${textOf(context, [pt.value])}`}
+                x={x} y={top} width={bw} height={h} rx={2} fill={accent}
+                onPointerEnter={e => show(i, e.currentTarget)}
+                onFocus={e => show(i, e.currentTarget)}
+                onBlur={hide}
+                onKeyDown={onKey}
+              />
+            );
           })
         ) : (
           <>
@@ -913,7 +1011,20 @@ function EntryChart({
             )}
             {points.map((pt, i) => {
               const x = points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
-              return <circle key={i} className="rv-chart-dot" cx={x} cy={yOf(pt.value)} r={3} fill={accent} />;
+              return (
+                <circle
+                  key={i}
+                  className="rv-chart-dot rv-chart-item"
+                  data-active={active === i || undefined}
+                  tabIndex={0}
+                  aria-label={`${pt.label}: ${textOf(context, [pt.value])}`}
+                  cx={x} cy={yOf(pt.value)} r={active === i ? 5 : 3.5} fill={accent}
+                  onPointerEnter={e => show(i, e.currentTarget)}
+                  onFocus={e => show(i, e.currentTarget)}
+                  onBlur={hide}
+                  onKeyDown={onKey}
+                />
+              );
             })}
           </>
         )}
@@ -927,6 +1038,7 @@ function EntryChart({
           </text>
         )}
       </svg>
+      <ChartTip tip={tip} />
     </div>
   );
 }
@@ -935,12 +1047,14 @@ function EntryChart({
 const shareColors = ['#e07a5f', '#3d85c6', '#57a773', '#8d7cc3', '#dfa93b', '#3fa7a7', '#d46a9f', '#8a8f98'] as const;
 
 function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; context: Context }) {
+  const [active, setActive] = useState<number | null>(null);
+  const [tip, setTip] = useState<TipState>(null);
   const { total, shares } = sharesOf(context, part, viewText.shareNames);
   if (!shares.length) {
     return (
       <div className="rv-chart">
         <span className="rv-number-label" dir="auto">{part.name}</span>
-        <p className="rv-empty">{viewText.noData}</p>
+        <EmptyState icon={context.recipe.icon} title={viewText.noData} compact />
       </div>
     );
   }
@@ -950,23 +1064,57 @@ function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; co
   const around = 2 * Math.PI * 38;
   const gap = shares.length > 1 ? 1.5 : 0;
   let start = 0;
+
+  const show = (index: number, el: Element) => {
+    const s = shares[index];
+    setActive(index);
+    setTip({ label: s.label, value: `${amount(s.value)} · ${Math.round(s.share * 100)}%`, rect: el.getBoundingClientRect() });
+  };
+  const hide = () => {
+    setActive(null);
+    setTip(null);
+  };
+
   return (
-    <div className="rv-chart">
+    <div className="rv-chart" data-has-active={active !== null || undefined} onPointerLeave={hide}>
       <span className="rv-number-label" dir="auto">{part.name}</span>
       <div className="rv-shares">
         <svg className="rv-shares-ring" viewBox="0 0 100 100" role="img"
           aria-label={viewText.shareTotal(part.name, amount(total))}>
-          {shares.map(({ key, share }, index) => {
+          {shares.map(({ key, label, value, share }, index) => {
             const offset = start;
             start += share;
-            return <circle key={key} className="rv-share" cx="50" cy="50" r="38" stroke={colorAt(index)}
-              strokeDasharray={`${Math.max(0.5, share * around - gap)} ${around}`} strokeDashoffset={-offset * around} />;
+            return (
+              <circle
+                key={key}
+                className="rv-share rv-chart-item"
+                data-active={active === index || undefined}
+                tabIndex={0}
+                aria-label={`${label}: ${amount(value)} (${Math.round(share * 100)}%)`}
+                cx="50" cy="50" r="38" stroke={colorAt(index)}
+                strokeDasharray={`${Math.max(0.5, share * around - gap)} ${around}`}
+                strokeDashoffset={-offset * around}
+                onPointerEnter={e => show(index, e.currentTarget)}
+                onFocus={e => show(index, e.currentTarget)}
+                onBlur={hide}
+                onKeyDown={e => { if (e.key === 'Escape') hide(); }}
+              />
+            );
           })}
           <text className="rv-shares-total" x="50" y="50">{textOf(context, [total])}</text>
         </svg>
         <ul className="rv-shares-list">
           {shares.map(({ key, label, value, share }, index) => (
-            <li key={key}>
+            <li
+              key={key}
+              className="rv-chart-item"
+              data-active={active === index || undefined}
+              tabIndex={0}
+              onPointerEnter={e => show(index, e.currentTarget)}
+              onFocus={e => show(index, e.currentTarget)}
+              onBlur={hide}
+              onKeyDown={e => { if (e.key === 'Escape') hide(); }}
+            >
               <svg className="rv-share-dot" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="5" fill={colorAt(index)} /></svg>
               <span className="rv-share-name" dir="auto">{label}</span>
               <span className="rv-share-value">{amount(value)} · {Math.round(share * 100)}%</span>
@@ -974,6 +1122,7 @@ function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; co
           ))}
         </ul>
       </div>
+      <ChartTip tip={tip} />
     </div>
   );
 }
@@ -985,34 +1134,59 @@ function clearColor(context: Context, color: PlainColor = 'accent') {
 
 function Groups({ part, context }: { part: Extract<Part, { part: 'groups' }>; context: Context }) {
   const [shown, setShown] = useState(30);
+  const [active, setActive] = useState<string | null>(null);
+  const [tip, setTip] = useState<TipState>(null);
   const groups = groupsOf(context, part, viewText.shareNames.blank);
   const most = Math.max(...groups.map(({ value }) => Math.abs(value)));
   const color = clearColor(context, part.color);
+  const hide = () => {
+    setActive(null);
+    setTip(null);
+  };
   return (
-    <div className="rv-chart">
+    <div className="rv-chart" data-has-active={active !== null || undefined} onPointerLeave={hide}>
       <span className="rv-number-label" dir="auto">{part.name}</span>
-      {!groups.length && <p className="rv-empty">{viewText.noData}</p>}
+      {!groups.length && <EmptyState icon={context.recipe.icon} title={viewText.noData} compact />}
       <ul className="rv-groups">
-        {groups.slice(0, shown).map(({ key, label, value }) => (
-          <li key={key} className="rv-progress">
-            <div className="rv-progress-head">
-              <span className="rv-share-name" dir="auto">{label}</span>
-              <span className="rv-progress-value">{textOf(context, [value])}{part.unit ? ' ' + part.unit : ''}</span>
-            </div>
-            <div className="rv-progress-track">
-              <div className="rv-progress-fill" style={{
-                inlineSize: `${most > 0 ? Math.abs(value) / most * 100 : 0}%`, backgroundColor: value < 0 ? 'var(--danger)' : color,
-              }} />
-            </div>
-          </li>
-        ))}
+        {groups.slice(0, shown).map(({ key, label, value }) => {
+          const valText = `${textOf(context, [value])}${part.unit ? ' ' + part.unit : ''}`;
+          const show = (el: Element) => {
+            setActive(key);
+            setTip({ label, value: valText, rect: el.getBoundingClientRect() });
+          };
+          return (
+            <li
+              key={key}
+              className="rv-progress rv-chart-item"
+              data-active={active === key || undefined}
+              tabIndex={0}
+              onPointerEnter={e => show(e.currentTarget)}
+              onFocus={e => show(e.currentTarget)}
+              onBlur={hide}
+              onKeyDown={e => { if (e.key === 'Escape') hide(); }}
+            >
+              <div className="rv-progress-head">
+                <span className="rv-share-name" dir="auto">{label}</span>
+                <span className="rv-progress-value">{valText}</span>
+              </div>
+              <div className="rv-progress-track">
+                <div className="rv-progress-fill" style={{
+                  inlineSize: `${most > 0 ? Math.abs(value) / most * 100 : 0}%`, backgroundColor: value < 0 ? 'var(--danger)' : color,
+                }} />
+              </div>
+            </li>
+          );
+        })}
       </ul>
       {groups.length > shown && <button type="button" onClick={() => setShown(count => count + 30)}>{viewText.showMore}</button>}
+      <ChartTip tip={tip} />
     </div>
   );
 }
 
 function Days({ part, context }: { part: Extract<Part, { part: 'days' }>; context: Context }) {
+  const [active, setActive] = useState<string | null>(null);
+  const [tip, setTip] = useState<TipState>(null);
   const days = daysOf(context, part);
   const long = part.weeks > 6; // many weeks run from left to right, a few are read like a calendar
   const color = clearColor(context, part.color);
@@ -1021,31 +1195,67 @@ function Days({ part, context }: { part: Extract<Part, { part: 'days' }>; contex
   const summary = part.choices ? part.name : viewText.daysSummary(part.name, past.filter(({ value }) => value).length, past.length);
   const dayLabel = ({ day, value, choices }: (typeof days)[number]) =>
     viewText.dayLabel(day, choices ? choices.join(', ') : amount(value));
+  const hide = () => {
+    setActive(null);
+    setTip(null);
+  };
   return (
-    <div className="rv-chart">
+    <div className="rv-chart" data-has-active={active !== null || undefined} onPointerLeave={hide}>
       <span className="rv-number-label" dir="auto">{part.name}</span>
       <svg className="rv-days" viewBox={long ? `0 0 ${part.weeks * 12} 84` : `0 0 84 ${part.weeks * 12}`}
         data-long={long || undefined} data-choices={Boolean(part.choices) || undefined} role="img" aria-label={summary}>
         {days.map((entry, index) => {
-          const { day, future, level, choices } = entry;
+          const { day, future, level, choices, value } = entry;
           const week = Math.floor(index / 7) * 12 + 1;
           const weekday = index % 7 * 12 + 1;
           const x = long ? week : weekday;
           const y = long ? weekday : week;
           if (future) return null;
+          const detail = choices ? choices.join(', ') : (value ? amount(value) : '');
+          const formattedDay = (() => {
+            const parsed = new Date(/^\d{4}-\d{2}-\d{2}$/.test(day) ? day + 'T00:00:00' : day);
+            return Number.isFinite(parsed.getTime()) ? shortListDate.format(parsed) : day;
+          })();
+          const show = (el: Element) => {
+            setActive(day);
+            setTip({ label: formattedDay, value: detail || viewText.noEntry, rect: el.getBoundingClientRect() });
+          };
           if (part.choices && choices?.length) {
             const palette = part.choices.colors;
             const width = 10 / choices.length;
-            return <g key={day}>
-              <title>{dayLabel(entry)}</title>
-              {choices.map((choice, i) => <rect key={i} className="rv-day" x={x + i * width} y={y}
-                width={width} height="10" rx={choices.length === 1 ? 2.5 : 0}
-                style={{ fill: colorOf(context, palette[choice] ?? 'shade') }} />)}
-            </g>;
+            return (
+              <g
+                key={day}
+                className="rv-chart-item"
+                data-active={active === day || undefined}
+                tabIndex={0}
+                aria-label={dayLabel(entry)}
+                onPointerEnter={e => show(e.currentTarget)}
+                onFocus={e => show(e.currentTarget)}
+                onBlur={hide}
+                onKeyDown={e => { if (e.key === 'Escape') hide(); }}
+              >
+                <title>{dayLabel(entry)}</title>
+                {choices.map((choice, i) => <rect key={i} className="rv-day" x={x + i * width} y={y}
+                  width={width} height="10" rx={choices.length === 1 ? 2.5 : 0}
+                  style={{ fill: colorOf(context, palette[choice] ?? 'shade') }} />)}
+              </g>
+            );
           }
           return (
-            <rect key={day} className="rv-day" x={x} y={y} width="10" height="10" rx="2.5"
-              style={{ fill: level ? `color-mix(in srgb, ${color} ${10 + level * 22.5}%, var(--surface-card))` : undefined }}>
+            <rect
+              key={day}
+              className="rv-day rv-chart-item"
+              data-active={active === day || undefined}
+              tabIndex={0}
+              aria-label={dayLabel(entry)}
+              x={x} y={y} width="10" height="10" rx="2.5"
+              style={{ fill: level ? `color-mix(in srgb, ${color} ${10 + level * 22.5}%, var(--surface-card))` : undefined }}
+              onPointerEnter={e => show(e.currentTarget)}
+              onFocus={e => show(e.currentTarget)}
+              onBlur={hide}
+              onKeyDown={e => { if (e.key === 'Escape') hide(); }}
+            >
               <title>{dayLabel(entry)}</title>
             </rect>
           );
@@ -1054,6 +1264,7 @@ function Days({ part, context }: { part: Extract<Part, { part: 'days' }>; contex
       <ul className="rv-only-read">
         {past.filter(({ value }) => value).map(entry => <li key={entry.day}>{dayLabel(entry)}</li>)}
       </ul>
+      <ChartTip tip={tip} />
     </div>
   );
 }

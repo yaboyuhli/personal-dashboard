@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { wordSources, wordSourceMigration } from './word-sources.ts';
+import type { publicJSON } from './public-json.ts';
 import { z } from 'zod';
 import type { ActiveProfile, CallResult, ErrorCode, PendingApproval, Permission, Profile } from '../shared/bridge.ts';
 import type { Database } from '../shared/database.ts';
@@ -95,12 +97,14 @@ const coreMigrations: Migrations = {
     'CREATE TABLE core_assistant (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL) STRICT',
     `CREATE TABLE core_welcome_settings (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL) STRICT;
      CREATE TABLE core_welcome_starts (id INTEGER PRIMARY KEY CHECK (id = 1), sequence INTEGER NOT NULL) STRICT;`,
+    wordSourceMigration,
   ],
 };
 
 type Chat = ReturnType<typeof chatSession>;
 
 type Tools = {
+  getWordJSON?: typeof publicJSON;
   sources?: readonly SourceInfo[];
   createProvider?: (folder: string, signal: AbortSignal, tools: ChatTools) => Provider;
   onChatEvent?: (event: ChatEvent) => void;
@@ -115,6 +119,7 @@ type Tools = {
 type Session = ActiveProfile & {
   controller: AbortController;
   core: DatabaseSync;
+  words: ReturnType<typeof wordSources>;
   databases: Map<string, Database>;
   gateway: ReturnType<typeof gateway>;
   operationSucceeded(operation: RegisteredOperation): void;
@@ -381,8 +386,10 @@ export class Profiles {
         changedModules.add(moduleId);
       };
       let approvalListener: ((waiting: boolean) => void) | undefined;
+      const words = wordSources(connection, controller.signal, () => this.tools.onDataChange?.('word-sources'),
+        this.tools.getWordJSON);
       const toolGateway = gateway({
-        operations: [...(this.tools.themes?.(connection, () => this.tools.onDataChange?.('themes')) ?? []), ...Object.values(this.tools.operations).map(operation => ({
+        operations: [...words.operations, ...(this.tools.themes?.(connection, () => this.tools.onDataChange?.('themes')) ?? []), ...Object.values(this.tools.operations).map(operation => ({
           ...operation,
           onSaved: () => operationSucceeded(operation),
           run: (input: unknown, signal: AbortSignal) => {
@@ -429,7 +436,8 @@ export class Profiles {
         if (this.active?.controller === controller && !this.closing) this.tools.onChatEvent?.(event);
       });
       if (creating) this.closeSession();
-      this.active = { ...identity, controller, core, databases, gateway: toolGateway, operationSucceeded, dirty: false, chat };
+      this.active = { ...identity, controller, core, databases, gateway: toolGateway, words, operationSucceeded, dirty: false, chat };
+      words.refresh();
       this.remember(id, false);
       return { ok: true, value: identity };
     } catch (error) {
@@ -556,6 +564,14 @@ export class Profiles {
       items: items.slice(0, Math.min(due, 100)), count: due, next: next?.due_at ?? null,
       incomplete: groups.some(group => group === null),
     } };
+  }
+
+  async wordSource(token: unknown, input: unknown) {
+    const session = this.session(token);
+    if (!session) return changed;
+    const value = await session.words.windowAction(input);
+    if (this.session(token) !== session) return changed;
+    return value ? { ok: true as const, value } : invalid;
   }
 
   welcome(token: unknown, now = new Date()): CallResult<{ show: boolean; wordIndex: number }> {
@@ -746,6 +762,10 @@ export class Profiles {
 
   clearUnsaved() {
     if (this.active) this.active.dirty = false;
+  }
+
+  refreshWords() {
+    this.active?.words.refresh();
   }
 
   listPermissions(token: unknown): CallResult<Permission[]> {

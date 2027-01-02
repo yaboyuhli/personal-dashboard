@@ -4,6 +4,7 @@ import type { Operation } from '../shared/modules.ts';
 
 type Executable = Operation & {
   run(input: unknown, signal: AbortSignal): unknown;
+  needsApproval?(input: unknown): boolean;
   onSaved?(): void; // runs as soon as the work is done, even if its result is then refused
 };
 type Permissions = {
@@ -123,13 +124,12 @@ export function gateway({ operations, permissions, profile, onChange, approvalMs
     }
 
     checkAccess();
-    const needsApproval = risk === 'write' || risk === 'external';
-    if (needsApproval && current()) throw new GatewayError('APPROVAL_BUSY');
+    const externalOrWrite = risk === 'write' || risk === 'external';
     let parsed: unknown;
     try {
       const candidate = operation.nullInput && isEmptyPlainObject(input) ? null : input;
       parsed = await operation.input.parseAsync(candidate);
-      if (needsApproval) {
+      if (externalOrWrite) {
         parsed = structuredClone(parsed);
         freezeInput(parsed);
       }
@@ -137,7 +137,7 @@ export function gateway({ operations, permissions, profile, onChange, approvalMs
       throw new GatewayError('INVALID_INPUT');
     }
 
-    if (needsApproval) {
+    if (externalOrWrite && (risk === 'write' || operation.needsApproval?.(parsed) !== false)) {
       if (current()) throw new GatewayError('APPROVAL_BUSY');
       checkAccess();
       const approval = Object.freeze({ id: randomUUID(), operation: operation.name, risk, input: parsed });

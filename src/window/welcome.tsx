@@ -1,3 +1,5 @@
+import { displayWord, type SourceWord } from '../shared/word-sources.ts';
+import { useWordSources } from './word-sources.tsx';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { NoteSummary } from '../modules/notes/contracts.ts';
 import type { Reminder } from '../modules/reminders/contracts.ts';
@@ -135,23 +137,28 @@ export function Orbit({ name, now, chips, open, preview, greetingId }: {
   </div>;
 }
 
-export function WordOfDay({ entry, actions, swapKey }: { entry: WelcomeEntry; actions?: ReactNode; swapKey?: number }) {
-  const length = entry.text.length + (entry.original?.length ?? 0);
+export function WordOfDay({ entry, actions, swapKey }: { entry: WelcomeEntry & Partial<Pick<SourceWord, 'credit' | 'creditLink' | 'show' | 'originalLang'>>; actions?: ReactNode; swapKey?: string | number }) {
+  const shown = displayWord(entry);
+  const length = (shown.text?.length ?? 0) + (shown.original?.length ?? 0);
   const scroll = length > 600;
-  const hasMeta = Boolean(entry.author || entry.source || entry.grading || entry.link);
+  const metaParts = [entry.author, entry.source, entry.grading].filter(Boolean);
+  const hasMeta = Boolean(metaParts.length || entry.link || entry.credit);
   return <figure className="welcome-word" data-long={length > 300}>
     <div key={swapKey} className="welcome-word-swap">
       <blockquote tabIndex={scroll ? 0 : undefined} data-scroll={scroll}
         aria-label={scroll ? t.fullWords : undefined} onClick={scroll ? event => event.stopPropagation() : undefined}>
-        {entry.original && <p className="welcome-word-original" dir="auto">{entry.original}</p>}
-        <p dir="auto">{entry.text}</p>
+        {shown.original && <p className="welcome-word-original" dir="rtl" lang={shown.originalLang}>{shown.original}</p>}
+        {shown.text && <p dir="auto">{shown.text}</p>}
       </blockquote>
       {scroll && <small className="welcome-scroll-hint">{t.scrollWords}</small>}
     </div>
     {(hasMeta || actions) && <div className="welcome-word-footer">
       {hasMeta && <figcaption key={swapKey} className="welcome-word-swap">
-        {[entry.author, entry.source, entry.grading].filter(Boolean).map((value, index) =>
+        {metaParts.map((value, index) =>
           <bdi key={index}>{index > 0 && ' · '}{value}</bdi>)}
+        {entry.credit && <bdi title={entry.creditLink} aria-label={entry.creditLink ? `${entry.credit} (${entry.creditLink})` : entry.credit}>
+          {metaParts.length > 0 && ' · '}{entry.credit}
+        </bdi>}
         {entry.link && <bdi className="welcome-source-link">{entry.link}</bdi>}
       </figcaption>}
       {actions}
@@ -171,6 +178,9 @@ function shieldClicks() {
 
 export function Welcome({ name, token, settings, pages, wordIndex, onDone }: Props) {
   const greetingId = useId();
+  const { state: { words: liveSourceWords } } = useWordSources(token);
+  const openedAt = useRef(Date.now());
+  const [shownSources, setShownSources] = useState<SourceWord[]>([]);
   const [now, setNow] = useState(() => new Date());
   const [advance, setAdvance] = useState<{ day: string; count: number }>();
   const [fading, setFading] = useState(false);
@@ -190,12 +200,33 @@ export function Welcome({ name, token, settings, pages, wordIndex, onDone }: Pro
   const next = calendarReady
     ? calendar.snapshot?.results.items.find(item => !item.done && item.at >= now.toISOString())
     : undefined;
+
+  useEffect(() => {
+    if (advance !== undefined) return;
+    if (Date.now() - openedAt.current > 3000) return;
+    setShownSources(liveSourceWords);
+  }, [liveSourceWords, advance]);
+
   const entries = chosenWords(settings);
   const daily = settings.words === 'one a day';
   const offset = advance && (!daily || advance.day === localDay) ? advance.count : 0;
-  const entry = entries.length
-    ? (daily ? wordsOfDay(entries, now, offset) : entries[(wordIndex + offset) % entries.length])
-    : undefined;
+  let entry: (WelcomeEntry & Partial<Pick<SourceWord, 'credit' | 'creditLink'>>) | undefined;
+  let totalWords = entries.length;
+  if (shownSources.length > 0) {
+    const civilDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000;
+    const firstSource = ((civilDay % shownSources.length) + shownSources.length) % shownSources.length;
+    const orderedSources = [...shownSources.slice(firstSource), ...shownSources.slice(0, firstSource)];
+    const personalEntries = settings.lists.filter(list => list.enabled).flatMap(list => list.entries.filter(item =>
+      item.text.trim() && (list.kind !== 'hadith' || item.source?.trim()),
+    ));
+    const builtInEntries = welcomeWords.filter(list => list.enabled && !settings.hiddenBuiltIns.includes(list.name))
+      .flatMap(list => list.entries.filter(item => item.text.trim() && (list.kind !== 'hadith' || item.source?.trim())));
+    const combined = [...orderedSources, ...personalEntries, ...builtInEntries];
+    totalWords = combined.length;
+    entry = combined[offset % combined.length];
+  } else if (entries.length) {
+    entry = daily ? wordsOfDay(entries, now, offset) : entries[(wordIndex + offset) % entries.length];
+  }
 
   useEffect(() => {
     const tick = window.setInterval(() => setNow(new Date()), 1000);
@@ -290,7 +321,7 @@ export function Welcome({ name, token, settings, pages, wordIndex, onDone }: Pro
   });
 
   const wordActions = <span className="welcome-word-actions">
-    {entry && entries.length > 1 && <button
+    {entry && totalWords > 1 && <button
       type="button"
       className="welcome-icon-btn"
       aria-label={t.next}
@@ -331,7 +362,7 @@ export function Welcome({ name, token, settings, pages, wordIndex, onDone }: Pro
     <div className="welcome-content">
       <Orbit name={name} now={now} chips={chips} open={finish} greetingId={greetingId} />
       <div className="welcome-words-area">
-        {entry ? <WordOfDay entry={entry} actions={wordActions} swapKey={offset} /> :
+        {entry ? <WordOfDay entry={entry} actions={wordActions} swapKey={`${offset}:${entry.text}`} /> :
           <div className="welcome-word-footer">{wordActions}</div>}
       </div>
       <button type="button" className="welcome-open" aria-describedby={greetingId} autoFocus>{t.open}</button>

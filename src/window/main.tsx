@@ -1,3 +1,4 @@
+import { WordApprovalDetails, WordSourcePreview } from './word-sources.tsx';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { modules } from '../generated/window.ts';
@@ -120,7 +121,9 @@ function ApprovalDialog({ approval, decide }: {
       <h2 id="approval-heading">{en.approval}</h2>
       <p>{approval.label}</p>
       <p>{en.risk} · {en.risks[approval.risk]}</p>
-      <pre tabIndex={0}>{JSON.stringify(approval.input, null, 2)}</pre>
+      {approval.operation === 'words.try' || approval.operation === 'words.draft'
+        ? <WordApprovalDetails operation={approval.operation} input={approval.input} />
+        : <pre tabIndex={0}>{JSON.stringify(approval.input, null, 2)}</pre>}
       <button ref={refuse} onClick={() => decide(false)}>{en.refuse}</button>{' '}
       <button className="button-primary" onClick={() => decide(true)}>{en.approve}</button>
     </dialog>
@@ -852,6 +855,7 @@ function Workspace({ token, name, controls, updates }: {
         <DueMessage results={due.results} openedAt={due.openedAt} paused={welcome !== 'done' || controls.busy || !!pending}
           choose={choose} />
       </div>
+      <WordSourcePreview token={token} />
       {welcome === 'show' && <Welcome name={name} token={token} settings={welcomeSettings} pages={links}
         wordIndex={welcomeWordIndex} onDone={destination => {
           if (destination) {

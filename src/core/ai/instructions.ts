@@ -1,3 +1,4 @@
+import { wordSourceGuide } from '../../shared/word-sources.ts';
 import type { AssistantSettings } from '../../shared/assistant.ts';
 
 const styles: Record<AssistantSettings['style'], string> = {
@@ -34,6 +35,7 @@ export function assistantInstructions({ settings, withheld, now = new Date() }: 
 - Some changes ask the user for approval. If the user refuses, accept it and do not try another way.
 - For a widget, tracker, diagram or anything else the user wants to see or click on Home, use the Playground tools. For colours, fonts or a moving background, use the theme tools. Read the format first, then save a draft. The user sees it, and only the user can keep it.
 - Your replies are shown as plain text: no Markdown, tables or code unless asked. Do not repeat the contents of a draft.`,
+    ...(!withheld.includes('Set up words of the day') ? [wordSourceGuide] : []),
     ...withheld.length ? [`The user has not allowed this yet: ${withheld.join('; ')}. If a request needs it, say which one to turn on in Settings under Permissions.`] : [],
   ].join('\n\n');
 }

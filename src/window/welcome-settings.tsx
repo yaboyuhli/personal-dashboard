@@ -1,3 +1,4 @@
+import { useWordSources, WordSourceSettings } from './word-sources.tsx';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { iconNames, type IconName } from '../shared/icons.ts';
 import {
@@ -198,7 +199,7 @@ export function WelcomeSettingsSection({ value, token, name, pages, onSaved, dis
   }, [focusWords]);
   const entries = chosenWords(draft);
   const now = new Date();
-  const preview = draft.words === 'one a day' ? wordsOfDay(entries, now) : entries[0];
+  const preview = useWordSources(token).state.words[0] ?? (draft.words === 'one a day' ? wordsOfDay(entries, now) : entries[0]);
 
   function update(next: WelcomeSettings) {
     setDraft(next);
@@ -434,6 +435,7 @@ export function WelcomeSettingsSection({ value, token, name, pages, onSaved, dis
               update({ ...draft, lists: [...draft.lists, { name: t.newList, kind: 'quote', enabled: true, entries: [] }] });
               setEditingList(nextIndex);
             }}><Icon name="plus" />{t.addList}</button>
+            <WordSourceSettings token={token} disabled={disabled} />
           </fieldset>
 
           {dirty && <div className="welcome-save-bar">

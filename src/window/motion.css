@@ -281,6 +281,31 @@ button:active:not(:disabled) {
   transform: scale(0.97);
 }
 
+.menubar-trigger:active:not(:disabled),
+.menu-item:active:not(:disabled) {
+  transform: none;
+}
+
+.menu-popup {
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    opacity var(--motion-fast) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease);
+}
+
+.menu-popup:popover-open {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@starting-style {
+  .menu-popup:popover-open {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
 /* Checkbox tick draw */
 input[type='checkbox'] {
   position: relative;
@@ -348,6 +373,7 @@ input[type='checkbox']:checked::after {
 :root[data-motion='off'] dialog::backdrop,
 :root[data-motion='off'] .chat-panel,
 :root[data-motion='off'] .due-message,
+:root[data-motion='off'] .menu-popup,
 :root[data-motion='off'] button,
 :root[data-motion='off'] input[type='checkbox'],
 :root[data-motion='off'] input[type='checkbox']::after {

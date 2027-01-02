@@ -2,7 +2,7 @@
 
 :root {
   color-scheme: var(--theme-scheme, light);
-  --titlebar-height: 2.25rem;
+  --titlebar-height: env(titlebar-area-height, 2.25rem);
   --shell-gap: var(--space-4);
   --radius-sm: calc(var(--theme-radius) * 0.6);
   --radius-md: var(--theme-radius);
@@ -314,6 +314,7 @@ dialog {
 }
 
 :root[data-frame='tech'] dialog,
+:root[data-frame='tech'] .menu-popup,
 :root[data-frame='tech'] .workspace nav,
 :root[data-frame='tech'] .chat-panel,
 :root[data-frame='tech'][data-backdrop='true'] main > .page-view:not(:has(> .home)) {
@@ -321,6 +322,7 @@ dialog {
 }
 
 :root[data-frame='tech'] dialog::before,
+:root[data-frame='tech'] .menu-popup::before,
 :root[data-frame='tech'] .workspace nav::before,
 :root[data-frame='tech'] .chat-panel::before,
 :root[data-frame='tech'][data-backdrop='true'] main > .page-view:not(:has(> .home))::before {
@@ -343,6 +345,7 @@ dialog {
 }
 
 :root[data-frame='holo'] dialog::before,
+:root[data-frame='holo'] .menu-popup::before,
 :root[data-frame='holo'] .workspace nav::before,
 :root[data-frame='holo'] .chat-panel::before,
 :root[data-frame='holo'][data-backdrop='true'] main > .page-view:not(:has(> .home))::before {
@@ -504,12 +507,14 @@ nav a[aria-current='page'] .icon {
   select,
   textarea,
   dialog,
+  .menu-popup,
   nav,
   .chat-panel {
     border: 1px solid CanvasText;
   }
 
   dialog::before,
+  .menu-popup::before,
   .workspace nav::before,
   .chat-panel::before,
   main > .page-view::before {

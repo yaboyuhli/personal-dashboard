@@ -187,6 +187,8 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
         titleBarAlpha: await window.dashboard.setTitleBarColor('#12345678'),
         titleBarCss: await window.dashboard.setTitleBarColor('red'),
         titleBarType: await window.dashboard.setTitleBarColor(123 as unknown as string),
+        menuUnknown: await window.dashboard.menuCommand('reload' as never),
+        menuType: await window.dashboard.menuCommand(123 as never),
       };
     });
     expect(result.require).toBeUndefined();
@@ -200,6 +202,8 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     expect(result.titleBarAlpha).toEqual({ ok: false, code: 'INVALID_INPUT' });
     expect(result.titleBarCss).toEqual({ ok: false, code: 'INVALID_INPUT' });
     expect(result.titleBarType).toEqual({ ok: false, code: 'INVALID_INPUT' });
+    expect(result.menuUnknown).toEqual({ ok: false, code: 'INVALID_INPUT' });
+    expect(result.menuType).toEqual({ ok: false, code: 'INVALID_INPUT' });
 
     const title = '<b>Buy apples</b> & oranges';
     const ask = () => first.evaluate((_app, taskTitle) => {
@@ -375,10 +379,9 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
     const due = nav.getByRole('button', { name: 'Due (1)', exact: true });
     await due.press('Enter');
-    const dueDialog = page.getByRole('dialog', { name: 'Due', exact: true });
-    await expect(dueDialog.getByRole('button', { name: 'Call mum', exact: true })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(due).toBeFocused();
+    await expect(due).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('heading', { name: 'Due', exact: true })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('button', { name: 'Call mum', exact: true })).toBeVisible();
     await nav.getByRole('button', { name: 'Home', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Due now' }).getByText('Call mum')).toBeVisible();
     await expect(message).toHaveCount(0);
@@ -695,5 +698,66 @@ test('builds a Playground widget, keeps entries across restart, hides and restor
     await expect(page.getByText('No widgets yet. Pick an example to begin.')).toBeVisible();
   } finally {
     await second.close();
+  }
+});
+
+test('uses the themed menu bar for View zoom and Edit paste', async ({}, testInfo) => {
+  test.skip(process.platform === 'darwin', 'macOS uses the system menu bar');
+  const app = await electron.launch({
+    args: [`--user-data-dir=${testInfo.outputPath('data')}`, 'out/electron/main.mjs'],
+  });
+  try {
+    const page = await app.firstWindow();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
+    await page.getByLabel('Profile name').fill('Menu');
+    await page.getByRole('button', { name: 'Create profile' }).click();
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Welcome' })).toHaveCount(0);
+
+    const menubar = page.getByRole('menubar', { name: 'Application menu' });
+    await menubar.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+    const editMenu = page.getByRole('menu', { name: 'Edit' });
+    await expect(editMenu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(editMenu).toBeHidden();
+
+    await page.keyboard.press('F10');
+    await expect(menubar.getByRole('menuitem', { name: 'File', exact: true })).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(menubar.getByRole('menuitem', { name: 'View', exact: true })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    const viewMenu = page.getByRole('menu', { name: 'View' });
+    await expect(viewMenu.getByRole('menuitem', { name: 'Zoom in' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].webContents.getZoomLevel())).toBeGreaterThan(0);
+
+    await page.keyboard.press('F10');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(viewMenu.getByRole('menuitem', { name: 'Normal size' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].webContents.getZoomLevel())).toBe(0);
+
+    const copied = await app.evaluate(({ clipboard }) => {
+      const before = clipboard.readText();
+      clipboard.writeText('Pasted from menu');
+      return before;
+    });
+    const taskTitle = page.getByLabel('Task title');
+    await taskTitle.focus();
+    await menubar.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+    await page.getByRole('menu', { name: 'Edit' }).getByRole('menuitem', { name: 'Paste' }).click();
+    await expect(taskTitle).toHaveValue('Pasted from menu');
+    await app.evaluate(({ clipboard }, before) => clipboard.writeText(before), copied);
+    // Unsaved text would keep the window open.
+    await taskTitle.fill('');
+  } finally {
+    await app.close();
   }
 });

@@ -6,6 +6,7 @@ import { Icon } from './icons.tsx';
 import calendar from './calendar-text.ts';
 import { chooseDay, civilDay, dateKey, quickChoices, validTime } from './date-picker-values.ts';
 import text from './date-picker-text.ts';
+import { titlebarHeight } from './titlebar.ts';
 import './date-field.css';
 
 type Props = Omit<ComponentPropsWithRef<'input'>, 'type' | 'value' | 'defaultValue' | 'onChange'> & {
@@ -27,8 +28,7 @@ function place(panel: HTMLElement, field: HTMLElement) {
   if (!field.isConnected || (!rect.width && !rect.height)) return false;
   const { clientWidth: width, clientHeight: height } = document.documentElement;
   const gap = 8;
-  panel.style.top = 'var(--titlebar-height, 0px)';
-  const topLimit = Math.max(gap, panel.getBoundingClientRect().top);
+  const topLimit = Math.max(gap, titlebarHeight());
   const available = height - topLimit - gap;
   const w = panel.offsetWidth;
   const h = Math.min(available, panel.scrollHeight + panel.offsetHeight - panel.clientHeight);

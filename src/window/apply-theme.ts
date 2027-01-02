@@ -78,4 +78,5 @@ export function applyTheme(input: Theme, mode: Mode, calm: boolean) {
   document.documentElement.dataset.frame = frame;
   if (hasBackdrop) document.documentElement.dataset.backdrop = 'true';
   else delete document.documentElement.dataset.backdrop;
+  return calm ? calmTokens[mode]['--text-primary'] : p.text;
 }

@@ -2,6 +2,8 @@
 
 :root {
   color-scheme: var(--theme-scheme, light);
+  --titlebar-height: 2.25rem;
+  --shell-gap: var(--space-4);
   --radius-sm: calc(var(--theme-radius) * 0.6);
   --radius-md: var(--theme-radius);
   --radius-lg: calc(var(--theme-radius) * 1.6);
@@ -47,6 +49,27 @@
   box-sizing: border-box;
 }
 
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner,
+::-webkit-scrollbar-button {
+  display: none;
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: var(--radius-full);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--text-secondary);
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);
@@ -54,7 +77,13 @@ body {
   line-height: var(--leading-normal);
   color: var(--text-primary);
   background-color: var(--surface-canvas);
+  background-image: radial-gradient(ellipse 65% 22rem at 50% 0%, var(--page-glow), transparent 72%);
+  background-repeat: no-repeat;
   -webkit-font-smoothing: antialiased;
+}
+
+:root[data-backdrop='true'] body {
+  background-image: none;
 }
 
 /* Headings */
@@ -266,6 +295,7 @@ li + li {
 /* Dialog */
 dialog {
   max-inline-size: min(32rem, calc(100vw - var(--space-6)));
+  max-block-size: calc(100vh - var(--titlebar-height) - var(--space-6));
   padding-block: var(--space-5);
   padding-inline: var(--space-5);
   color: var(--text-primary);
@@ -283,15 +313,22 @@ dialog {
   --radius-xl: min(var(--theme-radius), 8px);
 }
 
-:root[data-frame='tech'] dialog {
+:root[data-frame='tech'] dialog,
+:root[data-frame='tech'] .workspace nav,
+:root[data-frame='tech'] .chat-panel,
+:root[data-frame='tech'][data-backdrop='true'] main > .page-view:not(:has(> .home)) {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border-subtle));
 }
 
-:root[data-frame='tech'] dialog::before {
+:root[data-frame='tech'] dialog::before,
+:root[data-frame='tech'] .workspace nav::before,
+:root[data-frame='tech'] .chat-panel::before,
+:root[data-frame='tech'][data-backdrop='true'] main > .page-view:not(:has(> .home))::before {
   content: '';
   position: absolute;
-  inset: -1px;
+  inset: 0;
   pointer-events: none;
+  z-index: 2;
   border-radius: inherit;
   background:
     linear-gradient(var(--accent), var(--accent)) top left / 10px 2px no-repeat,
@@ -305,12 +342,16 @@ dialog {
   filter: drop-shadow(0 0 4px var(--accent-glow));
 }
 
-:root[data-frame='holo'] dialog::before {
+:root[data-frame='holo'] dialog::before,
+:root[data-frame='holo'] .workspace nav::before,
+:root[data-frame='holo'] .chat-panel::before,
+:root[data-frame='holo'][data-backdrop='true'] main > .page-view:not(:has(> .home))::before {
   content: '';
   position: absolute;
-  inset: -1px;
+  inset: 0;
   padding: 1px;
   pointer-events: none;
+  z-index: 2;
   border-radius: inherit;
   background: linear-gradient(135deg, var(--accent), var(--accent-violet), var(--accent));
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
@@ -327,10 +368,12 @@ nav {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding-block: var(--space-5);
+  padding-block: var(--space-3);
   padding-inline: var(--space-3);
-  background-color: var(--surface-subtle);
-  border-inline-end: 1px solid var(--border-subtle);
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
 }
 
 nav ul {
@@ -448,15 +491,28 @@ nav a[aria-current='page'] .icon {
     --accent-glow: transparent !important;
   }
 
+  body {
+    background-image: none;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: ButtonText;
+  }
+
   button,
   input,
   select,
   textarea,
-  dialog {
+  dialog,
+  nav,
+  .chat-panel {
     border: 1px solid CanvasText;
   }
 
-  dialog::before {
+  dialog::before,
+  .workspace nav::before,
+  .chat-panel::before,
+  main > .page-view::before {
     display: none;
   }
 

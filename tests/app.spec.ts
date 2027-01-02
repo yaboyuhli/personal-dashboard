@@ -182,6 +182,11 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
         invalid: await window.dashboard.call(token, 'tasks.list', {}),
         unknown: await window.dashboard.call(token, 'missing', null),
         prototype: await window.dashboard.call(token, '__proto__', null),
+        titleBarOk: await window.dashboard.setTitleBarColor('#abcdef'),
+        titleBarShort: await window.dashboard.setTitleBarColor('#123'),
+        titleBarAlpha: await window.dashboard.setTitleBarColor('#12345678'),
+        titleBarCss: await window.dashboard.setTitleBarColor('red'),
+        titleBarType: await window.dashboard.setTitleBarColor(123 as unknown as string),
       };
     });
     expect(result.require).toBeUndefined();
@@ -190,6 +195,11 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     expect(result.invalid).toEqual({ ok: false, code: 'INVALID_INPUT' });
     expect(result.unknown).toEqual({ ok: false, code: 'UNKNOWN_OPERATION' });
     expect(result.prototype).toEqual({ ok: false, code: 'UNKNOWN_OPERATION' });
+    expect(result.titleBarOk).toEqual({ ok: true, value: null });
+    expect(result.titleBarShort).toEqual({ ok: false, code: 'INVALID_INPUT' });
+    expect(result.titleBarAlpha).toEqual({ ok: false, code: 'INVALID_INPUT' });
+    expect(result.titleBarCss).toEqual({ ok: false, code: 'INVALID_INPUT' });
+    expect(result.titleBarType).toEqual({ ok: false, code: 'INVALID_INPUT' });
 
     const title = '<b>Buy apples</b> & oranges';
     const ask = () => first.evaluate((_app, taskTitle) => {

@@ -1,10 +1,10 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
 import { calendars, migrations, notifications, operations, operationLabels, permissionLabels, searches } from '../generated/core.ts';
 import {
   accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, assistantChannels, themeChannels, updateChannels, profileChannels, searchChannel,
-  unsavedChannel, titleBarChannel, welcomeChannel,
+  unsavedChannel, titleBarChannel, menuCommandChannel, menuCommandSchema, welcomeChannel,
   type CallResult,
 } from '../shared/bridge.ts';
 import { chatgptProvider } from './ai/chatgpt.ts';
@@ -28,7 +28,6 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
     const isWin = process.platform === 'win32';
     const isMac = process.platform === 'darwin';
     const current = new BrowserWindow({
-      ...(!isMac ? { autoHideMenuBar: true } : {}),
       ...(isWin ? {
         titleBarStyle: 'hidden' as const,
         titleBarOverlay: { color: '#00000000', symbolColor: '#181b29', height: 36 },
@@ -43,6 +42,7 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
         nodeIntegration: false,
       },
     });
+    if (!isMac) current.setMenuBarVisibility(false);
     window = current;
     current.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     current.webContents.on('will-frame-navigate', event => event.preventDefault());
@@ -170,6 +170,54 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
         }
         return { ok: true, value: null };
       });
+      register(menuCommandChannel, command => {
+        const parsed = menuCommandSchema.safeParse(command);
+        if (!parsed.success) return { ok: false, code: 'INVALID_INPUT' };
+        if (!window || window.isDestroyed()) return { ok: true, value: null };
+        const contents = window.webContents;
+        switch (parsed.data) {
+          case 'close': window.close(); break;
+          case 'exit': app.quit(); break;
+          case 'undo': contents.undo(); break;
+          case 'redo': contents.redo(); break;
+          case 'cut': contents.cut(); break;
+          case 'copy': contents.copy(); break;
+          case 'paste': contents.paste(); break;
+          case 'selectAll': contents.selectAll(); break;
+          case 'zoomIn': contents.setZoomLevel(Math.min(contents.getZoomLevel() + 0.5, 5)); break;
+          case 'zoomOut': contents.setZoomLevel(Math.max(contents.getZoomLevel() - 0.5, -5)); break;
+          case 'resetZoom': contents.setZoomLevel(0); break;
+          case 'toggleFullscreen': window.setFullScreen(!window.isFullScreen()); break;
+          case 'minimize': window.minimize(); break;
+          case 'toggleMaximize':
+            if (window.isMaximized()) window.unmaximize();
+            else window.maximize();
+            break;
+        }
+        return { ok: true, value: null };
+      });
+
+      if (process.platform !== 'darwin') {
+        const viewItems: MenuItemConstructorOptions[] = [
+          ...(app.isPackaged ? [] : [
+            { role: 'reload' as const },
+            { role: 'forceReload' as const },
+            { role: 'toggleDevTools' as const },
+            { type: 'separator' as const },
+          ]),
+          { role: 'resetZoom' },
+          { role: 'zoomIn' },
+          { role: 'zoomOut' },
+          { type: 'separator' },
+          { role: 'togglefullscreen' },
+        ];
+        Menu.setApplicationMenu(Menu.buildFromTemplate([
+          { role: 'fileMenu' },
+          { role: 'editMenu' },
+          { label: 'View', submenu: viewItems },
+          { role: 'windowMenu' },
+        ]));
+      }
 
       let quitting = false;
       let closed = false;

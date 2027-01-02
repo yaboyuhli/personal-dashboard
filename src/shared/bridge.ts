@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { ChatCode, ChatEvent, ChatReply, ChatSessionStatus } from './chat.ts';
 import type { CalendarRange, CalendarResults } from './calendar.ts';
 import type { DueResults } from './notifications.ts';
@@ -47,6 +48,25 @@ export const preferenceChannels = {
 } as const;
 export const unsavedChannel = 'dashboard:unsaved';
 export const titleBarChannel = 'dashboard:title-bar';
+export const menuCommandChannel = 'dashboard:menu';
+export const menuCommands = [
+  'close',
+  'exit',
+  'undo',
+  'redo',
+  'cut',
+  'copy',
+  'paste',
+  'selectAll',
+  'zoomIn',
+  'zoomOut',
+  'resetZoom',
+  'toggleFullscreen',
+  'minimize',
+  'toggleMaximize',
+] as const;
+export const menuCommandSchema = z.enum(menuCommands);
+export type MenuCommand = z.infer<typeof menuCommandSchema>;
 export const accessChannels = {
   list: 'dashboard:permissions:list',
   set: 'dashboard:permissions:set',
@@ -106,6 +126,7 @@ export interface Dashboard {
   savePreferences(token: string, preferences: ProfilePreferences): Promise<CallResult<null>>;
   setUnsaved(token: string, dirty: boolean): Promise<CallResult>;
   setTitleBarColor(symbolColor: string): Promise<CallResult<null>>;
+  menuCommand(command: MenuCommand): Promise<CallResult<null>>;
   listProfiles(): Promise<CallResult<ProfileList>>;
   createProfile(token: string | null, name: string, preferences: ProfilePreferences): Promise<CallResult<ActiveProfile>>;
   switchProfile(token: string | null, id: string): Promise<CallResult<ActiveProfile>>;

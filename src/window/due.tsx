@@ -3,7 +3,6 @@ import { modules } from '../generated/window.ts';
 import { dueFormat } from '../shared/dates.ts';
 import type { DueItem, DueResults } from '../shared/notifications.ts';
 import en from './en.ts';
-import { openDialogFromTrigger } from './useGlide.ts';
 
 const text = en.due;
 const openDialog = 'dialog[open], [role="alertdialog"]';
@@ -87,32 +86,6 @@ export function DueList({ token, results, failed, choose }: ListProps) {
       })}
     </ul>}
   </>;
-}
-
-export function DueDialog({ close, choose, ...props }: ListProps & { close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    openDialogFromTrigger(element);
-    closeButton.current?.focus();
-    return () => element?.close();
-  }, []);
-
-  function finish(item?: DueItem) {
-    dialog.current?.close();
-    close();
-    if (item) choose(item);
-  }
-
-  return <dialog ref={dialog} className="due-dialog" aria-labelledby="due-heading" onCancel={event => {
-    event.preventDefault();
-    finish();
-  }}>
-    <h2 id="due-heading">{text.title}</h2>
-    <button ref={closeButton} onClick={() => finish()}>{text.close}</button>
-    <DueList {...props} choose={finish} />
-  </dialog>;
 }
 
 export function DueMessage({ results, openedAt, paused, choose }: {

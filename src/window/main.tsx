@@ -13,9 +13,10 @@ import { Calendar } from './calendar.tsx';
 import calendarText from './calendar-text.ts';
 import { ChatPanel, useWorkspaceSize } from './chat.tsx';
 import chatText from './chat-text.ts';
-import { DueDialog, DueList, DueMessage, useDue } from './due.tsx';
+import { DueList, DueMessage, useDue } from './due.tsx';
 import { Home } from './home.tsx';
 import { Icon } from './icons.tsx';
+import { MenuBar } from './menubar.tsx';
 import { Search } from './search.tsx';
 import { openDialogFromTrigger } from './useGlide.ts';
 import { UnsavedContext } from './unsaved.ts';
@@ -365,9 +366,7 @@ function Workspace({ token, name, controls, updates }: {
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [preferenceError, setPreferenceError] = useState('');
   const [target, setTarget] = useState<{ itemId?: string; initialDue?: string; visit: number }>();
-  const [dueOpen, setDueOpen] = useState(false);
   const due = useDue(token);
-  const dueButton = useRef<HTMLButtonElement>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatLarge, setChatLarge] = useState(false);
   const narrow = useSyncExternalStore(subscribeNarrow, isNarrow);
@@ -644,6 +643,7 @@ function Workspace({ token, name, controls, updates }: {
   const dueList = { token, results: due.results, failed: due.failed, choose };
   const links: { id: string; label: string; icon: IconName }[] = [
     { id: 'home', label: en.home, icon: 'home' },
+    { id: 'due', label: en.due.count(due.results?.count ?? 0), icon: 'clock' },
     { id: 'calendar', label: calendarText.title, icon: 'calendar' },
     ...modules.filter(({ Page }) => Page)
       .map(({ manifest }) => ({
@@ -685,12 +685,7 @@ function Workspace({ token, name, controls, updates }: {
                     if (searching) closeSearch(false);
                     setChatOpen(open => !open);
                   }}><Icon name="sparkles" /><span>{chatText.title}</span></button>
-                <button ref={dueButton} type="button" aria-haspopup="dialog" disabled={controls.busy}
-                  onClick={() => {
-                    if (searching) closeSearch(false);
-                    setDueOpen(true);
-                  }}><Icon name="clock" /><span>{en.due.count(due.results?.count ?? 0)}</span></button>
-                {(selected !== 'home' || !due.results?.count) && (due.failed || due.results?.incomplete) &&
+                {(selected !== 'home' || !due.results?.count) && selected !== 'due' && (due.failed || due.results?.incomplete) &&
                   <span className="due-meta" role="status">{due.failed ? en.due.failed : en.due.incomplete}</span>}
                 <div className="nav-highlight" aria-hidden="true" />
                 <ul>
@@ -744,6 +739,10 @@ function Workspace({ token, name, controls, updates }: {
                       <h2 id="home-due-heading">{en.due.now}</h2>
                       <DueList {...dueList} />
                     </section> : null} />}
+                  {welcome === 'done' && selected === 'due' && <>
+                    <h1>{en.due.title}</h1>
+                    <DueList {...dueList} />
+                  </>}
                   {welcome === 'done' && selected === 'calendar' && <Calendar token={token} choose={choose}
                     add={(id, initialDue) => openModule(id, { initialDue })} />}
                   {welcome === 'done' && Page && <Page key={target?.visit ?? 0} token={token}
@@ -837,13 +836,9 @@ function Workspace({ token, name, controls, updates }: {
             />
           </div>
         </div>
-        <DueMessage results={due.results} openedAt={due.openedAt} paused={welcome !== 'done' || controls.busy || !!pending || dueOpen}
+        <DueMessage results={due.results} openedAt={due.openedAt} paused={welcome !== 'done' || controls.busy || !!pending}
           choose={choose} />
       </div>
-      {dueOpen && <DueDialog {...dueList} close={() => {
-        setDueOpen(false);
-        dueButton.current?.focus();
-      }} />}
       {welcome === 'show' && <Welcome name={name} onDone={() => setWelcome('done')} />}
       {pending && <LeaveDialog decide={leave => {
         setPending(null);
@@ -858,7 +853,7 @@ function Workspace({ token, name, controls, updates }: {
           returnFocus.focus();
         }
       }} />}
-      <Approvals token={token} paused={welcome !== 'done' || !!pending || controls.busy || dueOpen} />
+      <Approvals token={token} paused={welcome !== 'done' || !!pending || controls.busy} />
     </UnsavedContext.Provider>
   );
 }
@@ -971,6 +966,7 @@ function Shell() {
     <div className="app-shell">
       <div className="titlebar">
         <span className="titlebar-title">{en.title}</span>
+        <MenuBar hasProfile={!!active} />
       </div>
       {active ? (
         <Workspace key={active.token} token={active.token}

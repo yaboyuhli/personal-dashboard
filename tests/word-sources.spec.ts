@@ -90,6 +90,7 @@ test('approve an assistant source draft, add a ready choice, and see them on the
     const settingsPreview = reopened.getByRole('complementary', { name: 'Welcome preview' });
     await expect(settingsPreview.getByText('الصبر صبران')).toBeVisible();
     await expect(settingsPreview.getByText('Patience is of two kinds')).toBeVisible();
+    await expect(settingsPreview.getByText('Narration of the day')).toBeVisible();
   } finally {
     await app.close();
     fake.close();

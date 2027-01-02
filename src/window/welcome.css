@@ -280,6 +280,15 @@
   overflow-wrap: anywhere;
 }
 
+.welcome-word-title {
+  margin: 0 0 0.35rem;
+  color: var(--theme-link);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
 .welcome-word blockquote {
   margin: 0;
   font-family: var(--font-heading);

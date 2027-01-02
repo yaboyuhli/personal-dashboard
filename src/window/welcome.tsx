@@ -6,7 +6,7 @@ import type { Reminder } from '../modules/reminders/contracts.ts';
 import type { Task } from '../modules/tasks/contracts.ts';
 import type { IconName } from '../shared/icons.ts';
 import { useLive } from '../shared/useLive.ts';
-import { shouldWelcome, wordsOfDay, type WelcomeEntry, type WelcomeSettings } from '../shared/welcome-day.ts';
+import { shouldWelcome, wordsOfDay, type ShownWord, type WelcomeEntry, type WelcomeList, type WelcomeSettings } from '../shared/welcome-day.ts';
 import { date, day, number, time, useCalendar } from './calendar-data.tsx';
 import { Icon } from './icons.tsx';
 import { chipLabels, welcomeText as t } from './welcome-text.ts';
@@ -33,13 +33,18 @@ type Props = {
   onDone: (destination?: Destination) => void;
 };
 
+function wordsIn(lists: readonly WelcomeList[]): ShownWord[] {
+  return lists.filter(list => list.enabled).flatMap(list => list.entries
+    .filter(entry => entry.text.trim() && (list.kind !== 'hadith' || entry.source?.trim()))
+    .map(entry => ({ ...entry, kind: list.kind })));
+}
+
+function builtInWords(settings: WelcomeSettings) {
+  return wordsIn(welcomeWords.filter(list => !settings.hiddenBuiltIns.includes(list.name)));
+}
+
 export function chosenWords(settings: WelcomeSettings) {
-  return [
-    ...welcomeWords.filter(list => list.enabled && !settings.hiddenBuiltIns.includes(list.name)),
-    ...settings.lists.filter(list => list.enabled),
-  ].flatMap(list => list.entries.filter(entry =>
-    entry.text.trim() && (list.kind !== 'hadith' || entry.source?.trim()),
-  ));
+  return [...builtInWords(settings), ...wordsIn(settings.lists)];
 }
 
 export function describeChips(settings: WelcomeSettings, pages: readonly WelcomePage[]): Chip[] {
@@ -137,13 +142,14 @@ export function Orbit({ name, now, chips, open, preview, greetingId }: {
   </div>;
 }
 
-export function WordOfDay({ entry, actions, swapKey }: { entry: WelcomeEntry & Partial<Pick<SourceWord, 'credit' | 'creditLink' | 'show' | 'originalLang'>>; actions?: ReactNode; swapKey?: string | number }) {
+export function WordOfDay({ entry, actions, swapKey }: { entry: ShownWord & Partial<Pick<SourceWord, 'credit' | 'creditLink' | 'show' | 'originalLang'>>; actions?: ReactNode; swapKey?: string | number }) {
   const shown = displayWord(entry);
   const length = (shown.text?.length ?? 0) + (shown.original?.length ?? 0);
   const scroll = length > 600;
   const metaParts = [entry.author, entry.source, entry.grading].filter(Boolean);
   const hasMeta = Boolean(metaParts.length || entry.link || entry.credit);
   return <figure className="welcome-word" data-long={length > 300}>
+    {entry.kind && <p className="welcome-word-title">{t.wordTitles[entry.kind]}</p>}
     <div key={swapKey} className="welcome-word-swap">
       <blockquote tabIndex={scroll ? 0 : undefined} data-scroll={scroll}
         aria-label={scroll ? t.fullWords : undefined} onClick={scroll ? event => event.stopPropagation() : undefined}>
@@ -210,18 +216,13 @@ export function Welcome({ name, token, settings, pages, wordIndex, onDone }: Pro
   const entries = chosenWords(settings);
   const daily = settings.words === 'one a day';
   const offset = advance && (!daily || advance.day === localDay) ? advance.count : 0;
-  let entry: (WelcomeEntry & Partial<Pick<SourceWord, 'credit' | 'creditLink'>>) | undefined;
+  let entry: (ShownWord & Partial<Pick<SourceWord, 'credit' | 'creditLink'>>) | undefined;
   let totalWords = entries.length;
   if (shownSources.length > 0) {
     const civilDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000;
     const firstSource = ((civilDay % shownSources.length) + shownSources.length) % shownSources.length;
     const orderedSources = [...shownSources.slice(firstSource), ...shownSources.slice(0, firstSource)];
-    const personalEntries = settings.lists.filter(list => list.enabled).flatMap(list => list.entries.filter(item =>
-      item.text.trim() && (list.kind !== 'hadith' || item.source?.trim()),
-    ));
-    const builtInEntries = welcomeWords.filter(list => list.enabled && !settings.hiddenBuiltIns.includes(list.name))
-      .flatMap(list => list.entries.filter(item => item.text.trim() && (list.kind !== 'hadith' || item.source?.trim())));
-    const combined = [...orderedSources, ...personalEntries, ...builtInEntries];
+    const combined = [...orderedSources, ...wordsIn(settings.lists), ...builtInWords(settings)];
     totalWords = combined.length;
     entry = combined[offset % combined.length];
   } else if (entries.length) {

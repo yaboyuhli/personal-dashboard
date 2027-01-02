@@ -217,6 +217,7 @@ export function wordSources(
         : wordsOfDay(row.history.map(entry => entry.word), now) as SourceWord;
       words.push({
         ...base,
+        kind: row.connection.kind,
         ...(row.connection.show ? { show: row.connection.show } : {}),
         ...(isArabicConnection(row.connection) ? { originalLang: 'ar' } : {}),
       });

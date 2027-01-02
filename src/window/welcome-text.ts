@@ -8,6 +8,7 @@ export const welcomeText = {
   addWords: 'Add words of the day',
   editWords: 'Words of the day settings',
   next: 'Next words',
+  wordTitles: { quote: 'Quote of the day', wisdom: 'Words of wisdom', hadith: 'Narration of the day' },
   fullWords: 'Full text',
   scrollWords: 'Scroll to read the full text',
   openCount: ' open',

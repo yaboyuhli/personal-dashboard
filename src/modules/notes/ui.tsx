@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useLive } from '../../shared/useLive.ts';
+import { EmptyState } from '../../window/empty-state.tsx';
 import { useUnsaved } from '../../window/unsaved.ts';
 import type { WidgetContribution } from '../../window/widget.ts';
 import type { Note, NoteSummary } from './contracts.ts';
@@ -14,9 +15,9 @@ function NotesWidget({ token }: { token: string }) {
     <>
       {failed && <p role="alert">{en.loadFailed}</p>}
       {!notes && !failed && <p role="status">{en.loading}</p>}
-      {notes?.length === 0 && <p>{en.empty}</p>}
+      {notes?.length === 0 && <EmptyState icon="note" title={en.empty} compact />}
       {!!notes?.length && (
-        <ul className="plain-list">
+        <ul className="plain-list alive-list">
           {notes.slice(0, 3).map(note => (
             <li key={note.id}>
               <strong dir="auto">{note.title}</strong>
@@ -214,9 +215,9 @@ export default function NotesPage({ token, itemId }: { token: string; itemId?: s
       <section aria-label={en.listLabel}>
         {listFailed && <p role="alert">{en.loadFailed}</p>}
         {!notes && !listFailed && <p role="status">{en.loading}</p>}
-        {notes?.length === 0 && <p>{en.empty}</p>}
+        {notes?.length === 0 && <EmptyState icon="note" title={en.empty} />}
         {Boolean(notes?.length) && (
-          <ul className="plain-list">
+          <ul className="plain-list alive-list">
             {notes?.map(note => (
               <li key={note.id}>
                 <button

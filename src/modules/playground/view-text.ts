@@ -10,6 +10,7 @@ export const viewText = {
   move: 'Move',
   moveItem: (title: string) => `Move ${title}`,
   noData: 'No data yet.',
+  noEntry: 'No entry',
   chartSummary: (name: string, count: number, min: string, max: string) =>
     `${name}: ${count} points, from ${min} to ${max}`,
   chartSingle: (name: string, label: string, value: string) =>

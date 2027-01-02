@@ -5,6 +5,9 @@
   --motion-fast: 140ms;
   --motion-normal: 220ms;
   --motion-slow: 220ms;
+  --motion-in: 140ms;
+  --motion-out: 110ms;
+  --motion-count: 400ms;
   --motion-distance: 6px;
   --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --motion-stagger: 32ms;
@@ -14,6 +17,9 @@
   --motion-fast: 180ms;
   --motion-normal: 300ms;
   --motion-slow: 260ms;
+  --motion-in: 150ms;
+  --motion-out: 115ms;
+  --motion-count: 400ms;
   --motion-distance: 10px;
   --motion-ease: linear(
     0, 0.012, 0.048 2.4%, 0.18 6.4%, 0.52 13.5%, 0.84 20.5%,
@@ -27,6 +33,9 @@
   --motion-fast: 0ms;
   --motion-normal: 0ms;
   --motion-slow: 0ms;
+  --motion-in: 0ms;
+  --motion-out: 0ms;
+  --motion-count: 0ms;
   --motion-distance: 0px;
   --motion-ease: linear;
   --motion-stagger: 0ms;
@@ -120,6 +129,96 @@ nav ul button[aria-current='page'] {
     left var(--motion-normal) var(--motion-ease),
     width var(--motion-normal) var(--motion-ease),
     height var(--motion-normal) var(--motion-ease);
+}
+
+.nav-hover-highlight {
+  position: absolute;
+  z-index: 0;
+  position-anchor: --nav-hover;
+  top: anchor(top);
+  left: anchor(left);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-hover);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-out) var(--motion-ease),
+    top var(--motion-in) var(--motion-ease),
+    left var(--motion-in) var(--motion-ease),
+    width var(--motion-in) var(--motion-ease),
+    height var(--motion-in) var(--motion-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .nav-menu ul button:hover:not(:disabled):not([aria-current='page']) {
+    anchor-name: --nav-hover;
+    background-color: transparent;
+  }
+
+  .nav-menu:has(ul button:hover:not(:disabled):not([aria-current='page'])) .nav-hover-highlight {
+    opacity: 0.7;
+    transition-duration: var(--motion-in);
+  }
+
+  /* Lively nav icon micro-movements: once per pointer entry */
+  :root[data-motion='lively'] nav button:hover:not(:disabled) .icon {
+    animation-duration: 320ms;
+    animation-timing-function: var(--motion-ease);
+    animation-iteration-count: 1;
+  }
+
+  :root[data-motion='lively'] nav button:hover:not(:disabled) .icon[data-icon='bell'] {
+    transform-origin: 50% 15%;
+    animation-name: nav-icon-swing;
+  }
+
+  :root[data-motion='lively'] nav button:hover:not(:disabled) .icon[data-icon='settings'] {
+    animation-name: nav-icon-turn;
+  }
+
+  :root[data-motion='lively'] nav button:hover:not(:disabled) .icon[data-icon='home'],
+  :root[data-motion='lively'] nav button:hover:not(:disabled) .icon[data-icon='list-check'],
+  :root[data-motion='lively'] nav button:hover:not(:disabled) .icon[data-icon='note'] {
+    animation-name: nav-icon-lift;
+  }
+
+  :root[data-motion='lively'] nav button:hover:not(:disabled) .icon[data-icon='calendar'],
+  :root[data-motion='lively'] nav button:hover:not(:disabled) .icon[data-icon='clock'] {
+    animation-name: nav-icon-tilt;
+  }
+
+  :root[data-motion='lively'] nav button:hover:not(:disabled) .icon[data-icon='search'],
+  :root[data-motion='lively'] nav button:hover:not(:disabled) .icon[data-icon='sparkles'] {
+    animation-name: nav-icon-pop;
+  }
+}
+
+@keyframes nav-icon-swing {
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(12deg); }
+  65% { transform: rotate(-8deg); }
+}
+
+@keyframes nav-icon-turn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(45deg); }
+}
+
+@keyframes nav-icon-lift {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+@keyframes nav-icon-tilt {
+  0%, 100% { transform: rotate(0deg); }
+  45% { transform: rotate(-8deg); }
+}
+
+@keyframes nav-icon-pop {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
 }
 
 /* Inline navigation search */
@@ -267,18 +366,217 @@ dialog[open]::backdrop {
   transform: translateY(0);
 }
 
-/* Button press */
+/* Button hover light from above & press */
 button {
   transition:
-    transform var(--motion-fast) var(--motion-ease),
-    background-color var(--motion-fast) var(--motion-ease),
-    border-color var(--motion-fast) var(--motion-ease),
-    color var(--motion-fast) var(--motion-ease),
-    box-shadow var(--motion-fast) var(--motion-ease);
+    transform var(--motion-out) var(--motion-ease),
+    background-color var(--motion-out) var(--motion-ease),
+    border-color var(--motion-out) var(--motion-ease),
+    color var(--motion-out) var(--motion-ease),
+    box-shadow var(--motion-out) var(--motion-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root:not([data-motion='off']) button:hover:not(:disabled):not(nav button):not(.menubar-trigger):not(.menu-item):not(.due-title):not(.calendar-day):not(.calendar-link) {
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, #ffffff 28%, transparent),
+      inset 0 12px 16px -12px color-mix(in srgb, #ffffff 22%, transparent),
+      var(--shadow-sm);
+    transition-duration: var(--motion-in);
+  }
 }
 
 button:active:not(:disabled) {
   transform: scale(0.97);
+}
+
+/* Gliding list row highlight and secondary actions */
+.alive-list {
+  position: relative;
+  anchor-scope: --list-active;
+}
+
+.alive-list::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  position-anchor: --list-active;
+  top: anchor(top);
+  left: anchor(left);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  border-radius: var(--radius-md);
+  background-color: var(--accent-soft);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-out) var(--motion-ease),
+    top var(--motion-in) var(--motion-ease),
+    left var(--motion-in) var(--motion-ease),
+    width var(--motion-in) var(--motion-ease),
+    height var(--motion-in) var(--motion-ease);
+}
+
+.alive-list > li {
+  position: relative;
+  z-index: 1;
+  border-radius: var(--radius-md);
+}
+
+.alive-list > li:focus-within {
+  anchor-name: --list-active;
+}
+
+.alive-list:has(> li:focus-within)::before {
+  opacity: 0.55;
+  transition-duration: var(--motion-in);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .alive-list > li:hover {
+    anchor-name: --list-active;
+  }
+
+  .alive-list:has(> li:hover)::before {
+    opacity: 0.65;
+    transition-duration: var(--motion-in);
+  }
+
+  .alive-list > li:not(:hover):not(:focus-within) .alive-row-action {
+    opacity: 0.75;
+    transition: opacity var(--motion-out) var(--motion-ease);
+  }
+
+  .alive-list > li:is(:hover, :focus-within) .alive-row-action {
+    opacity: 1;
+    transition: opacity var(--motion-in) var(--motion-ease);
+  }
+}
+
+/* Shared pointer-reactive cards (Playground examples, card/tile lists) */
+.alive-card {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform var(--motion-out) var(--motion-ease),
+    border-color var(--motion-out) var(--motion-ease),
+    background-color var(--motion-out) var(--motion-ease),
+    box-shadow var(--motion-out) var(--motion-ease);
+}
+
+.alive-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(
+    180px circle at var(--card-px, 50%) var(--card-py, 50%),
+    color-mix(in srgb, var(--accent) 16%, transparent),
+    transparent 70%
+  );
+  transition: opacity var(--motion-out) var(--motion-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root:not([data-motion='off']) .alive-card[data-pointer='true'] {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border-subtle));
+    transition-duration: var(--motion-in);
+  }
+
+  :root:not([data-motion='off']) .alive-card[data-pointer='true']::after {
+    opacity: 1;
+    transition-duration: var(--motion-in);
+  }
+}
+
+/* Quiet reactive empty states */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-4);
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.empty-state[data-compact='true'] {
+  padding: var(--space-3) var(--space-2);
+  gap: var(--space-1);
+}
+
+.empty-state-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 3.5rem;
+  block-size: 3.5rem;
+  color: var(--accent);
+  transition: transform var(--motion-out) var(--motion-ease);
+}
+
+.empty-state[data-compact='true'] .empty-state-art {
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+}
+
+.empty-state-ring {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  transition: transform var(--motion-out) var(--motion-ease), opacity var(--motion-out) var(--motion-ease);
+}
+
+.empty-state-icon {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  opacity: 0.8;
+  transition: transform var(--motion-out) var(--motion-ease), opacity var(--motion-out) var(--motion-ease);
+}
+
+.empty-state[data-compact='true'] .empty-state-icon {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root:not([data-motion='off']) .empty-state:hover .empty-state-art,
+  :root:not([data-motion='off']) .home-empty:hover .empty-state-art {
+    transform: translateY(-2px);
+    transition-duration: var(--motion-in);
+  }
+
+  :root:not([data-motion='off']) .empty-state:hover .empty-state-icon,
+  :root:not([data-motion='off']) .home-empty:hover .empty-state-icon {
+    opacity: 1;
+    transform: scale(1.06);
+    transition-duration: var(--motion-in);
+  }
+
+  :root[data-motion='lively'] .empty-state:hover .empty-state-ring,
+  :root[data-motion='lively'] .home-empty:hover .empty-state-ring {
+    transform: rotate(18deg);
+    opacity: 0.8;
+    transition-duration: var(--motion-in);
+  }
+}
+
+.empty-state-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.empty-state-hint {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
 }
 
 .menubar-trigger:active:not(:disabled),
@@ -367,7 +665,14 @@ input[type='checkbox']:checked::after {
 }
 
 :root[data-motion='off'] .nav-highlight,
+:root[data-motion='off'] .nav-hover-highlight,
 :root[data-motion='off'] .nav-menu,
+:root[data-motion='off'] .alive-list::before,
+:root[data-motion='off'] .alive-card,
+:root[data-motion='off'] .alive-card::after,
+:root[data-motion='off'] .empty-state-art,
+:root[data-motion='off'] .empty-state-ring,
+:root[data-motion='off'] .empty-state-icon,
 :root[data-motion='off'] .home-widget-toolbar,
 :root[data-motion='off'] dialog,
 :root[data-motion='off'] dialog::backdrop,
@@ -386,6 +691,9 @@ input[type='checkbox']:checked::after {
     --motion-fast: 0ms;
     --motion-normal: 0ms;
     --motion-slow: 0ms;
+    --motion-in: 0ms;
+    --motion-out: 0ms;
+    --motion-count: 0ms;
     --motion-distance: 0px;
     --motion-ease: linear;
     --motion-stagger: 0ms;
@@ -395,8 +703,15 @@ input[type='checkbox']:checked::after {
   .home-widget[data-enter='true'],
   .chat-message:nth-last-child(-n + 2),
   nav[data-searching],
-  .search-results {
+  .search-results,
+  nav button .icon {
     animation: none;
+  }
+
+  .alive-card[data-pointer='true'],
+  .empty-state:hover .empty-state-art,
+  .home-empty:hover .empty-state-art {
+    transform: none;
   }
 
   :root[data-frame='tech']:not([data-motion='off']) .home-widget[data-enter='true']:not([data-pointer='true'])::after {
@@ -406,7 +721,10 @@ input[type='checkbox']:checked::after {
 }
 
 @media (forced-colors: active) {
-  .nav-highlight {
+  .nav-highlight,
+  .nav-hover-highlight,
+  .alive-list::before,
+  .alive-card::after {
     display: none;
   }
 

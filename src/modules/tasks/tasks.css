@@ -50,19 +50,19 @@
 
 .tasks-wave {
   position: absolute;
-  z-index: -1;
+  z-index: 2;
   inset: 0;
   background: linear-gradient(
     105deg,
-    transparent 20%,
-    var(--accent-soft) 48%,
+    transparent 18%,
+    color-mix(in srgb, var(--accent) 18%, transparent) 48%,
     var(--accent-glow) 54%,
-    transparent 78%
+    transparent 80%
   );
   transform: translateX(-115%);
   opacity: 0;
   pointer-events: none;
-  animation: tasks-wave 900ms var(--motion-ease) forwards;
+  animation: tasks-wave 850ms ease-in-out forwards;
 }
 
 @keyframes tasks-wave {
@@ -124,7 +124,36 @@
 }
 
 .tasks-item[data-sparking='true'] .tasks-checkbox input[type='checkbox']::before {
+  inline-size: 100%;
+  block-size: 100%;
+  inset: 0;
+  margin: 0;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--accent);
+  animation: tasks-ring 380ms var(--motion-ease) forwards;
+}
+
+:root[data-motion='lively'] .tasks-item[data-sparking='true'] .tasks-checkbox input[type='checkbox']::before {
+  inline-size: 4px;
+  block-size: 4px;
+  inset-inline-start: 50%;
+  inset-block-start: 50%;
+  margin-inline-start: -2px;
+  margin-block-start: -2px;
+  border: 0;
+  border-radius: 50%;
   animation: tasks-sparks 420ms var(--motion-ease) forwards;
+}
+
+@keyframes tasks-ring {
+  0% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.75);
+  }
 }
 
 @keyframes tasks-sparks {
@@ -133,22 +162,22 @@
     transform: scale(1);
     box-shadow:
       4px 0 0 0 var(--accent),
-      2px 3.5px 0 0 var(--accent),
-      -2px 3.5px 0 0 var(--accent),
+      2px 3.5px 0 0 var(--accent-violet),
+      -2px 3.5px 0 0 var(--accent-hover),
       -4px 0 0 0 var(--accent),
-      -2px -3.5px 0 0 var(--accent),
-      2px -3.5px 0 0 var(--accent);
+      -2px -3.5px 0 0 var(--accent-violet),
+      2px -3.5px 0 0 var(--accent-hover);
   }
   100% {
     opacity: 0;
     transform: scale(0.35);
     box-shadow:
       18px 0 0 0 var(--accent),
-      9px 15.6px 0 0 var(--accent),
-      -9px 15.6px 0 0 var(--accent),
+      9px 15.6px 0 0 var(--accent-violet),
+      -9px 15.6px 0 0 var(--accent-hover),
       -18px 0 0 0 var(--accent),
-      -9px -15.6px 0 0 var(--accent),
-      9px -15.6px 0 0 var(--accent);
+      -9px -15.6px 0 0 var(--accent-violet),
+      9px -15.6px 0 0 var(--accent-hover);
   }
 }
 

@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { CalendarActions } from '../../shared/calendar.ts';
 import { dueFormat, localMinute, readDue } from '../../shared/dates.ts';
 import { useLive } from '../../shared/useLive.ts';
+import { EmptyState } from '../../window/empty-state.tsx';
 import { useUnsaved } from '../../window/unsaved.ts';
 import type { Reminder } from './contracts.ts';
 import en from './en.ts';
@@ -104,14 +105,14 @@ export default function RemindersPage({ token, itemId, initialDue }: { token: st
     {!editing && form}
     {loadError && <p role="alert">{en.loadFailed}</p>}
     {!data && !loadError && <p role="status">{en.loading}</p>}
-    {data?.length === 0 && <p>{en.empty}</p>}
-    {!!data?.length && <ul className="plain-list reminder-list">
+    {data?.length === 0 && <EmptyState icon="bell" title={en.empty} />}
+    {!!data?.length && <ul className="plain-list reminder-list alive-list">
       {data.map(item => <li key={item.id}>
         <strong dir="auto" id={`reminder-${item.id}`}>{item.title}</strong>
         <div><time dateTime={item.due_at}>{dueFormat.format(new Date(item.due_at))}</time>
           {item.done && <> · {en.completed}</>}
         </div>
-        {editing?.id === item.id ? form : <div className="reminder-actions">
+        {editing?.id === item.id ? form : <div className="reminder-actions alive-row-action">
           <button ref={item.id === itemId ? target : undefined}
             id={`edit-${item.id}`} aria-labelledby={`edit-${item.id} reminder-${item.id}`}
             aria-disabled={busy || dirty || !!editing} onClick={() => {

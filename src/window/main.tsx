@@ -698,6 +698,7 @@ function Workspace({ token, name, controls, updates }: {
                 {(selected !== 'home' || !due.results?.count) && selected !== 'due' && (due.failed || due.results?.incomplete) &&
                   <span className="due-meta" role="status">{due.failed ? en.due.failed : en.due.incomplete}</span>}
                 <div className="nav-highlight" aria-hidden="true" />
+                <div className="nav-hover-highlight" aria-hidden="true" />
                 <ul>
                   {links.map(({ id, label, icon }) => (
                     <li key={id}>

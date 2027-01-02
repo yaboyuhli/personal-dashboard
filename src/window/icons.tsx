@@ -157,6 +157,7 @@ export function Icon({ name, className }: { name: WindowIcon; className?: string
   return (
     <svg
       className={className ? `icon ${className}` : 'icon'}
+      data-icon={name}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

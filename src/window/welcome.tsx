@@ -35,7 +35,9 @@ export function chosenWords(settings: WelcomeSettings) {
   return [
     ...welcomeWords.filter(list => list.enabled && !settings.hiddenBuiltIns.includes(list.name)),
     ...settings.lists.filter(list => list.enabled),
-  ].flatMap(list => list.entries);
+  ].flatMap(list => list.entries.filter(entry =>
+    entry.text.trim() && (list.kind !== 'hadith' || entry.source?.trim()),
+  ));
 }
 
 export function describeChips(settings: WelcomeSettings, pages: readonly WelcomePage[]): Chip[] {
@@ -66,7 +68,8 @@ export function Orbit({ name, now, chips, open, preview, greetingId }: {
   function placeDetail(index: number, element: HTMLElement) {
     if (preview) return;
     const rect = element.getBoundingClientRect();
-    const y = rect.top < window.innerHeight * 0.48 ? 'below' : 'above';
+    const roomBelow = window.innerHeight - rect.bottom;
+    const y = roomBelow < 180 && rect.top > roomBelow ? 'above' : rect.top < window.innerHeight * 0.48 ? 'below' : 'above';
     const x = rect.left < window.innerWidth * 0.32 ? 'start' : rect.right > window.innerWidth * 0.68 ? 'end' : 'center';
     setPlacement(previous => previous[index]?.x === x && previous[index]?.y === y ? previous : { ...previous, [index]: { x, y } });
   }
@@ -132,19 +135,21 @@ export function Orbit({ name, now, chips, open, preview, greetingId }: {
   </div>;
 }
 
-export function WordOfDay({ entry, actions }: { entry: WelcomeEntry; actions?: ReactNode }) {
+export function WordOfDay({ entry, actions, swapKey }: { entry: WelcomeEntry; actions?: ReactNode; swapKey?: number }) {
   const length = entry.text.length + (entry.original?.length ?? 0);
   const scroll = length > 600;
   const hasMeta = Boolean(entry.author || entry.source || entry.grading || entry.link);
   return <figure className="welcome-word" data-long={length > 300}>
-    <blockquote tabIndex={scroll ? 0 : undefined} data-scroll={scroll}
-      aria-label={scroll ? t.fullWords : undefined} onClick={scroll ? event => event.stopPropagation() : undefined}>
-      {entry.original && <p className="welcome-word-original" dir="auto">{entry.original}</p>}
-      <p dir="auto">{entry.text}</p>
-    </blockquote>
-    {scroll && <small className="welcome-scroll-hint">{t.scrollWords}</small>}
+    <div key={swapKey} className="welcome-word-swap">
+      <blockquote tabIndex={scroll ? 0 : undefined} data-scroll={scroll}
+        aria-label={scroll ? t.fullWords : undefined} onClick={scroll ? event => event.stopPropagation() : undefined}>
+        {entry.original && <p className="welcome-word-original" dir="auto">{entry.original}</p>}
+        <p dir="auto">{entry.text}</p>
+      </blockquote>
+      {scroll && <small className="welcome-scroll-hint">{t.scrollWords}</small>}
+    </div>
     {(hasMeta || actions) && <div className="welcome-word-footer">
-      {hasMeta && <figcaption>
+      {hasMeta && <figcaption key={swapKey} className="welcome-word-swap">
         {[entry.author, entry.source, entry.grading].filter(Boolean).map((value, index) =>
           <bdi key={index}>{index > 0 && ' · '}{value}</bdi>)}
         {entry.link && <bdi className="welcome-source-link">{entry.link}</bdi>}
@@ -152,6 +157,16 @@ export function WordOfDay({ entry, actions }: { entry: WelcomeEntry; actions?: R
       {actions}
     </div>}
   </figure>;
+}
+
+type LiveSnapshot = Pick<Chip, 'value' | 'empty' | 'detailTitle' | 'detailLines'> & { itemId?: string };
+
+function shieldClicks() {
+  const shield = document.createElement('div');
+  shield.className = 'welcome-shield';
+  shield.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(shield);
+  window.setTimeout(() => shield.remove(), 300);
 }
 
 export function Welcome({ name, token, settings, pages, wordIndex, onDone }: Props) {
@@ -162,6 +177,7 @@ export function Welcome({ name, token, settings, pages, wordIndex, onDone }: Pro
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const leaving = useRef(false);
   const timeout = useRef<number>(undefined);
+  const lastGood = useRef<Partial<Record<'tasks' | 'calendar' | 'reminders' | 'notes', LiveSnapshot>>>({});
   const tasks = useLive<Task[]>(token, 'tasks', 'tasks.list');
   const notes = useLive<NoteSummary[]>(token, 'notes', 'notes.list');
   const reminders = useLive<Reminder[]>(token, 'reminders', 'reminders.list');
@@ -193,63 +209,76 @@ export function Welcome({ name, token, settings, pages, wordIndex, onDone }: Pro
     if (leaving.current) return;
     leaving.current = true;
     if (document.documentElement.dataset.motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shieldClicks();
       onDone(destination);
       return;
     }
     setFading(true);
-    timeout.current = window.setTimeout(() => onDone(destination), 240);
+    timeout.current = window.setTimeout(() => {
+      shieldClicks();
+      onDone(destination);
+    }, 240);
+  }
+
+  function applyLive(chip: Chip, key: 'tasks' | 'calendar' | 'reminders' | 'notes', fresh?: LiveSnapshot) {
+    if (fresh) lastGood.current[key] = fresh;
+    const saved = fresh ?? lastGood.current[key];
+    if (!saved) return;
+    chip.value = saved.value;
+    chip.empty = saved.empty;
+    chip.detailTitle = saved.detailTitle;
+    chip.detailLines = saved.detailLines;
+    if (saved.itemId && chip.destination) chip.destination.itemId = saved.itemId;
   }
 
   const chips = describeChips(settings, pages);
   settings.orbit.forEach(({ kind }, index) => {
     const chip = chips[index];
-    if (kind === 'tasks' && tasks.data && !tasks.error) {
-      const openToday = tasks.data
-        .filter(task => !task.done && task.due_at && shouldWelcome(undefined, new Date(task.due_at)).day === localDay)
-        .sort((a, b) => (a.due_at ?? '').localeCompare(b.due_at ?? ''));
-      if (openToday.length > 0) {
-        chip.value = number.format(openToday.length) + t.openCount;
-        chip.detailTitle = chip.label;
-        chip.detailLines = openToday.slice(0, 3).map(task => task.title);
-      } else {
-        chip.value = t.none;
-        chip.empty = true;
+    if (kind === 'tasks') {
+      let fresh: LiveSnapshot | undefined;
+      if (tasks.data && !tasks.error) {
+        const openToday = tasks.data
+          .filter(task => !task.done && task.due_at && shouldWelcome(undefined, new Date(task.due_at)).day === localDay)
+          .sort((a, b) => (a.due_at ?? '').localeCompare(b.due_at ?? ''));
+        fresh = openToday.length > 0
+          ? { value: number.format(openToday.length) + t.openCount, detailTitle: chip.label, detailLines: openToday.slice(0, 3).map(task => task.title) }
+          : { value: t.none, empty: true };
       }
+      applyLive(chip, 'tasks', fresh);
     }
-    if (kind === 'calendar' && calendarReady) {
-      if (next) {
-        const at = new Date(next.at);
-        chip.value = time.format(at) + ' ' + next.title;
-        chip.detailTitle = next.title;
-        chip.detailLines = [date.format(at) + ' · ' + time.format(at)];
-      } else {
-        chip.value = t.nothingPlanned;
-        chip.empty = true;
+    if (kind === 'calendar') {
+      let fresh: LiveSnapshot | undefined;
+      if (calendarReady) {
+        if (next) {
+          const at = new Date(next.at);
+          fresh = { value: time.format(at) + ' ' + next.title, detailTitle: next.title, detailLines: [date.format(at) + ' · ' + time.format(at)] };
+        } else {
+          fresh = { value: t.nothingPlanned, empty: true };
+        }
       }
+      applyLive(chip, 'calendar', fresh);
     }
-    if (kind === 'reminders' && reminders.data && !reminders.error) {
-      const due = reminders.data
-        .filter(item => !item.done && Date.parse(item.due_at) <= now.getTime())
-        .sort((a, b) => a.due_at.localeCompare(b.due_at));
-      if (due.length > 0) {
-        chip.value = number.format(due.length) + t.dueCount;
-        chip.detailTitle = chip.label;
-        chip.detailLines = due.slice(0, 3).map(item => item.title);
-      } else {
-        chip.value = t.none;
-        chip.empty = true;
+    if (kind === 'reminders') {
+      let fresh: LiveSnapshot | undefined;
+      if (reminders.data && !reminders.error) {
+        const due = reminders.data
+          .filter(item => !item.done && Date.parse(item.due_at) <= now.getTime())
+          .sort((a, b) => a.due_at.localeCompare(b.due_at));
+        fresh = due.length > 0
+          ? { value: number.format(due.length) + t.dueCount, detailTitle: chip.label, detailLines: due.slice(0, 3).map(item => item.title) }
+          : { value: t.none, empty: true };
       }
+      applyLive(chip, 'reminders', fresh);
     }
-    if (kind === 'notes' && notes.data && !notes.error) {
-      const latest = notes.data[0];
-      if (latest) {
-        chip.value = latest.title;
-        chip.detailTitle = latest.title;
-        if (chip.destination) chip.destination.itemId = latest.id;
-      } else {
-        chip.value = t.none;
-        chip.empty = true;
+    if (kind === 'notes') {
+      let fresh: LiveSnapshot | undefined;
+      if (notes.data && !notes.error) {
+        const latest = notes.data[0];
+        fresh = latest
+          ? { value: latest.title, detailTitle: latest.title, itemId: latest.id }
+          : { value: t.none, empty: true };
       }
+      applyLive(chip, 'notes', fresh);
     }
     if (kind === 'date') {
       chip.value = date.format(now);
@@ -302,9 +331,8 @@ export function Welcome({ name, token, settings, pages, wordIndex, onDone }: Pro
     <div className="welcome-content">
       <Orbit name={name} now={now} chips={chips} open={finish} greetingId={greetingId} />
       <div className="welcome-words-area">
-        {entry ? <div key={offset} className="welcome-word-swap">
-          <WordOfDay entry={entry} actions={wordActions} />
-        </div> : <div className="welcome-word-footer">{wordActions}</div>}
+        {entry ? <WordOfDay entry={entry} actions={wordActions} swapKey={offset} /> :
+          <div className="welcome-word-footer">{wordActions}</div>}
       </div>
       <button type="button" className="welcome-open" aria-describedby={greetingId} autoFocus>{t.open}</button>
     </div>

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { iconNames, type IconName } from '../shared/icons.ts';
 import {
-  liveChips, pasteWelcomeWords, welcomeModes, welcomeSchema, wordKinds, wordListSchema, wordModes, wordsOfDay,
+  liveChips, pasteWelcomeWords, welcomeLimit, welcomeModes, welcomeSchema, wordKinds, wordListSchema, wordModes, wordsOfDay,
   type WelcomeChip, type WelcomeEntry, type WelcomeList, type WelcomeSettings,
 } from '../shared/welcome-day.ts';
 import { Icon } from './icons.tsx';
@@ -51,22 +51,32 @@ function firstLine(text: string) {
   return line.length > 72 ? line.slice(0, 72) + '…' : line;
 }
 
-function ListEditor({ list, update, remove }: {
+function ListEditor({ list, paste, onPasteChange, checkSize, update, remove }: {
   list: WelcomeList;
+  paste: string;
+  onPasteChange: (text: string) => void;
+  checkSize: (next: WelcomeList) => boolean;
   update: (next: WelcomeList) => void;
   remove: () => void;
 }) {
   const [entryIndex, setEntryIndex] = useState<number | null>(list.entries.length ? 0 : null);
-  const [showPaste, setShowPaste] = useState(false);
-  const [paste, setPaste] = useState('');
+  const [showPaste, setShowPaste] = useState(Boolean(paste.trim()));
   const [error, setError] = useState('');
-  useUnsaved(!!paste.trim());
   const activeIndex = entryIndex !== null && entryIndex < list.entries.length ? entryIndex : null;
   const entry = activeIndex !== null ? list.entries[activeIndex] : undefined;
+  const full = list.entries.length >= 500;
 
   function add(entries: WelcomeEntry[], fromPaste = false) {
     const next = { ...list, entries: [...list.entries, ...entries] };
+    if (next.entries.length > 500) {
+      setError(t.tooManyTexts(next.entries.length));
+      return;
+    }
     if (fromPaste) {
+      if (!checkSize(next)) {
+        setError(t.tooLarge);
+        return;
+      }
       const checked = wordListSchema.safeParse(next);
       if (!checked.success) {
         setError(checked.error.issues[0].message);
@@ -75,9 +85,11 @@ function ListEditor({ list, update, remove }: {
     }
     setEntryIndex(list.entries.length);
     update(next);
-    setPaste('');
+    if (fromPaste) {
+      onPasteChange('');
+      setShowPaste(false);
+    }
     setError('');
-    if (fromPaste) setShowPaste(false);
   }
 
   function changeEntry(next: WelcomeEntry) {
@@ -103,21 +115,26 @@ function ListEditor({ list, update, remove }: {
     <div className="welcome-text-list-head">
       <span className="welcome-sublabel">{t.texts}</span>
       <div className="welcome-text-list-actions">
-        <button type="button" disabled={list.entries.length >= 500} onClick={() => add([{ text: '' }])}>
+        <button type="button" disabled={full} onClick={() => add([{ text: '' }])}>
           <Icon name="plus" />{t.addText}
         </button>
         <button type="button" aria-expanded={showPaste} onClick={() => setShowPaste(open => !open)}>
           {t.pasteMany}
         </button>
+        {full && <span className="welcome-muted">{t.listFull}</span>}
       </div>
     </div>
 
     {showPaste && <div className="welcome-paste-box">
       <label>{t.pasteLabel}
-        <textarea value={paste} maxLength={256 * 1024} onChange={event => { setPaste(event.target.value); setError(''); }} />
+        <textarea value={paste} onChange={event => { onPasteChange(event.target.value); setError(''); }} />
       </label>
-      <button type="button" disabled={!paste.trim() || list.entries.length >= 500}
-        onClick={() => add(pasteWelcomeWords(paste), true)}>{t.addPasted}</button>
+      <div className="welcome-paste-actions">
+        <button type="button" disabled={!paste.trim() || full}
+          onClick={() => add(pasteWelcomeWords(paste), true)}>{t.addPasted}</button>
+        {full && <span className="welcome-muted">{t.listFull}</span>}
+        {error && <p role="alert" className="welcome-paste-error">{error}</p>}
+      </div>
     </div>}
 
     {list.entries.length === 0 ? <p className="welcome-muted">{t.noText}</p> : <ul className="welcome-text-items">
@@ -152,7 +169,7 @@ function ListEditor({ list, update, remove }: {
       }} />
     </fieldset>}
 
-    {error && <p role="alert">{error}</p>}
+    {!showPaste && error && <p role="alert">{error}</p>}
   </div>;
 }
 
@@ -167,13 +184,15 @@ export function WelcomeSettingsSection({ value, token, name, pages, onSaved, dis
 }) {
   const [draft, setDraft] = useState(value);
   const [editingList, setEditingList] = useState<number | null>(null);
+  const [pastes, setPastes] = useState<Record<number, string>>({});
   const [addingItem, setAddingItem] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const wordsHeading = useRef<HTMLLegendElement>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(value);
-  useUnsaved(dirty);
+  const hasPendingPaste = Object.values(pastes).some(text => !!text.trim());
+  useUnsaved(dirty || hasPendingPaste);
   useLayoutEffect(() => {
     if (focusWords) wordsHeading.current?.focus();
   }, [focusWords]);
@@ -189,6 +208,7 @@ export function WelcomeSettingsSection({ value, token, name, pages, onSaved, dis
 
   function discard() {
     setDraft(value);
+    setPastes({});
     setEditingList(null);
     setAddingItem(false);
     setError('');
@@ -233,7 +253,7 @@ export function WelcomeSettingsSection({ value, token, name, pages, onSaved, dis
   return <section aria-labelledby="welcome-settings-heading" className="welcome-editor">
     <h2 id="welcome-settings-heading">{welcomeText.title}</h2>
     <div className="welcome-editor-layout">
-      <form className="welcome-editor-form" onSubmit={event => void save(event)}>
+      <form className="welcome-editor-form" data-dirty={dirty || undefined} onSubmit={event => void save(event)}>
         <fieldset disabled={disabled || saving} className="welcome-editor-fieldset">
           <legend className="welcome-sr-only">{t.form}</legend>
 
@@ -384,9 +404,24 @@ export function WelcomeSettingsSection({ value, token, name, pages, onSaved, dis
                   {isEditing && <ListEditor
                     key={`list-${index}-${draft.lists.length}`}
                     list={list}
+                    paste={pastes[index] ?? ''}
+                    onPasteChange={text => setPastes(prev => ({ ...prev, [index]: text }))}
+                    checkSize={next => new TextEncoder().encode(JSON.stringify({
+                      ...draft,
+                      lists: replace(draft.lists, index, next),
+                    })).length <= welcomeLimit}
                     update={next => update({ ...draft, lists: replace(draft.lists, index, next) })}
                     remove={() => {
                       update({ ...draft, lists: without(draft.lists, index) });
+                      setPastes(prev => {
+                        const nextPastes: Record<number, string> = {};
+                        for (const [key, val] of Object.entries(prev)) {
+                          const i = Number(key);
+                          if (i < index) nextPastes[i] = val;
+                          else if (i > index) nextPastes[i - 1] = val;
+                        }
+                        return nextPastes;
+                      });
                       setEditingList(null);
                     }}
                   />}

@@ -142,12 +142,12 @@
   color: var(--welcome-skip-fg);
   box-shadow: var(--shadow-sm);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: clamp(0.85rem, 0.5rem + 0.9vmin, 0.95rem);
   line-height: 1.2;
   text-align: start;
   transition:
     transform var(--motion-fast, 140ms) var(--motion-ease, ease),
-    opacity var(--motion-fast, 140ms) var(--motion-ease, ease),
+    color var(--motion-fast, 140ms) var(--motion-ease, ease),
     border-color var(--motion-fast, 140ms) var(--motion-ease, ease),
     box-shadow var(--motion-fast, 140ms) var(--motion-ease, ease);
 }
@@ -185,8 +185,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.74em;
-  opacity: 0.68;
+  font-size: max(0.75rem, 0.78em);
+  opacity: 0.72;
 }
 
 .welcome-chip:is(:hover, :focus-visible) {
@@ -196,7 +196,8 @@
 }
 
 .welcome-chips:has(.welcome-chip:is(:hover, :focus-visible)) > li:not(:has(.welcome-chip:is(:hover, :focus-visible))) .welcome-chip {
-  opacity: 0.68;
+  color: color-mix(in srgb, var(--welcome-skip-fg) 48%, var(--welcome-skip-bg));
+  border-color: color-mix(in srgb, var(--welcome-skip-border) 48%, var(--welcome-skip-bg));
   transform: scale(0.95);
 }
 
@@ -422,14 +423,14 @@
 /* Ring layout: 640x560 usable px (40rem x 35rem) and up */
 @media (min-width: 40rem) and (min-height: 35rem) {
   .welcome-overlay .welcome-orbit {
-    --diameter: clamp(16rem, min(58vw, 48vh), 34rem);
+    --diameter: clamp(16rem, min(60vmin, calc(100vb - 17.25rem)), 36rem);
     inline-size: var(--diameter);
     min-block-size: var(--diameter);
-    margin: 1rem auto 1.75rem;
+    margin: 0.75rem auto 2.1rem;
   }
 
   .welcome-overlay .welcome-center {
-    inline-size: 64%;
+    inline-size: 54%;
   }
 
   .welcome-overlay .welcome-chips {
@@ -468,7 +469,7 @@
     left: 0;
     top: 0;
     inline-size: max-content;
-    max-inline-size: 10.5rem;
+    max-inline-size: min(11rem, calc(var(--diameter) * 0.46 - 1.5rem));
     pointer-events: auto;
   }
 
@@ -500,14 +501,6 @@
 @media (max-width: 39.999rem), (max-height: 34.999rem) {
   .welcome-overlay .welcome-ring {
     display: none;
-  }
-
-  .welcome-overlay .welcome-chip-detail {
-    inset-block-start: calc(100% + 0.35rem);
-    inset-block-end: auto;
-    left: 50%;
-    right: auto;
-    translate: -50% 0;
   }
 }
 
@@ -565,6 +558,13 @@
   .welcome-chip:is(:hover, :focus-visible) {
     border-color: Highlight;
   }
+}
+
+.welcome-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 1002;
+  background: transparent;
 }
 
 html:has(.welcome-overlay) {

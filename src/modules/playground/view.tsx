@@ -954,6 +954,18 @@ function EntryChart({
     }
   }
 
+  // All hooks come before the early return: entries arrive after the first drawing.
+  const svgRef = useRef<SVGSVGElement>(null);
+  const hide = useCallback(() => {
+    setActive(null);
+    setTip(null);
+  }, []);
+  const show = useCallback((i: number, el: Element | null) => {
+    if (!el || !points[i]) return;
+    setActive(i);
+    setTip({ label: points[i].label, value: textOf(context, [points[i].value]), anchor: el });
+  }, [context, points]);
+
   if (points.length === 0) {
     return (
       <div className="rv-chart">
@@ -991,17 +1003,6 @@ function EntryChart({
   const yOf = (v: number) => padT + ((max - v) / (max - min)) * plotH;
   const accent = part.color ? colorOf(context, part.color) : 'var(--accent)';
   const zeroY = yOf(Math.max(min, Math.min(max, 0)));
-
-  const svgRef = useRef<SVGSVGElement>(null);
-  const hide = useCallback(() => {
-    setActive(null);
-    setTip(null);
-  }, []);
-  const show = useCallback((i: number, el: Element | null) => {
-    if (!el || !points[i]) return;
-    setActive(i);
-    setTip({ label: points[i].label, value: textOf(context, [points[i].value]), anchor: el });
-  }, [context, points]);
 
   const onChartKey = (e: KeyboardEvent<SVGSVGElement>) => {
     const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';

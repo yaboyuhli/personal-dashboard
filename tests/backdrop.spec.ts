@@ -52,7 +52,7 @@ test('with ember theme, every visible text sits on an opaque surface above the b
     const page = await app.firstWindow();
     await page.getByLabel('Profile name').fill('Personal');
     await page.getByRole('button', { name: 'Create profile' }).click();
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
 
     const nav = page.getByRole('navigation');
     await nav.getByRole('button', { name: 'Settings', exact: true }).click();

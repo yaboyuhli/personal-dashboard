@@ -48,7 +48,7 @@ test('assistant settings, daily briefing, and prompt starters work across reload
 
     await page.getByLabel('Profile name').fill('Personal');
     await page.getByRole('button', { name: 'Create profile', exact: true }).click();
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
 
     const nav = page.getByRole('navigation');
     await nav.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -101,6 +101,7 @@ test('assistant settings, daily briefing, and prompt starters work across reload
     await expect.poll(() => seenMessages).toBe(1);
 
     await page.reload();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
     await nav.getByRole('button', { name: 'Assistant', exact: true }).click();
     await expect(panel).toBeVisible();
     await expect(panel.getByRole('heading', { name: 'Jarvis', exact: true })).toBeVisible();

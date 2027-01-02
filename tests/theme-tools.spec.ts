@@ -82,7 +82,7 @@ test('the assistant drafts a theme, fixes readability, and only the user keeps o
 
     await page.getByLabel('Profile name').fill('Personal');
     await page.getByRole('button', { name: 'Create profile', exact: true }).click();
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
 
     const nav = page.getByRole('navigation');
     await nav.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -121,6 +121,7 @@ test('the assistant drafts a theme, fixes readability, and only the user keeps o
     await expect(themesRegion.getByRole('button', { name: 'Blue Fire', exact: true })).toHaveCount(0);
 
     await page.reload();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
     await expect(bar.getByText('Trying: Blue Fire', { exact: true })).toBeVisible();
     await expect.poll(() => page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())).toBe(blueFireAccent);

@@ -6,6 +6,7 @@ import type { UpdateStatus } from './updates.ts';
 import type { AssistantSettings } from './assistant.ts';
 import type { Theme, ThemeCollection } from './themes.ts';
 import type { ProfilePreferences } from './profile-preferences.ts';
+import type { WelcomeSettings } from './welcome-day.ts';
 import type { HomeLayout } from './home-layout.ts';
 
 export const chatChannels = {
@@ -31,6 +32,10 @@ export const profileChannels = {
 
 export const approvalChanged = 'dashboard:approval-changed';
 export const dataChanged = 'dashboard:data-changed';
+export const welcomeSettingsChannels = {
+  read: 'dashboard:welcome-settings:read',
+  save: 'dashboard:welcome-settings:save',
+} as const;
 export const welcomeChannel = 'dashboard:welcome';
 export const homeLayoutChannels = {
   read: 'dashboard:home-layout:read',
@@ -109,7 +114,9 @@ export interface Dashboard {
   decideApproval(token: string, id: string, approve: boolean): Promise<CallResult<boolean>>;
   onApprovalChanged(listener: () => void): () => void;
   onDataChanged(listener: (moduleId: string) => void): () => void;
-  welcome(token: string): Promise<CallResult<boolean>>;
+  readWelcomeSettings(token: string): Promise<CallResult<WelcomeSettings>>;
+  saveWelcomeSettings(token: string, settings: WelcomeSettings): Promise<CallResult<null>>;
+  welcome(token: string): Promise<CallResult<{ show: boolean; wordIndex: number }>>;
   readHomeLayout(token: string): Promise<CallResult<HomeLayout>>;
   saveHomeLayout(token: string, layout: HomeLayout): Promise<CallResult<null>>;
   readThemes(token: string): Promise<CallResult<ThemeCollection>>;

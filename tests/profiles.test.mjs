@@ -8,6 +8,7 @@ import test from 'node:test';
 import { z } from 'zod';
 import { moduleDatabase } from '../src/core/database.ts';
 import { assistantSizeLimits, clampAssistantSize } from '../src/shared/profile-preferences.ts';
+import { defaultWelcome, pasteWelcomeWords, welcomeSchema, wordsOfDay } from '../src/shared/welcome-day.ts';
 import { Profiles } from '../src/core/profiles.ts';
 import {
   changeHomeWidget, defaultHomeLayout, homeGreetingHeight, homeGreetingId, homeLayoutSchema,
@@ -36,7 +37,7 @@ test('profile preferences upgrade, validate, and stay with their profile', async
   const folder = join(root, 'profiles');
   const file = join(folder, created.value.id, 'data.sqlite');
   const db = new DatabaseSync(file);
-  db.exec("DROP TABLE core_assistant; DROP TABLE core_theme_draft; DROP TABLE core_themes; DROP TABLE core_preferences; UPDATE core_migrations SET count = 3 WHERE id = 'core'");
+  db.exec("DROP TABLE core_welcome_starts; DROP TABLE core_welcome_settings; DROP TABLE core_assistant; DROP TABLE core_theme_draft; DROP TABLE core_themes; DROP TABLE core_preferences; UPDATE core_migrations SET count = 3 WHERE id = 'core'");
   db.close();
 
   const opened = await profiles.switch(null, created.value.id);
@@ -147,7 +148,7 @@ test('themes upgrade, validate, stay with their profile, and check readability',
   await original.close();
   const file = join(root, 'profiles', created.value.id, 'data.sqlite');
   const db = new DatabaseSync(file);
-  db.exec("DROP TABLE core_assistant; DROP TABLE core_theme_draft; DROP TABLE core_themes; UPDATE core_migrations SET count = 4 WHERE id = 'core'");
+  db.exec("DROP TABLE core_welcome_starts; DROP TABLE core_welcome_settings; DROP TABLE core_assistant; DROP TABLE core_theme_draft; DROP TABLE core_themes; UPDATE core_migrations SET count = 4 WHERE id = 'core'");
   db.close();
 
   const opened = await profiles.switch(null, created.value.id);
@@ -238,7 +239,7 @@ test('Home layouts upgrade, validate, merge, and stay with their profile', async
   await original.close();
   const file = join(root, 'profiles', created.value.id, 'data.sqlite');
   const db = new DatabaseSync(file);
-  db.exec("DROP TABLE core_assistant; DROP TABLE core_theme_draft; DROP TABLE core_themes; DROP TABLE core_preferences; DROP TABLE core_home_layout; UPDATE core_migrations SET count = 2 WHERE id = 'core'");
+  db.exec("DROP TABLE core_welcome_starts; DROP TABLE core_welcome_settings; DROP TABLE core_assistant; DROP TABLE core_theme_draft; DROP TABLE core_themes; DROP TABLE core_preferences; DROP TABLE core_home_layout; UPDATE core_migrations SET count = 2 WHERE id = 'core'");
   db.close();
 
   const opened = await profiles.switch(null, created.value.id);
@@ -506,6 +507,68 @@ test('profiles upgrade with a readable backup, restore failures, and refuse newe
   assert.deepEqual(readFileSync(file), before);
 });
 
+test('Welcome words rotate by local day and paste entries with missing fields', () => {
+  const entries = pasteWelcomeWords('First | Author | Source\r\nSecond\n\nThird | | Other');
+  assert.deepEqual(entries, [
+    { text: 'First', author: 'Author', source: 'Source' },
+    { text: 'Second', author: undefined, source: undefined },
+    { text: 'Third', author: '', source: 'Other' },
+  ]);
+  const start = new Date(2026, 11, 31, 1);
+  const first = wordsOfDay(entries, start);
+  assert.equal(wordsOfDay(entries, new Date(2026, 11, 31, 23, 59)), first);
+  const next = wordsOfDay(entries, new Date(2027, 0, 1, 0));
+  const last = wordsOfDay(entries, new Date(2027, 0, 2, 0));
+  assert.equal(new Set([first, next, last]).size, 3);
+  assert.equal(wordsOfDay(entries, new Date(2027, 0, 3, 0)), first);
+  assert.equal(wordsOfDay([], start), undefined);
+});
+
+test('Welcome settings enforce limits and keep damaged data and profiles separate', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
+  const profiles = new Profiles(root, []);
+  t.after(async () => {
+    await profiles.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const first = await profiles.create(null, 'Personal');
+  assert.equal(first.ok, true);
+  const { token, id } = first.value;
+  const list = { name: 'Reading', kind: 'hadith', enabled: true, entries: [
+    { text: 'Translation', original: 'النص', author: 'Author', source: 'Book', grading: 'Grading', link: 'https://example.org/source' },
+  ] };
+  const settings = { ...defaultWelcome, lists: [list] };
+  assert.deepEqual(profiles.saveWelcomeSettings(token, settings), { ok: true, value: null });
+  for (const invalid of [
+    { ...settings, orbit: Array(9).fill({ kind: 'clock' }) },
+    { ...settings, orbit: [{ kind: 'custom', text: 'x'.repeat(41), icon: 'star' }] },
+    { ...settings, lists: Array(31).fill(list) },
+    { ...settings, lists: [{ ...list, entries: Array(501).fill(list.entries[0]) }] },
+    { ...settings, lists: [{ ...list, entries: Array(100).fill({ text: '文'.repeat(900), source: 'Book' }) }] },
+    { ...settings, lists: [{ ...list, entries: [{ text: 'Translation', source: ' ' }] }] },
+    { ...settings, lists: [{ ...list, kind: 'quote' }] },
+  ]) {
+    assert.equal(welcomeSchema.safeParse(invalid).success, false);
+    assert.deepEqual(profiles.saveWelcomeSettings(token, invalid), { ok: false, code: 'INVALID_INPUT' });
+  }
+  assert.deepEqual(profiles.readWelcomeSettings(token), { ok: true, value: settings });
+  const second = await profiles.create(token, 'Work');
+  assert.equal(second.ok, true);
+  assert.deepEqual(profiles.readWelcomeSettings(second.value.token), { ok: true, value: defaultWelcome });
+  assert.deepEqual(profiles.saveWelcomeSettings(token, defaultWelcome), { ok: false, code: 'PROFILE_CHANGED' });
+
+  const db = new DatabaseSync(join(root, 'profiles', id, 'data.sqlite'));
+  try {
+    db.prepare('UPDATE core_welcome_settings SET settings = ?').run('{damaged');
+    const opened = await profiles.switch(second.value.token, id);
+    assert.equal(opened.ok, true);
+    assert.deepEqual(profiles.readWelcomeSettings(opened.value.token), { ok: true, value: defaultWelcome });
+    assert.equal(db.prepare('SELECT settings FROM core_welcome_settings').get().settings, '{damaged');
+  } finally {
+    db.close();
+  }
+});
+
 test('overlapping switches cannot mix profiles or admit stale calls', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-'));
   const profiles = new Profiles(root, []);
@@ -516,11 +579,15 @@ test('overlapping switches cannot mix profiles or admit stale calls', async t =>
   const first = await profiles.create(null, 'Personal');
   assert.equal(first.ok, true);
   const day = new Date(2026, 11, 31, 12);
-  assert.deepEqual(profiles.welcome(first.value.token, day), { ok: true, value: true });
-  assert.deepEqual(profiles.welcome(first.value.token, day), { ok: true, value: false });
+  assert.equal(profiles.saveWelcomeSettings(first.value.token, { ...defaultWelcome, mode: 'once a day' }).ok, true);
+  assert.deepEqual(profiles.welcome(first.value.token, day), { ok: true, value: { show: true, wordIndex: 0 } });
+  assert.deepEqual(profiles.welcome(first.value.token, day), { ok: true, value: { show: false, wordIndex: 0 } });
   const second = await profiles.create(first.value.token, 'Work');
   assert.equal(second.ok, true);
-  assert.deepEqual(profiles.welcome(second.value.token, day), { ok: true, value: true });
+  assert.deepEqual(profiles.welcome(second.value.token, day), { ok: true, value: { show: true, wordIndex: 0 } });
+  assert.deepEqual(profiles.welcome(second.value.token, day), { ok: true, value: { show: true, wordIndex: 1 } });
+  assert.equal(profiles.saveWelcomeSettings(second.value.token, { ...defaultWelcome, mode: 'never' }).ok, true);
+  assert.deepEqual(profiles.welcome(second.value.token, day), { ok: true, value: { show: false, wordIndex: 0 } });
   const opening = profiles.switch(second.value.token, first.value.id);
   const overlapping = profiles.switch(second.value.token, second.value.id);
   assert.deepEqual(await profiles.listPermissions(second.value.token), { ok: false, code: 'PROFILE_CHANGED' });
@@ -529,8 +596,8 @@ test('overlapping switches cannot mix profiles or admit stale calls', async t =>
   assert.equal(opened.ok, true);
   assert.equal(opened.value.id, first.value.id);
   assert.deepEqual(profiles.list().active, opened.value);
-  assert.deepEqual(profiles.welcome(opened.value.token, day), { ok: true, value: false });
-  assert.deepEqual(profiles.welcome(opened.value.token, new Date(2027, 0, 1, 12)), { ok: true, value: true });
+  assert.deepEqual(profiles.welcome(opened.value.token, day), { ok: true, value: { show: false, wordIndex: 0 } });
+  assert.deepEqual(profiles.welcome(opened.value.token, new Date(2027, 0, 1, 12)), { ok: true, value: { show: true, wordIndex: 1 } });
 });
 
 test('a slow operation cannot return data after switching profiles', async t => {

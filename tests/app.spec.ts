@@ -23,7 +23,7 @@ test('docks the assistant with its draft and remembers the keyboard resize after
     }, fake.origin);
     await page.getByLabel('Profile name').fill('Personal');
     await page.getByRole('button', { name: 'Create profile' }).click();
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
     const assistant = page.getByRole('navigation').getByRole('button', { name: 'Assistant', exact: true });
     await assistant.click();
     const panel = page.getByRole('complementary', { name: 'Assistant' });
@@ -75,6 +75,7 @@ test('docks the assistant with its draft and remembers the keyboard resize after
     await expect(message).toHaveValue('An unfinished thought');
     await message.clear();
     await page.reload();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
     await assistant.click();
     await expect(resize).toHaveAttribute('aria-orientation', 'horizontal');
     await expect(panel).toHaveCSS('height', `${size}px`);
@@ -93,7 +94,7 @@ test('opens a note from search after checking for unsaved edits', async ({}, tes
     const page = await app.firstWindow();
     await page.getByLabel('Profile name').fill('Personal');
     await page.getByRole('button', { name: 'Create profile' }).click();
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
     const nav = page.getByRole('navigation');
     await nav.getByRole('button', { name: 'Notes', exact: true }).click();
     const title = page.getByLabel('Note title');
@@ -165,8 +166,8 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
     await page.getByLabel('First page').selectOption('module:tasks');
     await page.getByRole('button', { name: 'Create profile' }).click();
-    await expect(welcome.getByText('Hi Personal')).toBeVisible();
-    await expect(welcome.getByRole('button', { name: 'Skip' })).toBeFocused();
+    await expect(welcome.getByText('Hi, Personal')).toBeVisible();
+    await expect(welcome.getByRole('button', { name: 'Click anywhere to open your dashboard' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(welcome).toHaveCount(0);
     await expect(nav.getByRole('button', { name: 'Tasks', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -397,6 +398,7 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await restarted.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
     const nav = page.getByRole('navigation');
     const welcome = page.getByRole('region', { name: 'Welcome' });
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
     await expect(nav.getByRole('button', { name: 'Tasks', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
     await expect(welcome).toHaveCount(0);
@@ -516,7 +518,7 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await create.getByLabel('Profile name').fill('Work');
     await create.getByLabel('Appearance').selectOption('light');
     await create.getByRole('button', { name: 'Create profile' }).click();
-    await welcome.getByRole('button', { name: 'Skip' }).click();
+    await welcome.getByRole('button', { name: 'Click anywhere to open your dashboard' }).click();
     await expect(nav.getByRole('button', { name: 'Home', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
     await expect(page.getByText('There are no tasks yet.')).toBeVisible();
@@ -532,6 +534,7 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
       .toEqual({ ok: false, code: 'PROFILE_CHANGED' });
 
     await page.getByRole('button', { name: 'Personal', exact: true }).click();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
     await expect(nav.getByRole('button', { name: 'Tasks', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
     await expect(welcome).toHaveCount(0);
@@ -539,6 +542,7 @@ test('keeps tasks across restarts and isolates profiles in a sandboxed window', 
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(36, 17, 41)');
     await nav.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Work', exact: true }).click();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(237, 245, 236)');
   } finally {
     const cancel = restarted.windows()[0]?.locator('.home-header').getByRole('button', { name: 'Cancel', exact: true });
@@ -556,7 +560,7 @@ test('task widget leaving, unticking, focus transfer, motion off, and widget dra
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
     await page.getByLabel('Profile name').fill('Motion');
     await page.getByRole('button', { name: 'Create profile' }).click();
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
 
     const widget = page.getByRole('region', { name: 'Next tasks' });
     const title = widget.getByLabel('Task title');
@@ -640,7 +644,7 @@ test('builds a Playground widget, keeps entries across restart, hides and restor
     await first.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
     await page.getByLabel('Profile name').fill('Personal');
     await page.getByRole('button', { name: 'Create profile' }).click();
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
 
     const nav = page.getByRole('navigation');
     await nav.getByRole('button', { name: 'Playground', exact: true }).click();
@@ -672,6 +676,7 @@ test('builds a Playground widget, keeps entries across restart, hides and restor
   try {
     const page = await second.firstWindow();
     await second.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
     const nav = page.getByRole('navigation');
     const widget = page.getByRole('region', { name: 'Habit Week' });
     await expect(widget.getByText('Evening walk')).toBeVisible();
@@ -701,6 +706,48 @@ test('builds a Playground widget, keeps entries across restart, hides and restor
   }
 });
 
+test('customizes the welcome and opens Home after restart', async ({}, testInfo) => {
+  const launch = () => electron.launch({
+    args: [`--user-data-dir=${testInfo.outputPath('data')}`, 'out/electron/main.mjs'],
+  });
+  const first = await launch();
+  try {
+    const page = await first.firstWindow();
+    await page.getByLabel('Profile name').fill('Personal');
+    await page.getByRole('button', { name: 'Create profile' }).click();
+    const welcome = page.getByRole('region', { name: 'Welcome', exact: true });
+    await expect(welcome.getByText('Hi, Personal')).toBeVisible();
+    await welcome.getByRole('button', { name: 'Words of the day settings' }).click();
+    const settings = page.getByRole('region', { name: 'Welcome', exact: true });
+    await settings.getByRole('button', { name: 'Remove chip 3' }).click();
+    await settings.getByRole('button', { name: 'Remove chip 3' }).click();
+    await settings.getByRole('button', { name: 'Remove chip 3' }).click();
+    await settings.getByRole('switch', { name: 'Use Words of wisdom' }).uncheck();
+    await settings.getByRole('button', { name: 'Add list', exact: true }).click();
+    await settings.getByRole('button', { name: 'Add text', exact: true }).click();
+    await settings.getByLabel('Text', { exact: true }).fill('A line for today.');
+    await settings.getByRole('button', { name: 'Save Welcome' }).click();
+    await expect(settings.getByText('Welcome saved.')).toBeVisible();
+  } finally {
+    await first.close();
+  }
+  const restarted = await launch();
+  try {
+    const page = await restarted.firstWindow();
+    const welcome = page.getByRole('region', { name: 'Welcome', exact: true });
+    const orbit = welcome.getByRole('list');
+    await expect(orbit.getByRole('listitem')).toHaveCount(2);
+    await expect(orbit.getByText('Tasks today')).toBeVisible();
+    await expect(orbit.getByText('Next up')).toBeVisible();
+    await expect(welcome.getByText('A line for today.')).toBeVisible();
+    await welcome.getByText('Hi, Personal').click();
+    await expect(page.getByRole('navigation').getByRole('button', { name: 'Home', exact: true }))
+      .toHaveAttribute('aria-current', 'page');
+  } finally {
+    await restarted.close();
+  }
+});
+
 test('uses the themed menu bar for View zoom and Edit paste', async ({}, testInfo) => {
   test.skip(process.platform === 'darwin', 'macOS uses the system menu bar');
   const app = await electron.launch({
@@ -711,7 +758,7 @@ test('uses the themed menu bar for View zoom and Edit paste', async ({}, testInf
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 900));
     await page.getByLabel('Profile name').fill('Menu');
     await page.getByRole('button', { name: 'Create profile' }).click();
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Welcome' })).toHaveCount(0);
 
     const menubar = page.getByRole('menubar', { name: 'Application menu' });

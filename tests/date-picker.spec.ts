@@ -11,7 +11,7 @@ test('the date picker clears, restores on Escape, and keeps changes on Done', as
     await resize(1200, 900);
     await page.getByLabel('Profile name').fill('Personal');
     await page.getByRole('button', { name: 'Create profile' }).click();
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('button', { name: 'Click anywhere to open your dashboard', exact: true }).click();
     await page.getByRole('navigation').getByRole('button', { name: 'Tasks', exact: true }).click();
     const due = page.getByLabel('Due date and time (optional)', { exact: true });
     const trigger = page.getByRole('button', { name: 'Open picker', exact: true });

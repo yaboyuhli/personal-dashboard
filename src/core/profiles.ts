@@ -20,7 +20,7 @@ import { chatSession } from './ai/session.ts';
 import { assistantSchema, defaultAssistant, type AssistantSettings } from '../shared/assistant.ts';
 import { gateway } from './gateway.ts';
 import { recoverInterrupted, upgradeSafely } from './upgrade.ts';
-import { shouldWelcome } from '../shared/welcome-day.ts';
+import { defaultWelcome, shouldWelcome, welcomeLimit, welcomeSchema, type WelcomeSettings } from '../shared/welcome-day.ts';
 import { defaultHomeLayout, homeLayoutSchema, readHomeLayout, type HomeLayout } from '../shared/home-layout.ts';
 import { themeCollectionSchema, themeSchema, type Theme, type ThemeCollection } from '../shared/themes.ts';
 import { freeThemeName, readThemeCollection, readThemeDraft, removeThemeDraft, type themeTools } from './theme-tools.ts';
@@ -93,6 +93,8 @@ const coreMigrations: Migrations = {
     'CREATE TABLE core_themes (id INTEGER PRIMARY KEY CHECK (id = 1), themes TEXT NOT NULL) STRICT',
     'CREATE TABLE core_theme_draft (id INTEGER PRIMARY KEY CHECK (id = 1), theme TEXT NOT NULL) STRICT',
     'CREATE TABLE core_assistant (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL) STRICT',
+    `CREATE TABLE core_welcome_settings (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL) STRICT;
+     CREATE TABLE core_welcome_starts (id INTEGER PRIMARY KEY CHECK (id = 1), sequence INTEGER NOT NULL) STRICT;`,
   ],
 };
 
@@ -556,15 +558,58 @@ export class Profiles {
     } };
   }
 
-  welcome(token: unknown, now = new Date()): CallResult<boolean> {
+  welcome(token: unknown, now = new Date()): CallResult<{ show: boolean; wordIndex: number }> {
     const session = this.session(token);
     if (!session) return changed;
-    const last = session.core.prepare('SELECT day FROM core_welcome WHERE id = 1').get()?.day;
-    const { show, day } = shouldWelcome(typeof last === 'string' ? last : undefined, now);
-    if (show) session.core.prepare(
-      'INSERT INTO core_welcome VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET day = excluded.day',
-    ).run(day);
-    return { ok: true, value: show };
+    const stored = this.readWelcomeSettings(token);
+    if (!stored.ok) return stored;
+    session.core.exec('BEGIN IMMEDIATE');
+    try {
+      const last = session.core.prepare('SELECT day FROM core_welcome WHERE id = 1').get()?.day;
+      const { show: newDay, day } = shouldWelcome(typeof last === 'string' ? last : undefined, now);
+      const show = stored.value.mode === 'every start' || (stored.value.mode === 'once a day' && newDay);
+      let wordIndex = 0;
+      if (show) {
+        if (newDay) session.core.prepare(
+          'INSERT INTO core_welcome VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET day = excluded.day',
+        ).run(day);
+        const sequence = session.core.prepare(
+          'INSERT INTO core_welcome_starts VALUES (1, 0) ON CONFLICT(id) DO UPDATE SET sequence = sequence + 1 RETURNING sequence',
+        ).get()?.sequence;
+        wordIndex = Number(sequence);
+      }
+      session.core.exec('COMMIT');
+      return { ok: true, value: { show, wordIndex } };
+    } catch (error) {
+      session.core.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  readWelcomeSettings(token: unknown): CallResult<WelcomeSettings> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const stored = session.core.prepare('SELECT settings FROM core_welcome_settings WHERE id = 1').get()?.settings;
+    if (typeof stored === 'string' && Buffer.byteLength(stored) <= welcomeLimit) {
+      try {
+        const parsed = welcomeSchema.safeParse(JSON.parse(stored));
+        if (parsed.success) return { ok: true, value: parsed.data };
+      } catch {
+        // Unreadable settings use the defaults until explicitly saved.
+      }
+    }
+    return { ok: true, value: defaultWelcome };
+  }
+
+  saveWelcomeSettings(token: unknown, input: unknown): CallResult<null> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const parsed = welcomeSchema.safeParse(input);
+    if (!parsed.success) return invalid;
+    session.core.prepare(
+      'INSERT INTO core_welcome_settings VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET settings = excluded.settings',
+    ).run(JSON.stringify(parsed.data));
+    return { ok: true, value: null };
   }
 
   readHomeLayout(token: unknown): CallResult<HomeLayout> {

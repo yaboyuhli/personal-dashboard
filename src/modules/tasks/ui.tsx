@@ -3,6 +3,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } f
 import type { CalendarActions } from '../../shared/calendar.ts';
 import { dueFormat, localMinute, readDue } from '../../shared/dates.ts';
 import { useLive } from '../../shared/useLive.ts';
+import { createTaskTickController, type TaskTickController } from '../../window/alive.ts';
+import { EmptyState } from '../../window/empty-state.tsx';
 import { motionOff, useGlide } from '../../window/useGlide.ts';
 import { useUnsaved } from '../../window/unsaved.ts';
 import type { WidgetContribution } from '../../window/widget.ts';
@@ -43,17 +45,33 @@ export const widgets = [
   { id: 'tasks.next', titleKey: 'nextTasks', size: 'medium', Widget: TasksWidget },
 ] satisfies WidgetContribution[];
 
-type HeldRow = { task: Task; index: number; phase: 'hold' | 'fade' | 'restoring' };
+type HeldRow = { task: Task; index: number };
 
 function TaskList({ token, itemId, initialDue, openOnly = false }: { token: string; itemId?: string; initialDue?: string; openOnly?: boolean }) {
   const { data, error: loadError } = useLive<Task[]>(token, manifest.id, 'tasks.list');
-  const [held, setHeld] = useState<Map<string, HeldRow>>(() => new Map());
-  const [sparking, setSparking] = useState<Set<string>>(() => new Set());
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const [, setTickVersion] = useState(0);
+  const heldRows = useRef(new Map<string, HeldRow>());
   const [wave, setWave] = useState(0);
   const mounted = useRef(true);
-  const leaveTimers = useRef(new Map<string, number[]>());
-  const sparkTimers = useRef(new Map<string, number>());
   const waveTimer = useRef<number | null>(null);
+  const tickCtrlRef = useRef<TaskTickController | null>(null);
+  if (!tickCtrlRef.current) {
+    tickCtrlRef.current = createTaskTickController({
+      sparkMs: SPARK_MS,
+      holdMs: LEAVE_HOLD_MS,
+      fadeMs: LEAVE_FADE_MS,
+      openOnly,
+      motionOff,
+      setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+      clearTimeout: id => window.clearTimeout(id),
+      onChange: () => {
+        if (mounted.current) setTickVersion(v => v + 1);
+      },
+    });
+  }
+  const tickCtrl = tickCtrlRef.current;
   const listRef = useRef<HTMLUListElement>(null);
   const checkboxes = useRef(new Map<string, HTMLInputElement>());
   const focusedRow = useRef<string | null>(null);
@@ -62,8 +80,14 @@ function TaskList({ token, itemId, initialDue, openOnly = false }: { token: stri
   const tasks = (() => {
     if (!data) return undefined;
     if (!openOnly) return data;
-    const base = data.filter(task => !task.done && !held.has(task.id)).slice(0, 5);
-    const ordered = Array.from(held.values()).sort((a, b) => a.index - b.index);
+    const activeHeld: HeldRow[] = [];
+    for (const [id, entry] of heldRows.current) {
+      if (tickCtrl.heldPhase(id)) activeHeld.push(entry);
+      else heldRows.current.delete(id);
+    }
+    const heldIds = new Set(activeHeld.map(e => e.task.id));
+    const base = data.filter(task => !task.done && !heldIds.has(task.id)).slice(0, 5);
+    const ordered = activeHeld.sort((a, b) => a.index - b.index);
     for (const entry of ordered) {
       base.splice(Math.min(entry.index, base.length), 0, entry.task);
     }
@@ -87,26 +111,20 @@ function TaskList({ token, itemId, initialDue, openOnly = false }: { token: stri
 
   useEffect(() => () => {
     mounted.current = false;
-    for (const timers of leaveTimers.current.values()) timers.forEach(id => window.clearTimeout(id));
-    for (const timer of sparkTimers.current.values()) window.clearTimeout(timer);
+    tickCtrl.dispose();
     if (waveTimer.current !== null) window.clearTimeout(waveTimer.current);
-  }, []);
+  }, [tickCtrl]);
 
   useEffect(() => {
     if (!data) return;
-    setHeld(current => {
-      let changed = false;
-      const next = new Map(current);
-      for (const [id, entry] of current) {
-        const task = data.find(item => item.id === id);
-        if (!task || (entry.phase === 'restoring' && !task.done)) {
-          next.delete(id);
-          changed = true;
-        }
+    for (const [id] of heldRows.current) {
+      const task = data.find(item => item.id === id);
+      if (!task || (tickCtrl.heldPhase(id) === 'restoring' && !task.done)) {
+        heldRows.current.delete(id);
+        tickCtrl.clear(id);
       }
-      return changed ? next : current;
-    });
-  }, [data]);
+    }
+  }, [data, tickCtrl]);
 
   useLayoutEffect(() => {
     if (initialDue) draftTitle.current?.focus();
@@ -153,79 +171,30 @@ function TaskList({ token, itemId, initialDue, openOnly = false }: { token: stri
     prevIds.current = ids;
   }, [tasks]);
 
-  function clearLeaveTimers(id: string) {
-    const timers = leaveTimers.current.get(id);
-    if (timers) {
-      timers.forEach(timer => window.clearTimeout(timer));
-      leaveTimers.current.delete(id);
-    }
-  }
-
-  function removeHeld(id: string) {
-    clearLeaveTimers(id);
-    setHeld(current => {
-      if (!current.has(id)) return current;
-      const next = new Map(current);
-      next.delete(id);
-      return next;
-    });
-  }
-
   async function toggle(task: Task, done: boolean) {
     const off = motionOff();
+    const seq = tickCtrl.begin(task.id);
     const shouldWave = done && !off && isDueTodayOrOverdue(task.due_at, Date.now())
       && !(data?.some(other => other.id !== task.id && !other.done && isDueTodayOrOverdue(other.due_at, Date.now())));
 
     if (!done) {
-      clearLeaveTimers(task.id);
-      if (openOnly) {
-        setHeld(current => {
-          const entry = current.get(task.id);
-          if (!entry) return current;
-          return new Map(current).set(task.id, { ...entry, phase: 'restoring' });
-        });
-      }
+      tickCtrl.untick(task.id);
     } else {
-      if (!off) {
-        const prevSpark = sparkTimers.current.get(task.id);
-        if (prevSpark !== undefined) window.clearTimeout(prevSpark);
-        setSparking(current => new Set(current).add(task.id));
-        sparkTimers.current.set(task.id, window.setTimeout(() => {
-          sparkTimers.current.delete(task.id);
-          if (!mounted.current) return;
-          setSparking(current => {
-            if (!current.has(task.id)) return current;
-            const next = new Set(current);
-            next.delete(task.id);
-            return next;
-          });
-        }, SPARK_MS));
-      }
-
       if (openOnly && !off) {
-        clearLeaveTimers(task.id);
         const index = Math.max(0, tasks?.findIndex(item => item.id === task.id) ?? 0);
-        setHeld(current => new Map(current).set(task.id, { task, index, phase: 'hold' }));
-        const fadeTimer = window.setTimeout(() => {
-          if (!mounted.current) return;
-          setHeld(current => {
-            const entry = current.get(task.id);
-            if (!entry || entry.phase !== 'hold') return current;
-            return new Map(current).set(task.id, { ...entry, phase: 'fade' });
-          });
-        }, LEAVE_HOLD_MS);
-        const removeTimer = window.setTimeout(() => {
-          if (!mounted.current) return;
-          removeHeld(task.id);
-        }, LEAVE_HOLD_MS + LEAVE_FADE_MS);
-        leaveTimers.current.set(task.id, [fadeTimer, removeTimer]);
+        heldRows.current.set(task.id, { task, index });
       }
+      tickCtrl.tick(task.id);
     }
 
     const ok = await change('tasks.setDone', { id: task.id, done });
     if (!mounted.current) return;
-    if (!ok) {
-      removeHeld(task.id);
+    const currentTask = dataRef.current?.find(item => item.id === task.id);
+    const openInData = !currentTask || !currentTask.done;
+    const latest = tickCtrl.settle(task.id, seq, ok, done, openInData);
+    if (!latest) return;
+    if (!ok || (!done && openInData)) {
+      heldRows.current.delete(task.id);
       return;
     }
 
@@ -275,17 +244,17 @@ function TaskList({ token, itemId, initialDue, openOnly = false }: { token: stri
       {error && <p role="alert">{error}</p>}
       {loadError && <p role="alert">{en.loadFailed}</p>}
       {!data && !loadError && <p role="status">{en.loading}</p>}
-      {tasks?.length === 0 && <p>{openOnly && data?.length ? en.noOpenTasks : en.empty}</p>}
+      {tasks?.length === 0 && <EmptyState icon="list-check" title={openOnly && data?.length ? en.noOpenTasks : en.empty} compact={openOnly} />}
       {Boolean(tasks?.length) && (
         <div className="tasks-list-wrap" data-wave={wave > 0 || undefined}>
           {wave > 0 && <div key={wave} className="tasks-wave" aria-hidden="true" />}
-          <ul ref={listRef} className="tasks-list" onBlur={event => {
+          <ul ref={listRef} className="tasks-list alive-list" onBlur={event => {
             if (!listRef.current?.contains(event.relatedTarget as Node | null)) focusedRow.current = null;
           }}>
             {tasks?.map(task => {
-              const entry = held.get(task.id);
-              const leavingPhase = entry && entry.phase !== 'restoring' ? entry.phase : undefined;
-              const checked = entry ? entry.phase !== 'restoring' : task.done;
+              const phase = tickCtrl.heldPhase(task.id);
+              const leavingPhase = phase && phase !== 'restoring' ? phase : undefined;
+              const checked = phase ? phase !== 'restoring' : task.done;
               return (
                 <li
                   key={task.id}
@@ -293,7 +262,7 @@ function TaskList({ token, itemId, initialDue, openOnly = false }: { token: stri
                   data-glide-id={task.id}
                   data-done={checked || undefined}
                   data-leaving={leavingPhase}
-                  data-sparking={sparking.has(task.id) || undefined}
+                  data-sparking={tickCtrl.isSparking(task.id) || undefined}
                   onFocus={() => { focusedRow.current = task.id; }}
                 >
                   <label className="tasks-checkbox">
@@ -315,7 +284,7 @@ function TaskList({ token, itemId, initialDue, openOnly = false }: { token: stri
                       {!checked && Date.parse(task.due_at) <= now && <> <strong>{en.overdue}</strong></>}
                     </div>
                   )}
-                  {!openOnly && <div className="tasks-details">
+                  {!openOnly && <div className="tasks-details alive-row-action">
                     <button
                       type="button"
                       className="tasks-date-button"

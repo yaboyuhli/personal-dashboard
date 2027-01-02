@@ -343,7 +343,7 @@
   border-radius: var(--radius-full);
   background-color: var(--accent);
   transition:
-    inline-size var(--motion-normal) var(--motion-ease),
+    inline-size var(--motion-count, 400ms) var(--motion-ease),
     background-color var(--motion-normal) var(--motion-ease);
 }
 
@@ -373,7 +373,7 @@
   transform: rotate(-90deg);
   transform-origin: center;
   transition:
-    stroke-dashoffset var(--motion-normal) var(--motion-ease),
+    stroke-dashoffset var(--motion-count, 400ms) var(--motion-ease),
     stroke var(--motion-normal) var(--motion-ease);
 }
 
@@ -653,7 +653,59 @@
 
 .rv-chart-dot,
 .rv-chart-bar {
-  transition: fill var(--motion-normal) var(--motion-ease);
+  transition:
+    fill var(--motion-normal) var(--motion-ease),
+    opacity var(--motion-in) var(--motion-ease),
+    transform var(--motion-in) var(--motion-ease);
+}
+
+.rv-chart-item {
+  cursor: pointer;
+  transition: opacity var(--motion-in) var(--motion-ease);
+}
+
+.rv-chart-item:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+
+.rv-chart[data-has-active='true'] .rv-chart-item:not([data-active='true']) {
+  opacity: 0.35;
+}
+
+.rv-chart[data-has-active='true'] .rv-chart-item[data-active='true'] {
+  opacity: 1;
+}
+
+.rv-empty-wrap {
+  inline-size: 100%;
+}
+
+.rv-tip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 9000;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  white-space: nowrap;
+}
+
+.rv-tip-label {
+  color: var(--text-secondary);
+}
+
+.rv-tip-value {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Shares of a whole */

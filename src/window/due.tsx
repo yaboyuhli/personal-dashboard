@@ -3,6 +3,7 @@ import { modules } from '../generated/window.ts';
 import { dueFormat } from '../shared/dates.ts';
 import type { DueItem, DueResults } from '../shared/notifications.ts';
 import en from './en.ts';
+import { EmptyState } from './empty-state.tsx';
 
 const text = en.due;
 const openDialog = 'dialog[open], [role="alertdialog"]';
@@ -70,9 +71,9 @@ export function DueList({ token, results, failed, choose }: ListProps) {
     {results?.incomplete && <p role="status">{text.incomplete}</p>}
     {!!results && results.items.length < results.count && <p>{text.showing(results.items.length, results.count)}</p>}
     {!results && !failed && <p role="status">{text.loading}</p>}
-    {results?.count === 0 && !results.incomplete && <p>{text.empty}</p>}
+    {results?.count === 0 && !results.incomplete && <EmptyState icon="clock" title={text.empty} />}
     {error && <p role="alert">{text.completeFailed}</p>}
-    {!!results?.items.length && <ul className="plain-list due-list">
+    {!!results?.items.length && <ul className="plain-list due-list alive-list">
       {results.items.map(item => {
         const name = modules.find(({ manifest }) => manifest.id === item.moduleId)?.manifest.translations.en.navigation;
         return <li key={key(item)}>
@@ -80,7 +81,7 @@ export function DueList({ token, results, failed, choose }: ListProps) {
             <button className="due-title" onClick={() => choose(item)}><strong dir="auto">{item.title}</strong></button>
             <div className="due-meta">{name}{' · '}<time dateTime={item.due_at}>{dueFormat.format(new Date(item.due_at))}</time></div>
           </div>
-          <button disabled={busy !== undefined} aria-label={text.completeItem(item.title)}
+          <button className="alive-row-action" disabled={busy !== undefined} aria-label={text.completeItem(item.title)}
             onClick={() => void complete(item)}>{text.complete}</button>
         </li>;
       })}

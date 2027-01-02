@@ -2,6 +2,9 @@ export const appearances = ['system', 'light', 'dark'] as const;
 export const motions = ['calm', 'lively', 'off'] as const;
 export type Motion = typeof motions[number];
 
+export const seeThroughPlaces = ['sidebar', 'assistant', 'pages', 'widgets'] as const;
+export type SeeThroughPlace = typeof seeThroughPlaces[number];
+
 export const assistantPlaces = ['side', 'bottom'] as const;
 export type AssistantPlace = typeof assistantPlaces[number];
 
@@ -26,6 +29,8 @@ export type ProfilePreferences = AssistantDock & {
   appearance: typeof appearances[number];
   startPage: string;
   motion: Motion;
+  seeThrough?: number;
+  seeThroughPlaces?: SeeThroughPlace[];
 };
 
 export const defaultPreferences: Readonly<ProfilePreferences> = {

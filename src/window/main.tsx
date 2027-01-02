@@ -1,10 +1,10 @@
 import { WordApprovalDetails, WordSourcePreview } from './word-sources.tsx';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { modules } from '../generated/window.ts';
 import type { ActiveProfile, CallResult, PendingApproval, Permission, ProfileList } from '../shared/bridge.ts';
 import type { UpdateStatus } from '../shared/updates.ts';
-import { appearances, defaultPreferences, motions, type ProfilePreferences } from '../shared/profile-preferences.ts';
+import { appearances, defaultPreferences, motions, seeThroughPlaces, type ProfilePreferences } from '../shared/profile-preferences.ts';
 import type { IconName } from '../shared/icons.ts';
 import { leaveText } from '../shared/leave-text.ts';
 import en from './en.ts';
@@ -28,7 +28,7 @@ import { activeTheme, defaultThemes, modes, themeCollectionSchema, themeLimit, t
 import { assistantSchema, defaultAssistant, type AssistantSettings } from '../shared/assistant.ts';
 import { AssistantSettingsSection } from './assistant-settings.tsx';
 import assistantText from './assistant-text.ts';
-import { applyTheme } from './apply-theme.ts';
+import { applyTheme, glassTokens } from './apply-theme.ts';
 import { BackdropCanvas } from './backdrop.tsx';
 import { Themes } from './themes.tsx';
 import { themeText } from '../shared/theme-text.ts';
@@ -352,6 +352,7 @@ function Workspace({ token, name, controls, updates }: {
 }) {
   const [selected, select] = useState('home');
   const [preferences, setPreferences] = useState(defaultPreferences);
+  const [seeThroughPreview, setSeeThroughPreview] = useState<number>();
   const savedPreferences = useRef(defaultPreferences);
   const preferenceRequest = useRef(0);
   const preferenceQueue = useRef(Promise.resolve());
@@ -497,6 +498,31 @@ function Workspace({ token, name, controls, updates }: {
     ?? (selected === 'settings' ? setupMode : undefined)
     ?? (activeAssistantDraft ? draftMode : undefined)
     ?? mode;
+  const seeThrough = seeThroughPreview ?? preferences.seeThrough ?? 0;
+  const glassEnabled = seeThrough > 0 && !editorPreview && !activeAssistantDraft && welcome === 'done';
+  const glass = useMemo(() => glassEnabled
+    ? glassTokens(shownTheme, shownMode, chosenTheme.id === 'calm')
+    : undefined, [chosenTheme.id, glassEnabled, shownTheme, shownMode]);
+  const glassPlaces = preferences.seeThroughPlaces ?? seeThroughPlaces;
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    for (const place of seeThroughPlaces) {
+      const colors = place === 'widgets' ? glass?.widget : glass?.panel;
+      root.toggleAttribute(`data-glass-${place}`, !!colors && glassPlaces.includes(place));
+    }
+    for (const kind of ['panel', 'widget'] as const) {
+      const colors = glass?.[kind];
+      if (!colors) continue;
+      root.style.setProperty(`--glass-${kind}-opacity`, `${100 - colors.strength * seeThrough / 100}%`);
+      for (const role of ['muted', 'link', 'field', 'ring', 'soft'] as const) {
+        root.style.setProperty(`--glass-${kind}-${role}`, colors[role]);
+      }
+    }
+    return () => {
+      for (const place of seeThroughPlaces) root.removeAttribute(`data-glass-${place}`);
+    };
+  }, [glass, glassPlaces, seeThrough]);
 
   useLayoutEffect(() => {
     document.documentElement.dataset.motion = preferences.motion;
@@ -635,7 +661,16 @@ function Workspace({ token, name, controls, updates }: {
     setSavingPreferences(false);
   }
 
+  function saveSeeThrough() {
+    if (seeThroughPreview === undefined) return;
+    setSeeThroughPreview(undefined);
+    if (seeThroughPreview !== (preferences.seeThrough ?? 0)) {
+      void savePreferences({ ...preferences, seeThrough: seeThroughPreview });
+    }
+  }
+
   function revealPage(id: string) {
+    setSeeThroughPreview(undefined);
     setFocusWelcomeWords(false);
     setChatLarge(false);
     if (automaticChatCoverRef.current) setChatOpen(false);
@@ -767,6 +802,33 @@ function Workspace({ token, name, controls, updates }: {
                       <h2 id="profile-preferences-heading">{en.profilePreferences}</h2>
                       <PreferenceFields value={preferences} change={next => void savePreferences(next)}
                         disabled={savingPreferences || controls.busy} />
+                      <label className="see-through">
+                        {en.seeThrough.label}
+                        <input type="range" min={0} max={100} step={1} value={seeThrough}
+                          aria-valuetext={en.seeThrough.value(seeThrough)}
+                          disabled={controls.busy}
+                          onChange={event => setSeeThroughPreview(event.currentTarget.valueAsNumber)}
+                          onPointerUp={saveSeeThrough} onKeyUp={saveSeeThrough} onBlur={saveSeeThrough} />
+                        <span className="see-through-ends" aria-hidden="true">
+                          <span>{en.seeThrough.solid}</span><span>{en.seeThrough.clear}</span>
+                        </span>
+                      </label>
+                      <fieldset className="see-through-places" disabled={seeThrough === 0 || controls.busy || savingPreferences}>
+                        <legend>{en.seeThrough.applyTo}</legend>
+                        {seeThroughPlaces.map(place => (
+                          <label key={place}>
+                            <input type="checkbox" checked={glassPlaces.includes(place)} onChange={event => {
+                              const checked = event.currentTarget.checked;
+                              void savePreferences({ ...preferences,
+                                seeThroughPlaces: seeThroughPlaces.filter(option => option === place ? checked : glassPlaces.includes(option)),
+                              });
+                            }} />
+                            {en.seeThrough.places[place]}
+                          </label>
+                        ))}
+                      </fieldset>
+                      <p className="see-through-off">{en.seeThrough.off}</p>
+                      {!chosenTheme.theme.backdrop?.strength && <p>{en.seeThrough.hint}</p>}
                       {preferenceError && <p role="alert">{preferenceError}</p>}
                     </section>
                     <WelcomeSettingsSection token={token} name={name} pages={links} value={welcomeSettings}

@@ -147,7 +147,7 @@ button {
   line-height: 1.2;
   color: var(--text-primary);
   background-color: var(--surface-card);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--glass-button-border, var(--border-default));
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
   cursor: pointer;
@@ -160,7 +160,7 @@ button {
 
 button:hover:not(:disabled) {
   background-color: var(--surface-hover);
-  border-color: var(--border-strong);
+  border-color: var(--glass-button-border, var(--border-strong));
 }
 
 button:disabled {
@@ -303,6 +303,69 @@ dialog {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-lg);
+}
+
+/* Glass tokens stay local to the card. Interactive overlays and the
+   sidebar's search bar retain their solid tokens. */
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  :is(
+    :root[data-glass-sidebar] .workspace > .nav-slot > nav,
+    :root[data-glass-assistant] .workspace-content:not([data-chat-cover]) > .chat-panel,
+    :root[data-glass-pages] .workspace-main > main > .page-view:not(:has(> .home))
+  ) {
+    --text-secondary: var(--glass-panel-muted);
+    --theme-link: var(--glass-panel-link);
+    --field-border: var(--glass-panel-field);
+    --glass-button-border: var(--glass-panel-field);
+    --focus-ring-color: var(--glass-panel-ring);
+    --accent-soft: var(--glass-panel-soft);
+    isolation: isolate;
+    background-color: color-mix(in srgb, var(--surface-card) var(--glass-panel-opacity), transparent);
+    box-shadow: none;
+  }
+
+  :is(
+    :root[data-glass-sidebar] .workspace > .nav-slot > nav,
+    :root[data-glass-assistant] .workspace-content:not([data-chat-cover]) > .chat-panel,
+    :root[data-glass-pages] .workspace-main > main > .page-view:not(:has(> .home))
+  )::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    z-index: -1;
+    pointer-events: none;
+    backdrop-filter: blur(16px);
+    box-shadow: inset 0 1px color-mix(in srgb, white 22%, transparent);
+  }
+
+  :root[data-glass-sidebar] .workspace > .nav-slot > nav :is(.nav-search-trigger, .nav-search),
+  :is([data-glass-sidebar], [data-glass-assistant], [data-glass-pages], [data-glass-widgets])
+    :is(dialog, [popover], .menu-popup, .toast) {
+    --text-secondary: var(--solid-muted);
+    --theme-link: var(--solid-link);
+    --field-border: var(--solid-field);
+    --glass-button-border: initial;
+    --focus-ring-color: var(--solid-ring);
+    --accent-soft: var(--solid-soft);
+  }
+
+  /* While searching, the sidebar lies over the page, so it is solid. */
+  :root[data-glass-sidebar] .workspace > .nav-slot > nav[data-searching] {
+    background-color: var(--surface-card);
+  }
+
+  :root[data-glass-sidebar] .workspace > .nav-slot > nav[data-searching]::after {
+    display: none;
+  }
+
+  :root[data-glass-sidebar] .workspace > .nav-slot > nav .nav-search-trigger:not(:hover) {
+    background-color: var(--surface-card);
+  }
+
+  :root[data-glass-sidebar] .workspace nav [aria-current='page'] .icon {
+    color: var(--theme-link);
+  }
 }
 
 /* Theme frames: tech and holo */

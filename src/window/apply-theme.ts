@@ -1,4 +1,4 @@
-import { renderColors, fontStacks, pageGlow, suggestColor, themeSchema, type Mode, type Theme } from '../shared/themes.ts';
+import { renderColors, fontStacks, pageGlow, seeThroughColors, suggestColor, themeSchema, type Mode, type Theme } from '../shared/themes.ts';
 import { calmTokens } from './calm-tokens.ts';
 
 export function applyTheme(input: Theme, mode: Mode, calm: boolean) {
@@ -70,6 +70,11 @@ export function applyTheme(input: Theme, mode: Mode, calm: boolean) {
     '--theme-link': c.link,
     '--field-border': field,
     '--focus-ring-color': ring,
+    '--solid-muted': calm ? calmTokens[mode]['--text-secondary'] : c.muted,
+    '--solid-link': c.link,
+    '--solid-field': field,
+    '--solid-ring': ring,
+    '--solid-soft': calm ? calmTokens[mode]['--accent-soft'] : c.soft,
     '--welcome-font': calm ? "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" : fontStacks[theme.textFont],
   };
   for (const [name, value] of Object.entries(tokens)) {
@@ -79,4 +84,14 @@ export function applyTheme(input: Theme, mode: Mode, calm: boolean) {
   if (hasBackdrop) document.documentElement.dataset.backdrop = 'true';
   else delete document.documentElement.dataset.backdrop;
   return calm ? calmTokens[mode]['--text-primary'] : p.text;
+}
+
+export function glassTokens(theme: Theme, mode: Mode, calm: boolean) {
+  const palette = theme[mode];
+  const colors = renderColors(palette, mode, calm);
+  const glow = pageGlow(palette, theme.glow, [palette.text, colors.muted, colors.link]);
+  return {
+    panel: seeThroughColors(palette, mode, calm, glow, theme.backdrop),
+    widget: seeThroughColors(palette, mode, calm, glow, theme.backdrop, true),
+  };
 }

@@ -50,6 +50,8 @@ test('profile preferences upgrade, validate, and stay with their profile', async
   for (const input of [
     { ...preferences, appearance: 'auto' }, { ...preferences, startPage: 'settings' },
     { ...preferences, motion: 'fast' }, { ...preferences, extra: true }, { appearance: 'dark' },
+    ...[-1, 101, 0.5, '50'].map(seeThrough => ({ ...preferences, seeThrough })),
+    ...[['titlebar'], ['sidebar', 'sidebar']].map(seeThroughPlaces => ({ ...preferences, seeThroughPlaces })),
   ]) assert.deepEqual(profiles.savePreferences(token, input), invalid);
   assert.deepEqual(await profiles.create(token, 'Invalid', { ...preferences, startPage: 'settings' }), invalid);
   assert.deepEqual(await profiles.create(token, 'Invalid', { ...preferences, motion: 'fast' }), invalid);
@@ -63,10 +65,15 @@ test('profile preferences upgrade, validate, and stay with their profile', async
     ok: true, value: { appearance: 'dark', startPage: 'home', motion: 'calm' },
   });
 
+  const glass = { ...preferences, seeThrough: 75, seeThroughPlaces: ['sidebar', 'widgets'] };
+  assert.deepEqual(profiles.savePreferences(token, glass), { ok: true, value: null });
+  assert.deepEqual(profiles.readPreferences(token), { ok: true, value: glass });
+
   const dock = { assistantPlace: 'bottom', assistantSideWidth: 480, assistantBottomHeight: 360 };
   const damagedDock = new DatabaseSync(file);
   damagedDock.prepare('UPDATE core_preferences SET preferences = ?').run(JSON.stringify({
     ...preferences, ...dock, assistantPlace: 'float', assistantSideWidth: '480', futureField: true,
+    seeThrough: 101, seeThroughPlaces: ['titlebar'],
   }));
   damagedDock.close();
   assert.deepEqual(profiles.readPreferences(token), {

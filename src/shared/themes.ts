@@ -193,6 +193,70 @@ export function renderColors(p: Palette, mode: Mode, calm: boolean) {
   };
 }
 
+// Bound source-over paint and blur by channel. Additive paint can saturate
+// channels, including where the glow buffer or the pointer light overlaps.
+function backdropBounds(p: Palette, mode: Mode, glow: number, backdrop?: Backdrop) {
+  if (!backdrop?.strength) {
+    const canvas = channels(p.background);
+    const lit = channels(mix(p.background, p.glow, glow / 100));
+    return [Math.min, Math.max].map(extreme => '#' + canvas.map((value, index) =>
+      extreme(value, lit[index]).toString(16).padStart(2, '0')).join(''));
+  }
+  const paints = backdrop.layers.flatMap(layer => {
+    const colors = [...layer.colors];
+    if (layer.shape === 'dot' || layer.shape === 'link' || layer.shape === 'star') {
+      colors.push(mode === 'dark' ? '#ffffff' : '#82afeb');
+    }
+    if (layer.shape === 'bubble') colors.push('#ffffff');
+    if (layer.shape === 'ember') colors.push(mode === 'dark' ? '#ffffff' : '#7a1604');
+    return colors;
+  }).map(channels);
+  const additive = mode === 'dark' && (
+    backdrop.layers.some(layer => layer.blend === 'light') ||
+    backdrop.react === 'light' || (
+      (backdrop.react === 'push' || backdrop.react === 'pull') &&
+      backdrop.layers.some(layer => layer.shape === 'flame' || layer.shape === 'aurora')
+    )
+  );
+  const canvas = channels(p.background);
+  return [false, true].map(upper => '#' + canvas.map((base, index) => {
+    const extremes = [base, ...paints.map(color => color[index])];
+    const limit = upper ? (additive ? 255 : Math.max(...extremes)) : Math.min(...extremes);
+    const value = base + (limit - base) * backdrop.strength / 100;
+    return (upper ? Math.ceil(value) : Math.floor(value)).toString(16).padStart(2, '0');
+  }).join(''));
+}
+
+export function seeThroughColors(p: Palette, mode: Mode, calm: boolean, glow: number,
+  backdrop?: Backdrop, overlaps = false) {
+  const c = renderColors(p, mode, calm);
+  // Home cards can overlap one another, including the contents of other cards.
+  const behind = overlaps ? ['#000000', '#ffffff'] : backdropBounds(p, mode, glow, backdrop);
+  const states = [c.card, c.subtle, c.hover, c.soft];
+  const passes = (color: string, low: string, high: string, minimum: number) =>
+    (luminance(color) <= luminance(low) && contrast(color, low) >= minimum) ||
+    (luminance(color) >= luminance(high) && contrast(color, high) >= minimum);
+  for (let strength = 100; strength > 0; strength--) {
+    // Include every slider position between solid and this candidate, and
+    // every opaque state inside it (rows, selected/hover states and controls).
+    const samples = [...states, ...behind.map(endpoint => mix(c.card, endpoint, strength / 100))].map(channels);
+    const [low, high] = [Math.min, Math.max].map(extreme => '#' + [0, 1, 2].map(channel =>
+      extreme(...samples.map(color => color[channel])).toString(16).padStart(2, '0')).join(''));
+    if (!passes(p.text, low, high, 4.5)) continue;
+    const adjust = (seed: string, minimum: number) => {
+      const color = suggestColor(seed, [low, high], minimum);
+      // A color between the endpoints can pass against both and still fail
+      // against a color in the middle. The primary text already passes there.
+      return color && passes(color, low, high, minimum) ? color : p.text;
+    };
+    const muted = adjust(c.muted, 4.5);
+    const link = adjust(c.link, 4.5);
+    const ring = adjust(c.ring ?? p.accent, 3);
+    const field = adjust(c.field ?? p.text, 3);
+    return { strength, muted, link, ring, field, soft: c.soft };
+  }
+}
+
 export function checkReadability(theme: Theme, calm = false) {
   return modes.flatMap(mode => {
     const p = theme[mode];

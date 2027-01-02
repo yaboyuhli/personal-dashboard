@@ -152,6 +152,23 @@ main:has(> .page-view > .home[data-customizing='true']) {
     box-shadow var(--motion-out) var(--motion-ease);
 }
 
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  :root[data-glass-widgets] .workspace .home
+    .home-widget:not([data-card='false']):not([data-widget-id='home.greeting']) > .home-widget-box,
+  :root[data-glass-widgets][data-backdrop='true'] .workspace .home
+    .home-widget[data-widget-id='home.greeting']:not([data-card='false']) > .home-widget-box {
+    --text-secondary: var(--glass-widget-muted);
+    --theme-link: var(--glass-widget-link);
+    --field-border: var(--glass-widget-field);
+    --glass-button-border: var(--glass-widget-field);
+    --focus-ring-color: var(--glass-widget-ring);
+    --accent-soft: var(--glass-widget-soft);
+    background-color: color-mix(in srgb, var(--surface-card) var(--glass-widget-opacity), transparent);
+    background-image: none;
+    box-shadow: inset 0 1px color-mix(in srgb, white 22%, transparent);
+  }
+}
+
 /* Edge brightening on all frames (inner light is on .home-widget-box background-image) */
 .home-widget:not([data-card='false']):not([data-widget-id='home.greeting']) > .home-widget-box::after {
   content: '';

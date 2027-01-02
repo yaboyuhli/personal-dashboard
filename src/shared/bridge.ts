@@ -6,6 +6,7 @@ import type { UpdateStatus } from './updates.ts';
 import type { AssistantSettings } from './assistant.ts';
 import type { Theme, ThemeCollection } from './themes.ts';
 import type { ProfilePreferences } from './profile-preferences.ts';
+import type { WordSourceAction, WordSourceResult } from './word-sources.ts';
 import type { WelcomeSettings } from './welcome-day.ts';
 import type { HomeLayout } from './home-layout.ts';
 
@@ -36,6 +37,7 @@ export const welcomeSettingsChannels = {
   read: 'dashboard:welcome-settings:read',
   save: 'dashboard:welcome-settings:save',
 } as const;
+export const wordSourceChannel = 'dashboard:word-sources';
 export const welcomeChannel = 'dashboard:welcome';
 export const homeLayoutChannels = {
   read: 'dashboard:home-layout:read',
@@ -80,6 +82,7 @@ export const accessChannels = {
 
 export type Permission = { name: string; label: string; granted: boolean };
 export type PendingApproval = {
+  operation: string;
   id: string;
   label: string;
   risk: 'write' | 'external';
@@ -116,6 +119,7 @@ export interface Dashboard {
   onDataChanged(listener: (moduleId: string) => void): () => void;
   readWelcomeSettings(token: string): Promise<CallResult<WelcomeSettings>>;
   saveWelcomeSettings(token: string, settings: WelcomeSettings): Promise<CallResult<null>>;
+  wordSource(token: string, action: WordSourceAction): Promise<CallResult<WordSourceResult>>;
   welcome(token: string): Promise<CallResult<{ show: boolean; wordIndex: number }>>;
   readHomeLayout(token: string): Promise<CallResult<HomeLayout>>;
   saveHomeLayout(token: string, layout: HomeLayout): Promise<CallResult<null>>;

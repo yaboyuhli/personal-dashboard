@@ -70,7 +70,7 @@ test('a profile from before theme drafts upgrades and keeps its themes', async t
   assert.equal(first.saveThemes(token, themes).ok, true);
   await first.close();
   const db = new DatabaseSync(join(root, 'profiles', id, 'data.sqlite'));
-  db.exec("DROP TABLE core_welcome_starts; DROP TABLE core_welcome_settings; DROP TABLE core_assistant; DROP TABLE core_theme_draft; UPDATE core_migrations SET count = 5 WHERE id = 'core'");
+  db.exec("DROP TABLE core_word_sources; DROP TABLE core_word_addresses; DROP TABLE core_welcome_starts; DROP TABLE core_welcome_settings; DROP TABLE core_assistant; DROP TABLE core_theme_draft; UPDATE core_migrations SET count = 5 WHERE id = 'core'");
   db.close();
   const second = new Profiles(root, []);
   t.after(async () => {

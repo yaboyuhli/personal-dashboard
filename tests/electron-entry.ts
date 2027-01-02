@@ -11,4 +11,23 @@ startDashboard(new URL(/* @vite-ignore */ '../../dist/', import.meta.url), profi
       throw error;
     }
   });
+}, async address => {
+  if (address === 'https://words.example.org/today') {
+    return { status: 200, data: [{ q: 'A text from the test service.', a: 'Test Author' }] };
+  }
+  if (/^https:\/\/www\.thaqalayn-api\.net\/api\/v2\/Nahj-al-Balagha-Radi\/\d+$/.test(address)) {
+    return {
+      status: 200,
+      data: {
+        englishText: 'Patience is of two kinds: patience over what pains you, and patience against what you covet.',
+        arabicText: 'الصبر صبران',
+        book: 'Nahj al-Balagha',
+        volume: '',
+        translator: 'Askari Jafari',
+        author: 'Imam Ali',
+        majlisiGrading: '',
+      },
+    };
+  }
+  throw new Error('Unknown test source.');
 });

@@ -1,22 +1,24 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, safeStorage, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
 import { z } from 'zod';
 import { calendars, migrations, notifications, operations, operationLabels, permissionLabels, searches, sources } from '../generated/core.ts';
 import {
   accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, assistantChannels, themeChannels, updateChannels, profileChannels, searchChannel, sourcesChannel,
-  unsavedChannel, titleBarChannel, menuCommandChannel, menuCommands, welcomeChannel, welcomeSettingsChannels,
+  unsavedChannel, titleBarChannel, menuCommandChannel, menuCommands, welcomeChannel, welcomeSettingsChannels, wordSourceChannel,
   type CallResult,
 } from '../shared/bridge.ts';
 import { chatgptProvider } from './ai/chatgpt.ts';
 import { base } from './ai/chatgpt-auth.ts';
 import { ChatError } from './ai/provider.ts';
 import { Profiles } from './profiles.ts';
+import { wordLabels, wordPermissions } from './word-sources.ts';
+import type { publicJSON } from './public-json.ts';
 import { themeOperationLabels, themePermissions, themeTools } from './theme-tools.ts';
 import { updates } from './updates.ts';
 import { leaveText } from '../shared/leave-text.ts';
 
-export function startDashboard(directory: URL, onReady?: (profiles: Profiles) => void) {
+export function startDashboard(directory: URL, onReady?: (profiles: Profiles) => void, getWordJSON?: typeof publicJSON) {
   const windowDirectory = new URL('window/', directory);
   const page = new URL('index.html', windowDirectory);
   const assets = new URL('assets/', windowDirectory);
@@ -67,9 +69,9 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
 
     void app.whenReady().then(() => {
       const profiles = new Profiles(app.getPath('userData'), migrations, {
-        operations, sources, themes: themeTools,
-        permissionLabels: new Map([...permissionLabels, ...themePermissions]),
-        operationLabels: new Map([...operationLabels, ...themeOperationLabels]),
+        operations, sources, themes: themeTools, getWordJSON,
+        permissionLabels: new Map([...permissionLabels, ...themePermissions, ...wordPermissions]),
+        operationLabels: new Map([...operationLabels, ...themeOperationLabels, ...wordLabels]),
         createProvider: chatgptProvider({
           packaged: app.isPackaged,
           openBrowser: url => shell.openExternal(url),
@@ -97,6 +99,7 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
         open: url => shell.openExternal(url),
       });
       onReady?.(profiles);
+      powerMonitor.on('resume', () => profiles.refreshWords());
       function register(channel: string, action: (...args: unknown[]) => CallResult | Promise<CallResult>) {
         ipcMain.handle(channel, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<CallResult> => {
           const contents = window?.webContents;
@@ -141,6 +144,7 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       register(accessChannels.decide, (token, id, approve) => profiles.decideApproval(token, id, approve));
       register(welcomeSettingsChannels.read, token => profiles.readWelcomeSettings(token));
       register(welcomeSettingsChannels.save, (token, settings) => profiles.saveWelcomeSettings(token, settings));
+      register(wordSourceChannel, (token, action) => profiles.wordSource(token, action));
       register(welcomeChannel, token => profiles.welcome(token));
       register(homeLayoutChannels.read, token => profiles.readHomeLayout(token));
       register(homeLayoutChannels.save, (token, layout) => profiles.saveHomeLayout(token, layout));

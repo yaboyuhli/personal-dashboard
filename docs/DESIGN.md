@@ -46,7 +46,7 @@ Modules can export a core search contribution, which the generated registry disc
 
 Modules may contribute dated open items and name a write operation to complete them. The active profile's window reads up to 100 due items in time order, their full count, and the next due time, with an indication if a module's results are missing. Home and the Due dialog show the list, and reminders appear only while the app is open.
 
-Modules may export a calendar range read and a window label for opening their add form with a proposed local date and time. The generated registries discover both. The checked window bridge reads only the active profile, returning at most 1,000 items from a range of at most 62 days in time order, with the full count and any partial failure. Calendar uses local days and opens module pages through the shell's unsaved-changes check. Calendar reads are outside the AI gateway. Optional window calendar actions translate quick add, move, completion and reopening into existing checked operations. Dragging between days preserves the local time, and reversible writes offer eight seconds to undo.
+Modules may export a calendar range read and a window label for opening their add form with a proposed local date and time. The generated registries discover both. The checked window bridge reads only the active profile, returning at most 1,000 items from a range of at most 62 days in time order, with the full count and any partial failure. Calendar uses local days and opens module pages through the shell's unsaved-changes check. Calendar reads are outside the AI gateway. Optional window calendar actions translate quick add, move, completion and reopening into existing checked operations. Dragging between days preserves the local time, and reversible writes offer eight seconds to undo. Date and time fields keep native keyboard entry and validation alongside a themed local-calendar picker that shares the calendar page's week-start and date formats.
 
 A module's window entry may also export an optional `useWidgets(token)` hook that returns runtime widgets (`LiveWidget[]`) with their own cell sizes. The generated window registry passes it on, and Home calls each hook in a fixed order alongside fixed widgets without naming any module.
 
@@ -106,6 +106,8 @@ Arranging happens on the dashboard: the user clicks Customize, moves or hides wi
 
 ### Playground
 The Playground lets users start from built-in examples or work with the assistant on checked JSON widget recipes. Drafts preview at their real Home size using a local copy of sample data (or read-only saved data once on Home), and nothing reaches Home until the user presses "Add to dashboard" or "Update on dashboard" for the exact draft on screen. Each widget on Home renders inside an error boundary, keeps its own entries and debounced kept state, stays stored when hidden, and can be deleted for good only after confirmation.
+
+Modules can contribute a named widget source with fixed fields and a reader through the generated core registry. Both callers get only source metadata in operation context; the checked window source channel reads the requested modules in the active profile, caps each result at 2,000 rows and discards results after a profile change. The assistant gateway never uses that channel, and source rows stay out of recipes and widget persistence.
 
 Recipe values can use local weekdays and measure days since a saved date, and a week part groups editable entries from Monday to Sunday.
 

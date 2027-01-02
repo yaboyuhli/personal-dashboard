@@ -714,7 +714,7 @@ test('customizes the welcome and opens Home after restart', async ({}, testInfo)
     await page.getByRole('button', { name: 'Create profile' }).click();
     const welcome = page.getByRole('region', { name: 'Welcome', exact: true });
     await expect(welcome.getByText('Hi, Personal')).toBeVisible();
-    await welcome.getByRole('button', { name: 'Add words of the day' }).click();
+    await welcome.getByRole('button', { name: 'Words of the day settings' }).click();
     const settings = page.getByRole('region', { name: 'Welcome', exact: true });
     await settings.getByRole('button', { name: 'Remove chip 3' }).click();
     await settings.getByRole('button', { name: 'Remove chip 3' }).click();

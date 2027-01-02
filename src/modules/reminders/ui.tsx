@@ -1,3 +1,4 @@
+import { DateField } from '../../window/date-field.tsx';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { CalendarActions } from '../../shared/calendar.ts';
 import { dueFormat, localMinute, readDue } from '../../shared/dates.ts';
@@ -90,8 +91,7 @@ export default function RemindersPage({ token, itemId, initialDue }: { token: st
   const form = <form className="reminder-fields" onSubmit={save}>
     <label>{en.text}<input ref={field} required maxLength={200} value={title} readOnly={busy}
       onChange={event => setTitle(event.target.value)} /></label>
-    <label>{en.due}<input type="datetime-local" required value={due} readOnly={busy}
-      onChange={event => setDue(event.target.value)} /></label>
+    <DateField label={en.due} required value={due} readOnly={busy} onValueChange={setDue} />
     <div className="reminder-actions">
       <button className="button-primary" disabled={busy}>{editing ? en.save : en.add}</button>
       {(editing || dirty) && <button type="button" disabled={busy} onClick={reset}>{en.cancel}</button>}

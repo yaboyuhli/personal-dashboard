@@ -1,7 +1,12 @@
 import type { ReactNode } from 'react';
 import type { IconName } from '../shared/icons.ts';
 
-const paths: Record<IconName, ReactNode> = {
+type WindowIcon = IconName | 'chevron-left' | 'chevron-right' | 'minus';
+
+const paths: Record<WindowIcon, ReactNode> = {
+  'chevron-left': <path d="M15 6l-6 6l6 6" />,
+  'chevron-right': <path d="M9 6l6 6l-6 6" />,
+  minus: <path d="M5 12h14" />,
   home: <>
     <path d="M5 12l-2 0l9 -9l9 9l-2 0" />
     <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7" />
@@ -148,7 +153,7 @@ const paths: Record<IconName, ReactNode> = {
   </>,
 };
 
-export function Icon({ name, className }: { name: IconName; className?: string }) {
+export function Icon({ name, className }: { name: WindowIcon; className?: string }) {
   return (
     <svg
       className={className ? `icon ${className}` : 'icon'}

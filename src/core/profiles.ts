@@ -1,3 +1,4 @@
+import { sourceIds, sourceRows, type SourceInfo, type SourceContribution, type SourceResult } from '../shared/sources.ts';
 import { randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -100,6 +101,7 @@ const coreMigrations: Migrations = {
 type Chat = ReturnType<typeof chatSession>;
 
 type Tools = {
+  sources?: readonly SourceInfo[];
   createProvider?: (folder: string, signal: AbortSignal, tools: ChatTools) => Provider;
   onChatEvent?: (event: ChatEvent) => void;
   operations: Record<string, RegisteredOperation>;
@@ -383,10 +385,10 @@ export class Profiles {
         operations: [...(this.tools.themes?.(connection, () => this.tools.onDataChange?.('themes')) ?? []), ...Object.values(this.tools.operations).map(operation => ({
           ...operation,
           onSaved: () => operationSucceeded(operation),
-          run(input: unknown, signal: AbortSignal) {
+          run: (input: unknown, signal: AbortSignal) => {
             const database = databases.get(operation.moduleId);
             if (!database) throw new Error('Module database unavailable');
-            return operation.run(input, { database, signal });
+            return operation.run(input, { database, signal, sources: this.sourceInfo() });
           },
         }))],
         permissions: {
@@ -439,6 +441,30 @@ export class Profiles {
 
   private session(token: unknown) {
     return !this.queue && !this.closing && this.active?.token === token ? this.active : null;
+  }
+
+  private sourceInfo(): readonly SourceInfo[] {
+    return (this.tools.sources ?? []).map(({ id, name, fields }) => ({ id, name, fields }));
+  }
+
+  async sources(contributions: readonly (SourceInfo & Pick<SourceContribution, 'read'>)[],
+    token: unknown, input: unknown): Promise<CallResult<SourceResult[]>> {
+    const session = this.session(token);
+    if (!session) return changed;
+    const ids = sourceIds.safeParse(input);
+    const available = new Map(contributions.map(source => [source.id, source]));
+    if (!ids.success || ids.data.some(id => !available.has(id))) return invalid;
+    const value = await Promise.all(ids.data.map(async id => {
+      const { name, fields, read } = available.get(id)!;
+      const info = { id, name, fields };
+      try {
+        const database = session.databases.get(id);
+        return { ...info, rows: database ? sourceRows(info, await read(database)) : null };
+      } catch {
+        return { ...info, rows: null };
+      }
+    }));
+    return this.session(token) === session ? { ok: true, value } : changed;
   }
 
   async search(contributions: readonly { id: string; search: SearchContribution }[],
@@ -784,7 +810,7 @@ export class Profiles {
       if (!parsed.success) return { ok: false, code: 'INVALID_INPUT' };
       const database = session.databases.get(operation.moduleId);
       if (!database) return { ok: false, code: 'FAILED' };
-      const output = await operation.run(parsed.data, { database, signal: session.controller.signal });
+      const output = await operation.run(parsed.data, { database, signal: session.controller.signal, sources: this.sourceInfo() });
       if (this.active !== session) return changed;
       session.operationSucceeded(operation);
       const result = await operation.output.safeParseAsync(output);

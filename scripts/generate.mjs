@@ -39,6 +39,7 @@ modules.sort((a, b) => a.manifest.navigation - b.manifest.navigation);
   await writeFile(new URL('core.ts', directory), `${imports(['contracts', 'core'])}
 import { register } from '../shared/modules.ts';
 import type { Migrations } from '../core/profiles.ts';
+import type { SourceContribution } from '../shared/sources.ts';
 import type { CalendarContribution } from '../shared/calendar.ts';
 import type { SearchContribution } from '../shared/search.ts';
 import type { NotificationContribution } from '../shared/notifications.ts';
@@ -52,7 +53,7 @@ export const operationLabels: ReadonlyMap<string, string> = new Map(${JSON.strin
     .filter(([name]) => name.startsWith(data.id + '.'))),
 )});
 
-const coreEntries: { default: unknown; migrations?: readonly string[]; search?: SearchContribution; notifications?: NotificationContribution; calendar?: CalendarContribution }[] =
+const coreEntries: { default: unknown; migrations?: readonly string[]; search?: SearchContribution; notifications?: NotificationContribution; calendar?: CalendarContribution; source?: SourceContribution }[] =
   [${modules.map((_, index) => `core${index}`).join(', ')}];
 const ids = [${modules.map(module => JSON.stringify(module.data.id)).join(', ')}];
 export const searches = ids.flatMap((id, index) => {
@@ -66,6 +67,12 @@ export const notifications = ids.flatMap((id, index) => {
 export const calendars = ids.flatMap((id, index) => {
   const contribution = coreEntries[index].calendar;
   return contribution ? [{ id, contribution }] : [];
+});
+const sourceNames: (string | null)[] = ${JSON.stringify(modules.map(module => module.sourceName ?? null))};
+export const sources = ids.flatMap((id, index) => {
+  const source = coreEntries[index].source;
+  const name = sourceNames[index];
+  return source && name ? [{ id, name, fields: source.fields, read: source.read }] : [];
 });
 export const migrations: Migrations[] = ids
   .map((id, index) => ({ id, migrations: coreEntries[index].migrations ?? [] }));

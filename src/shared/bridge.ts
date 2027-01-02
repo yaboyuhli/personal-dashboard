@@ -47,6 +47,7 @@ export const preferenceChannels = {
   save: 'dashboard:preferences:save',
 } as const;
 export const unsavedChannel = 'dashboard:unsaved';
+export const titleBarChannel = 'dashboard:title-bar';
 export const accessChannels = {
   list: 'dashboard:permissions:list',
   set: 'dashboard:permissions:set',
@@ -106,6 +107,7 @@ export interface Dashboard {
   readPreferences(token: string): Promise<CallResult<ProfilePreferences>>;
   savePreferences(token: string, preferences: ProfilePreferences): Promise<CallResult<null>>;
   setUnsaved(token: string, dirty: boolean): Promise<CallResult>;
+  setTitleBarColor(symbolColor: string): Promise<CallResult<null>>;
   listProfiles(): Promise<CallResult<ProfileList>>;
   createProfile(token: string | null, name: string, preferences: ProfilePreferences): Promise<CallResult<ActiveProfile>>;
   switchProfile(token: string | null, id: string): Promise<CallResult<ActiveProfile>>;

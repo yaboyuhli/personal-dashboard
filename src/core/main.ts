@@ -3,8 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron';
 import { calendars, migrations, notifications, operations, operationLabels, permissionLabels, searches, sources } from '../generated/core.ts';
 import {
-  accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, assistantChannels, themeChannels, updateChannels, profileChannels, searchChannel, sourcesChannel,
-  unsavedChannel, welcomeChannel,
+  accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, assistantChannels, themeChannels, updateChannels, profileChannels, searchChannel, sourcesChannel, unsavedChannel, welcomeChannel, titleBarChannel,
   type CallResult,
 } from '../shared/bridge.ts';
 import { chatgptProvider } from './ai/chatgpt.ts';
@@ -25,7 +24,17 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
   let resetUnsaved = () => {};
 
   function openWindow() {
+    const isWin = process.platform === 'win32';
+    const isMac = process.platform === 'darwin';
     const current = new BrowserWindow({
+      ...(!isMac ? { autoHideMenuBar: true } : {}),
+      ...(isWin ? {
+        titleBarStyle: 'hidden' as const,
+        titleBarOverlay: { color: '#00000000', symbolColor: '#181b29', height: 36 },
+      } : isMac ? {
+        titleBarStyle: 'hiddenInset' as const,
+        trafficLightPosition: { x: 12, y: 10 },
+      } : {}),
       webPreferences: {
         preload,
         contextIsolation: true,
@@ -151,6 +160,16 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       register(preferenceChannels.read, token => profiles.readPreferences(token));
       register(preferenceChannels.save, (token, preferences) => profiles.savePreferences(token, preferences));
       register(unsavedChannel, (token, dirty) => profiles.setUnsaved(token, dirty));
+      const hexColor = /^#[0-9a-f]{6}$/i;
+      register(titleBarChannel, symbolColor => {
+        if (typeof symbolColor !== 'string' || !hexColor.test(symbolColor)) {
+          return { ok: false, code: 'INVALID_INPUT' };
+        }
+        if (process.platform === 'win32' && window && !window.isDestroyed()) {
+          window.setTitleBarOverlay({ color: '#00000000', symbolColor, height: 36 });
+        }
+        return { ok: true, value: null };
+      });
 
       let quitting = false;
       let closed = false;

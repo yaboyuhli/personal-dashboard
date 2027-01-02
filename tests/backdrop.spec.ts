@@ -37,6 +37,17 @@ test('previews see-through while dragging and remembers it on release', async ({
     await page.mouse.move(track.x + 8, track.y + track.height / 2);
     await page.mouse.down();
     await page.mouse.move(track.x + track.width * 0.75, track.y + track.height / 2);
+    // The system setting decides first, and test machines differ in it.
+    const cdp = await page.context().newCDPSession(page);
+    const transparency = (value: string) => cdp.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-transparency', value }],
+    });
+    const off = page.getByText('Transparency is turned off in your system settings');
+    await transparency('reduce');
+    await expect.poll(alpha).toBe(1);
+    await expect(off).toBeVisible();
+    await transparency('no-preference');
+    await expect(off).toBeHidden();
     await expect.poll(alpha).toBeLessThan(1);
     expect(await savedStrength()).toBe(0);
     await page.mouse.up();

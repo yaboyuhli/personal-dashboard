@@ -113,6 +113,7 @@ export default {
     value: (strength: number) => strength === 0 ? 'Solid, 0%' : strength === 100 ? 'Clear, 100%' : `${strength}%`,
     applyTo: 'Apply to',
     places: { sidebar: 'Sidebar', assistant: 'Assistant', pages: 'Pages', widgets: 'Widgets' },
+    off: 'Transparency is turned off in your system settings, so everything stays solid.',
     hint: 'See-through shows best with a theme that has a background scene.',
   },
   appearance: 'Appearance',

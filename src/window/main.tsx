@@ -827,6 +827,7 @@ function Workspace({ token, name, controls, updates }: {
                           </label>
                         ))}
                       </fieldset>
+                      <p className="see-through-off">{en.seeThrough.off}</p>
                       {!chosenTheme.theme.backdrop?.strength && <p>{en.seeThrough.hint}</p>}
                       {preferenceError && <p role="alert">{preferenceError}</p>}
                     </section>

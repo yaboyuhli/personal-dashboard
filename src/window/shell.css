@@ -253,6 +253,12 @@ form > div:has(label) {
   font-size: var(--text-sm);
 }
 
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  .see-through-off {
+    display: none;
+  }
+}
+
 .see-through-places {
   display: flex;
   flex-wrap: wrap;

@@ -564,6 +564,31 @@ const commandCenter: Recipe = {
   ] },
 };
 
+const openDue = [
+  { field: 'done', is: 'equal', value: false },
+  { field: 'due', is: 'through_today' },
+] as const;
+
+const todaysProgress: Recipe = {
+  version: 1, title: "Today's progress", icon: 'list-check', size: { w: 4, h: 14 },
+  data: [{ id: 'tasks', source: 'tasks' }], state: [],
+  view: { part: 'column', gap: 'small', parts: [
+    { part: 'progress', name: 'Tasks finished today', style: 'ring', featured: true,
+      goal_is_remaining: true, clear: 'All clear for today',
+      value: { count: 'tasks', where: [{ field: 'done_on', is: 'today' }] },
+      goal: { count: 'tasks', where: [...openDue] } },
+    { part: 'list', style: 'timed', of: 'tasks', title: 'title', details: ['due_time', 'due'],
+      where: [...openDue], sort: { by: 'due', order: 'up' }, limit: 5, empty: 'No open tasks due today or earlier.' },
+  ] },
+};
+
+const noteWall: Recipe = {
+  version: 1, title: 'Note wall', icon: 'note', size: { w: 5, h: 13 },
+  data: [{ id: 'notes', source: 'notes' }], state: [],
+  view: { part: 'list', style: 'tiles', of: 'notes', title: 'title', details: ['preview', 'updated'],
+    limit: 4, empty: 'Your latest notes will appear here.' },
+};
+
 export const examples: readonly Recipe[] = [
   workoutMuscles,
   habitWeek,
@@ -575,4 +600,6 @@ export const examples: readonly Recipe[] = [
   projectBoard,
   decideForMe,
   commandCenter,
+  todaysProgress,
+  noteWall,
 ];

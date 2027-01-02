@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import { Icon } from '../../window/icons.tsx';
 import { motionOff } from '../../window/useGlide.ts';
 import { bodyShapes, muscleNames } from './body.ts';
-import type { Action, Collection, Field, Part, PlainColor, Recipe, Scalar, Shape } from './recipe.ts';
+import type { Action, Collection, Field, Part, PlainColor, DisplayRecipe, Scalar, Shape } from './recipe.ts';
 import { weekdays } from './recipe.ts';
 import { bodyMarks, colorOf, compare, localDay, runActions, select, daysLeft, daysOf, fieldText, groupsOf, sharesOf, sorted, textOf, valueOf, type Context, type Entries } from './values.ts';
 import { viewText } from './view-text.ts';
@@ -11,7 +11,7 @@ import { Board, Choice, Clock, ClockProvider, Slider, burst } from './touch.tsx'
 import './view.css';
 
 export type RecipeViewProps = {
-  recipe: Recipe;
+  recipe: DisplayRecipe;
   entries: Entries;
   state: Record<string, Scalar>;
   now: Date;
@@ -182,8 +182,10 @@ function PartView(props: PartProps) {
       const rawVal = valueOf(context, part.value);
       const rawGoal = valueOf(context, part.goal);
       const numVal = typeof rawVal === 'number' && Number.isFinite(rawVal) ? rawVal : 0;
-      const numGoal = typeof rawGoal === 'number' && Number.isFinite(rawGoal) && rawGoal > 0 ? rawGoal : 0;
-      const ratio = numGoal > 0 ? Math.max(0, Math.min(1, numVal / numGoal)) : 0;
+      const goal = typeof rawGoal === 'number' && Number.isFinite(rawGoal) && rawGoal > 0 ? rawGoal : 0;
+      const numGoal = part.goal_is_remaining ? numVal + goal : goal;
+      const clear = part.clear && (part.goal_is_remaining ? goal === 0 : numGoal === 0) ? part.clear : undefined;
+      const ratio = clear ? 1 : numGoal > 0 ? Math.max(0, Math.min(1, numVal / numGoal)) : 0;
       const valText = textOf(context, [numVal]);
       const goalText = textOf(context, [numGoal]);
       const readable = viewText.progressOf(valText, goalText, part.unit);
@@ -194,16 +196,16 @@ function PartView(props: PartProps) {
         const circumference = 2 * Math.PI * radius;
         const offset = circumference * (1 - ratio);
         return (
-          <div className="rv-progress-ring-wrap">
+          <div className="rv-progress-ring-wrap" data-featured={part.featured || undefined}>
             <svg
               className="rv-progress-ring"
               viewBox="0 0 80 80"
               role="progressbar"
               aria-label={part.name}
               aria-valuemin={0}
-              aria-valuemax={numGoal}
-              aria-valuenow={numVal}
-              aria-valuetext={readable}
+              aria-valuemax={clear ? 1 : numGoal}
+              aria-valuenow={clear ? 1 : numVal}
+              aria-valuetext={clear ?? readable}
             >
               <circle className="rv-progress-ring-track" cx="40" cy="40" r={radius} />
               <circle
@@ -213,13 +215,16 @@ function PartView(props: PartProps) {
                 r={radius}
                 strokeDasharray={circumference}
                 strokeDashoffset={offset}
-                style={{ stroke: accent }}
+                style={{ stroke: clear ? 'var(--text-secondary)' : accent }}
               />
-              <text className="rv-progress-ring-text" x="40" y="40">
+              <text className="rv-progress-ring-text" x="40" y={part.featured && !clear ? 34 : 40}>
                 {`${Math.round(ratio * 100)}%`}
               </text>
+              {part.featured && !clear && <text className="rv-progress-ring-total" x="40" y="49">
+                {viewText.ringTotal(valText, goalText)}
+              </text>}
             </svg>
-            <span className="rv-progress-label" dir="auto">{part.name}</span>
+            <span className="rv-progress-label" dir="auto">{clear ?? part.name}</span>
           </div>
         );
       }
@@ -609,6 +614,8 @@ function EntryForm({
   );
 }
 
+const shortListDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+
 function EntryList({
   part,
   context,
@@ -666,6 +673,13 @@ function EntryList({
   const formatCell = (fieldId: string, raw: Scalar | undefined) => {
     if (raw === undefined || raw === null) return '';
     const field = fieldsById.get(fieldId);
+    if (part.part === 'list' && (part.style === 'tiles' || part.style === 'timed') &&
+        field?.type === 'date' && typeof raw === 'string') {
+      const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw + 'T00:00:00' : raw);
+      if (!Number.isFinite(date.getTime())) return '';
+      if (localDay(date) === localDay(context.now)) return part.style === 'tiles' ? viewText.today : '';
+      return shortListDate.format(date);
+    }
     const text = typeof raw === 'boolean' ? (raw ? viewText.yes : viewText.no) : fieldText(context, part.of, fieldId, raw);
     return field?.unit && text ? `${text} ${field.unit}` : text;
   };
@@ -722,7 +736,7 @@ function EntryList({
         )}
         <div className="rv-list-body">
           <span className="rv-list-title" dir="auto">{title}</span>
-          {part.details && part.details.length > 0 && (
+          {(part.part !== 'list' || part.style !== 'timed') && part.details && part.details.length > 0 && (
             <div className="rv-list-details">
               {part.details.map(fid => {
                 const detail = formatCell(fid, entry.values[fid]);
@@ -731,6 +745,14 @@ function EntryList({
             </div>
           )}
         </div>
+        {part.part === 'list' && part.style === 'timed' && part.details && (
+          <div className="rv-list-details rv-list-time">
+            {part.details.map(field => {
+              const detail = formatCell(field, entry.values[field]);
+              return detail ? <span key={field} dir="auto">{detail}</span> : null;
+            })}
+          </div>
+        )}
         {left !== null && <span className="rv-list-left" data-past={left < 0 || undefined}>{viewText.daysLeft(left)}</span>}
         {removeButton(entry, title)}
       </li>
@@ -785,7 +807,7 @@ function EntryList({
   const hasMore = part.limit === undefined && rows.length > shown;
   return (
     <>
-      <ul ref={listRef} tabIndex={-1} className="rv-list">{rows.slice(0, part.limit ?? shown).map(renderEntry)}</ul>
+      <ul ref={listRef} tabIndex={-1} className={part.style ? `rv-list rv-list-${part.style}` : 'rv-list'}>{rows.slice(0, part.limit ?? shown).map(renderEntry)}</ul>
       {hasMore && (
         <button type="button" onClick={() => setShown(n => n + 50)}>{viewText.showMore}</button>
       )}

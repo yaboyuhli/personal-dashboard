@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { z } from 'zod';
+import { sourceField } from '../src/shared/sources.ts';
 import { manifestSchema, operationsSchema } from '../src/shared/modules.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -236,11 +237,19 @@ export async function checkModules(root = project) {
       }
     }
 
-    const { migrations, notifications, calendar } = await readEntry(module.core);
+    const { migrations, notifications, calendar, source } = await readEntry(module.core);
     validate(z.array(z.string()).optional(), migrations, module.core);
     const operations = validate(operationsSchema, (await readEntry(module.contracts)).default, module.contracts);
     if (calendar !== undefined && typeof calendar !== 'function') {
       fail(module.core, 'calendar must be a range read function');
+    }
+    if (source !== undefined) {
+      validate(z.strictObject({
+        name: z.string().refine(key => Object.hasOwn(manifest.translations.en, key)),
+        fields: z.array(sourceField).min(1).max(12).refine(fields => new Set(fields.map(item => item.id)).size === fields.length),
+        read: z.custom(value => typeof value === 'function'),
+      }), source, module.core);
+      module.sourceName = manifest.translations.en[source.name];
     }
     if (notifications !== undefined) {
       if (!operations.some(({ name, risk }) => name === notifications?.operation && risk === 'write')) {

@@ -5,5 +5,5 @@ export default {
   navigation: 1,
   icon: 'note' as const,
   permissions: { 'notes.read': 'permissionRead', 'notes.write': 'permissionWrite' },
-  translations: { en },
+  translations: { en: { ...en, sourceName: 'Your notes' } },
 };

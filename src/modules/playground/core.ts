@@ -47,8 +47,8 @@ function readWidget(database: Database, id: string) {
 // A stored recipe that can no longer be read must not hide the other widgets.
 function readRecipe(text: string): Recipe | undefined {
   try {
-    const checked = checkRecipe(JSON.parse(text));
-    return checked.ok ? checked.recipe : undefined;
+    const recipe = recipeSchema.parse(JSON.parse(text));
+    return recipe.data.some(item => 'source' in item) || checkRecipe(recipe).ok ? recipe : undefined;
   } catch {
     return undefined;
   }
@@ -59,6 +59,7 @@ function collectionOf(database: Database, id: string, name: string) {
   const { recipe } = readWidget(database, id);
   const found = (recipe === null ? undefined : readRecipe(recipe))?.data.find(item => item.id === name);
   if (!found) throw new Error('This data does not exist');
+  if ('source' in found) throw new Error('Sources are read only');
   return found;
 }
 
@@ -68,7 +69,14 @@ type FieldTypes = Record<string, string>;
 // a later recipe leaves it out. Another type would overwrite them, so it needs another field id.
 function fieldTypes(before: FieldTypes, { data }: Recipe): { types: FieldTypes } | { problem: string } {
   const types = { ...before };
-  for (const { id, fields } of data) {
+  for (const item of data) {
+    if ('source' in item) {
+      if (Object.keys(types).some(key => key.startsWith(item.id + '.'))) {
+        return { problem: `"${item.id}" has held widget entries and cannot become a source` };
+      }
+      continue;
+    }
+    const { id, fields } = item;
     for (const field of fields) {
       const key = `${id}.${field.id}`;
       if (types[key] && types[key] !== field.type) {
@@ -117,7 +125,8 @@ function insertEntries(database: Database, id: string, entries: { collection: st
 }
 
 export default {
-  'playground.format': () => ({ guide, format: recipeFormat() as Record<string, unknown>, example }),
+  'playground.format': (_, { sources = [] }) => ({ guide: [guide, ...sources.map(source =>
+    `${source.id} (${source.name}): ${source.fields.map(field => `${field.id} (${field.type})`).join(', ')}`)].join('\n'), format: recipeFormat() as Record<string, unknown>, example }),
   'playground.list': (_, { database }) => database
     .prepare('SELECT id, draft, recipe, updated_at FROM playground_widgets ORDER BY updated_at DESC, id').all()
     .map(row => {
@@ -128,8 +137,8 @@ export default {
       };
     }),
   'playground.read': ({ id }, { database }) => ({ id, recipe: recipeSchema.parse(JSON.parse(readWidget(database, id).draft)) }),
-  'playground.draft': ({ id, recipe }, { database }) => {
-    const checked = checkRecipe(recipe);
+  'playground.draft': ({ id, recipe }, { database, sources }) => {
+    const checked = checkRecipe(recipe, sources);
     if (!checked.ok) return { saved: false as const, problems: checked.problems };
     const draft = JSON.stringify(checked.recipe);
     const now = new Date().toISOString();
@@ -169,7 +178,9 @@ export default {
     return true;
   }),
   // Takes the recipe the user was looking at, so a draft that changed meanwhile is not added unseen.
-  'playground.add_to_home': ({ id, recipe }, { database }) => database.transaction(() => {
+  'playground.add_to_home': ({ id, recipe }, { database, sources }) => database.transaction(() => {
+    const checked = checkRecipe(recipe, sources);
+    if (!checked.ok) throw new Error(checked.problems[0]);
     const widget = readWidget(database, id);
     const draft = readRecipe(widget.draft);
     if (!draft || JSON.stringify(draft) !== JSON.stringify(recipe)) throw new Error('The draft has changed');
@@ -177,7 +188,9 @@ export default {
     if ('problem' in next) throw new Error(next.problem);
     const knownFields = Object.keys(widget.types);
     const hasEntries = database.prepare('SELECT 1 FROM playground_entries WHERE widget_id = ? AND collection = ? LIMIT 1');
-    const samples = draft.data.flatMap(({ id: collection, keep_samples, samples }) => {
+    const samples = draft.data.flatMap(item => {
+      if ('source' in item) return [];
+      const { id: collection, keep_samples, samples } = item;
       // Field types remember data even after it is removed from Home and its entries are emptied.
       if (!keep_samples || knownFields.some(key => key.startsWith(`${collection}.`)) || hasEntries.get(id, collection)) return [];
       return (samples ?? []).map(values => ({ collection, values }));

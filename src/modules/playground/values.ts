@@ -1,4 +1,4 @@
-import { matchesType, weekdays, type Action, type Collection, type Color, type Condition, type Field, type Part, type PlainColor, type Recipe, type Scalar, type Text, type Value } from './recipe.ts';
+import { matchesType, weekdays, type Action, type Collection, type Color, type Condition, type Field, type Part, type PlainColor, type Recipe, type DisplayRecipe, type Scalar, type Text, type Value } from './recipe.ts';
 import { musclesNamed } from './body.ts';
 
 export type Entries = readonly {
@@ -9,7 +9,7 @@ export type Entries = readonly {
 }[];
 
 export type Context = {
-  recipe: Recipe;
+  recipe: DisplayRecipe;
   entries: Entries;
   state: Record<string, Scalar>;
   now: Date;
@@ -173,9 +173,9 @@ export function select(context: Context, collectionId: string, where?: readonly 
     let ok = true;
     for (const { cond, fieldDef, target } of resolved) {
       const val = fieldValue(fieldDef, entry.values[cond.field]);
-      if (cond.is === 'today') {
+      if (cond.is === 'today' || cond.is === 'through_today') {
         const day = toLocalDay(val, cache.today);
-        if (day !== cache.today) { ok = false; break; }
+        if (day === null || (cond.is === 'today' ? day !== cache.today : day > cache.today)) { ok = false; break; }
       } else if (cond.is === 'this_week' || cond.is === 'last_week') {
         const day = toLocalDay(val, cache.today);
         const [start, end] = cond.is === 'this_week' ? [cache.weekStart, cache.weekEnd] : [cache.lastWeekStart, cache.lastWeekEnd];
@@ -464,6 +464,7 @@ export function sampleEntries(recipe: Recipe, now: Date): Entries {
   const today = localDay(now);
   const out: Entries[number][] = [];
   for (const col of recipe.data) {
+    if ('source' in col) continue;
     const samples = col.samples ?? [];
     const dateFields = new Set(col.fields.filter(f => f.type === 'date').map(f => f.id));
     for (let i = 0; i < samples.length; i++) {

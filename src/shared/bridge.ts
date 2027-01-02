@@ -21,6 +21,7 @@ export const chatChannels = {
 export const callChannel = 'dashboard:call';
 export const calendarChannel = 'dashboard:calendar';
 export const dueChannel = 'dashboard:due';
+export const sourcesChannel = 'dashboard:sources';
 export const searchChannel = 'dashboard:search';
 export const profileChannels = {
   list: 'dashboard:profiles:list',
@@ -99,6 +100,7 @@ export interface Dashboard {
   onChatEvent(listener: (event: ChatEvent) => void): () => void;
   calendar(token: string, range: CalendarRange): Promise<CallResult<CalendarResults>>;
   due(token: string): Promise<CallResult<DueResults>>;
+  sources(token: string, ids: string[]): Promise<CallResult<import('./sources.ts').SourceResult[]>>;
   search(token: string, query: string): Promise<CallResult<SearchResults>>;
   call(token: string, operation: string, input: unknown): Promise<CallResult>;
   listPermissions(token: string): Promise<CallResult<Permission[]>>;

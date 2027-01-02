@@ -3,16 +3,16 @@ import type { Recipe } from './recipe.ts';
 
 // Sent to the assistant with the format, so that it can build a widget without seeing any code.
 export const guide = `A widget is a recipe: plain data in the given JSON format. It never contains code, web addresses or HTML.
+Use {id,source} for live rows. The fields below are fixed. No samples or writes to sources, and no saving source values to entries or state. through_today includes today and all earlier days.
+- Progress rings with featured are large and centred with a total. goal_is_remaining adds value to goal. clear gives a full calm ring and a label when the goal or remaining count is zero.
+- List styles: cards gives compact cards. tiles makes responsive tinted cards with short dates and a clamped preview before the last detail. timed puts details at the right and omits today's date.
 
 How to work
-1. Ask only what you need to know, then save a first version with the draft tool. Use id null for a new widget, or the id of an existing one to change it.
-2. If the draft is not saved, correct every problem in the answer and save again.
-3. The user sees the draft in the Playground, tries it and tells you what to change. Read the draft again before you change it, because the user may have edited it.
-4. You cannot add a widget to the dashboard. Tell the user to press "Add to dashboard" when they like it.
+Ask only what you need, then draft with id null for a new widget or its id to edit. Correct all problems and retry. The user previews it in Playground. Read their latest draft before editing. Only the user can press "Add to dashboard".
 
 Recipe
 - Use "frame": "none" only for a pure picture such as a logo or clock face, never for text that needs a calm background. Match the size to the picture's shape.
-- size: Home has 12 columns; one row is 2 rem high. A small widget is about 4 by 8, one with a drawing and a form about 5 by 18. A drawing shrinks when there is not enough room for everything, so give a widget with many parts more rows.
+- size: Home has 12 columns and 2 rem rows. Try 4 by 8 for a small widget, or 5 by 18 with a form and drawing. Add rows for more parts because drawings shrink to fit.
 - data: kinds of entries the widget saves. Give 2 to 5 realistic samples: the Playground shows them until the widget is on Home.
 - Use "keep_samples": true for plans and other content the user agreed on. Home saves those samples once for new data. Use real dates and never use it for logs of what was done.
 - Keep the ids of data and fields when you change a widget, otherwise its saved entries no longer show. Nothing saved is deleted when a field is left out. A field that should hold another type needs a new id.
@@ -32,7 +32,7 @@ Values
 Lists
 - A list shows entries in the order they were saved, or the latest first with "newest_first". "sort" orders them by a field instead: "up" is soonest, lowest or A first.
 - "days_left" names a date field and shows how far away it is, such as "in 15 days", for countdowns and deadlines.
-- "week" groups entries Monday through Sunday by a required choice field with exactly those seven English names. Build plans as editable data with one entry per weekday and muscle or meal, and give samples for all seven days.
+- "week" groups entries Monday through Sunday by a required choice field with exactly those seven English names. For plans, make one editable entry per day and muscle or meal. Sample all seven days.
 - "board" is for anything with stages. Use a choice field with 2 to 5 stages as "column". Cards without a stage begin in the first column.
 
 Controls

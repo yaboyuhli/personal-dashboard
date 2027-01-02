@@ -1,7 +1,10 @@
 import { body, muscleChoices, muscleNames } from './body.ts';
 import { weekdays } from './recipe.ts';
-import type { Color, Condition, Recipe, Shape, Value } from './recipe.ts';
+import type { Color, Condition, Part, Recipe, Shape, State, Value } from './recipe.ts';
 import { localDay } from './values.ts';
+
+const today: Condition[] = [{ field: 'day', is: 'today' }];
+const cyan = '#22d3ee';
 
 function muscleFill(muscle: string): Color {
   return {
@@ -183,6 +186,11 @@ const thisWeek: Condition = { field: 'day', is: 'this_week' };
 const lastWeek: Condition = { field: 'day', is: 'last_week' };
 const moodCount = (week: Condition): Value => ({ count: 'moods', where: [week] });
 const commonMood = (week: Condition): Value => ({ calculate: 'mode', of: 'moods', field: 'mood', where: [week] });
+const moodToday = (slot: string): Value => ({
+  count: 'moods', where: [...today, { field: 'slot', is: 'equal', value: slot }],
+});
+const morningToday = moodToday('Morning');
+const eveningToday = moodToday('Evening');
 
 function gardenFlower(day: typeof weekdays[number], x: number): Shape[] {
   const moodFor = (slot: string): Value => ({
@@ -277,6 +285,17 @@ const moodGarden: Recipe = {
         { if: moodCount(thisWeek), is: 'more', than: 2 },
         { if: moodCount(lastWeek), is: 'more', than: 2 },
         { if: commonMood(lastWeek), is: 'equal', than: null },
+      ] },
+      { part: 'text', text: 'How was your morning?', when: [
+        { if: morningToday, is: 'equal', than: 0 },
+      ] },
+      { part: 'text', text: 'How was your evening?', when: [
+        { if: morningToday, is: 'more', than: 0 },
+        { if: eveningToday, is: 'equal', than: 0 },
+      ] },
+      { part: 'text', text: 'Morning and evening are saved for today.', when: [
+        { if: morningToday, is: 'more', than: 0 },
+        { if: eveningToday, is: 'more', than: 0 },
       ] },
       { part: 'choice', name: 'Time of day', state: 'slot', options: moodSlots },
       {
@@ -589,7 +608,182 @@ const noteWall: Recipe = {
     limit: 4, empty: 'Your latest notes will appear here.' },
 };
 
+const doneToday: Condition[] = [...today, { field: 'done', is: 'equal', value: true }];
+
+const todaysTraining: Recipe = {
+  version: 1, title: "Today's training", icon: 'barbell', size: { w: 8, h: 26 },
+  state: [],
+  data: [{
+    id: 'moves', name: 'Exercises',
+    fields: [
+      { id: 'muscle', name: 'Muscle', type: 'choice', choices: muscleNames, required: true },
+      { id: 'exercise', name: 'Exercise', type: 'text', required: true },
+      { id: 'sets', name: 'Sets', type: 'number', unit: 'sets' },
+      { id: 'plan', name: 'Plan', type: 'text' },
+      { id: 'done', name: 'Done', type: 'yesno', required: true },
+      { id: 'day', name: 'Day', type: 'date', required: true },
+    ],
+    samples: [
+      { muscle: 'Chest', exercise: 'Bench press', sets: 4, plan: '8 reps · 60 kg', done: true, day: 'today' },
+      { muscle: 'Chest', exercise: 'Incline press', sets: 3, plan: '10 reps · 22 kg', done: true, day: 'today' },
+      { muscle: 'Shoulders', exercise: 'Shoulder press', sets: 3, plan: '10 reps · 30 kg', done: false, day: 'today' },
+      { muscle: 'Triceps', exercise: 'Rope pushdown', sets: 3, plan: '12 reps · 25 kg', done: false, day: 'today' },
+      { muscle: 'Abs', exercise: 'Plank', sets: 3, plan: '60 seconds', done: false, day: 'today' },
+    ],
+  }],
+  view: { part: 'column', parts: [
+    { part: 'row', gap: 'large', parts: [
+      { part: 'body', name: 'Muscles today', marks: [
+        { of: 'moves', muscle: 'muscle', where: [...today, { field: 'done', is: 'not_equal', value: true }], color: 'accent' },
+        { of: 'moves', muscle: 'muscle', where: doneToday, color: cyan },
+      ] },
+      { part: 'column', gap: 'small', parts: [
+        { part: 'progress', name: 'Exercises done', style: 'bar', color: cyan,
+          value: { count: 'moves', where: doneToday }, goal: { count: 'moves', where: today } },
+        { part: 'list', of: 'moves', title: 'exercise', details: ['sets', 'plan'], check: 'done',
+          where: today, can_remove: true, empty: 'No exercises yet.' },
+      ] },
+    ] },
+    { part: 'form', to: 'moves', fields: ['muscle', 'exercise', 'sets', 'plan'],
+      button: 'Add exercise', also: { day: 'today', done: false } },
+  ] },
+};
+
+const goalsOpen: State = { id: 'goals_open', name: 'Show goals', type: 'yesno', start: false };
+
+function goalControls(button: string, goals: State[]): Part[] {
+  return [
+    { part: 'button', name: button, press: [{ do: 'toggle', state: goalsOpen.id }] },
+    { part: 'row', show_if: { state: goalsOpen.id, is: 'equal', than: true },
+      parts: goals.map(({ id, name }) => ({ part: 'input', name, state: id })) },
+  ];
+}
+
+const calorieGoals: State[] = [
+  { id: 'calorie_goal', name: 'Calories goal (kcal)', type: 'number', start: 2400, keep: true },
+  { id: 'protein_goal', name: 'Protein goal (g)', type: 'number', start: 160, keep: true },
+];
+const caloriesToday: Value = { calculate: 'sum', of: 'meals', field: 'kcal', where: today };
+const proteinToday: Value = { calculate: 'sum', of: 'meals', field: 'protein', where: today };
+const mealSamples = [
+  { meal: 'Day total', kcal: 2310, protein: 150, offset: -6 },
+  { meal: 'Day total', kcal: 2450, protein: 162, offset: -5 },
+  { meal: 'Day total', kcal: 2180, protein: 141, offset: -4 },
+  { meal: 'Day total', kcal: 2390, protein: 158, offset: -3 },
+  { meal: 'Day total', kcal: 2620, protein: 149, offset: -2 },
+  { meal: 'Day total', kcal: 2280, protein: 165, offset: -1 },
+  { meal: 'Eggs and toast', kcal: 480, protein: 32, offset: 0 },
+  { meal: 'Chicken and rice', kcal: 720, protein: 55, offset: 0 },
+  { meal: 'Protein shake', kcal: 210, protein: 32, offset: 0 },
+  { meal: 'Banana', kcal: 100, protein: 8, offset: 0 },
+].map(({ offset, ...meal }) => {
+  const day = new Date();
+  day.setDate(day.getDate() + offset);
+  return { ...meal, day: localDay(day), weekday: weekdays[(day.getDay() + 6) % 7] };
+});
+
+const calories: Recipe = {
+  version: 1, title: 'Calories', icon: 'flame', size: { w: 4, h: 27 },
+  state: [goalsOpen, ...calorieGoals],
+  data: [{
+    id: 'meals', name: 'Meals',
+    fields: [
+      { id: 'meal', name: 'Meal', type: 'text', required: true },
+      { id: 'kcal', name: 'Calories', type: 'number', unit: 'kcal', required: true },
+      { id: 'protein', name: 'Protein', type: 'number', unit: 'g', required: true },
+      { id: 'day', name: 'Day', type: 'date', required: true },
+      { id: 'weekday', name: 'Weekday', type: 'choice', choices: [...weekdays], required: true },
+    ],
+    samples: mealSamples,
+  }],
+  view: { part: 'column', parts: [
+    { part: 'row', align: 'center', parts: [
+      { part: 'progress', name: 'Eaten today', style: 'ring', value: caloriesToday,
+        goal: { state: 'calorie_goal' }, unit: 'kcal', color: 'accent' },
+      { part: 'progress', name: 'Protein today', style: 'ring', value: proteinToday,
+        goal: { state: 'protein_goal' }, unit: 'g', color: cyan },
+      { part: 'column', gap: 'small', parts: [
+        { part: 'number', name: 'Eaten', value: caloriesToday, unit: 'kcal' },
+        { part: 'number', name: 'Protein', value: proteinToday, unit: 'g' },
+      ] },
+    ] },
+    ...goalControls('Change goals', calorieGoals),
+    { part: 'list', of: 'meals', title: 'meal', details: ['kcal', 'protein'], where: today,
+      can_remove: true, empty: 'No meals yet today.' },
+    { part: 'form', to: 'meals', fields: ['meal', 'kcal', 'protein'],
+      button: 'Add meal', also: { day: 'today', weekday: { today: 'weekday' } } },
+    { part: 'groups', name: 'This week', of: 'meals', by: 'weekday', calculate: 'sum',
+      field: 'kcal', unit: 'kcal', where: [thisWeek], color: 'accent' },
+  ] },
+};
+
+const waterGoal: State = { id: 'water_goal', name: 'Water goal (ml)', type: 'number', start: 2500, keep: true };
+const waterToday: Value = { calculate: 'sum', of: 'drinks', field: 'ml', where: today };
+const water: Recipe = {
+  version: 1, title: 'Water', icon: 'droplet', size: { w: 4, h: 18 },
+  state: [goalsOpen, waterGoal],
+  data: [{
+    id: 'drinks', name: 'Water',
+    fields: [
+      { id: 'ml', name: 'Amount', type: 'number', unit: 'ml', required: true },
+      { id: 'day', name: 'Day', type: 'date', required: true },
+    ],
+    samples: [
+      ...[1900, 2400, 2100, 2600, 1700, 2250].map((ml, index) => ({ ml, day: daysAgo(6 - index) })),
+      ...[500, 500, 250, 250].map(ml => ({ ml, day: 'today' })),
+    ],
+  }],
+  view: { part: 'column', parts: [
+    { part: 'row', align: 'center', parts: [
+      { part: 'progress', name: 'Today', style: 'ring', value: waterToday,
+        goal: { state: waterGoal.id }, unit: 'ml', color: cyan },
+      { part: 'column', gap: 'small', parts: [250, 500].map(ml => ({
+        part: 'button', name: `+${ml} ml`, icon: 'droplet', strong: ml === 250,
+        press: [{ do: 'add_entry', to: 'drinks', values: { ml, day: 'today' } }],
+      })) },
+      { part: 'number', name: 'Drunk today', value: waterToday, unit: 'ml' },
+    ] },
+    ...goalControls('Change goal', [waterGoal]),
+    { part: 'days', name: 'Last 4 weeks', of: 'drinks', day: 'day', field: 'ml', weeks: 4, unit: 'ml', color: cyan },
+    { part: 'list', of: 'drinks', title: 'ml', where: today, newest_first: true, limit: 4,
+      can_remove: true, empty: 'No water logged today.' },
+  ] },
+};
+
+const eventList: Extract<Part, { part: 'list' }> = {
+  part: 'list', of: 'events', title: 'title', details: ['day', 'place'], days_left: 'day',
+  sort: { by: 'day', order: 'up' }, can_remove: true,
+};
+
+const upcoming: Recipe = {
+  version: 1, title: 'Upcoming', icon: 'calendar', size: { w: 4, h: 17 },
+  state: [],
+  data: [{
+    id: 'events', name: 'Events',
+    fields: [
+      { id: 'title', name: 'Event', type: 'text', required: true },
+      { id: 'day', name: 'Date', type: 'date', required: true },
+      { id: 'place', name: 'Place (optional)', type: 'text' },
+    ],
+    samples: [
+      { title: 'Dentist', place: 'Dental clinic', day: daysAgo(-1) },
+      { title: 'Team dinner', place: 'Downtown', day: daysAgo(-2) },
+      { title: 'Leg day with Sam', place: 'Gym', day: daysAgo(-3) },
+      { title: 'Flight to Dallas', place: 'Airport', day: daysAgo(-6) },
+    ],
+  }],
+  view: { part: 'column', parts: [
+    { ...eventList, where: today, empty: 'Nothing planned for today.' },
+    { ...eventList, where: [{ field: 'day', is: 'more', value: 'today' }], empty: 'No later events yet.' },
+    { part: 'form', to: 'events', fields: ['title', 'day', 'place'], button: 'Add event' },
+  ] },
+};
+
 export const examples: readonly Recipe[] = [
+  todaysTraining,
+  calories,
+  water,
+  upcoming,
   workoutMuscles,
   habitWeek,
   moodGarden,

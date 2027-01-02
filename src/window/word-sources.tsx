@@ -105,6 +105,7 @@ function WordPreviewBody({ preview, show }: { preview: WordPreview; show?: WordS
   return <div className="word-preview-body">
     <div className="word-preview-stage">
       <WordOfDay entry={{
+        kind: preview.connection.kind,
         ...preview.example,
         ...(effectiveShow ? { show: effectiveShow } : {}),
         ...(isArabicConnection(preview.connection) ? { originalLang: 'ar' } : {}),

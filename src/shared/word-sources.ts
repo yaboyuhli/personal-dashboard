@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { wordKinds, wordModes, type WelcomeEntry } from './welcome-day.ts';
+import { wordKinds, wordModes, type ShownWord, type WelcomeEntry } from './welcome-day.ts';
 
 const path = z.array(z.union([z.string().min(1).max(100), z.number().int().min(0).max(1_000_000)])).max(6);
 const link = z.url({ protocol: /^https$/ }).max(2048);
@@ -85,7 +85,7 @@ export const connectionSchema = z.strictObject({
 });
 
 export type WordConnection = z.infer<typeof connectionSchema>;
-export type SourceWord = WelcomeEntry & { credit: string; creditLink: string; show?: WordShow; originalLang?: string };
+export type SourceWord = ShownWord & { credit: string; creditLink: string; show?: WordShow; originalLang?: string };
 export type WordPreview = { id: string; connection: WordConnection; example: SourceWord; editing?: string };
 export type WordSourceRow = {
   id: string; connection: WordConnection; enabled: boolean; lastWorked?: string; error?: string;

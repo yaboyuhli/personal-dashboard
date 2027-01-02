@@ -15,6 +15,8 @@ const entry = z.strictObject({
   link: z.url({ protocol: /^https?$/ }).max(2048).optional(),
 });
 export type WelcomeEntry = z.infer<typeof entry>;
+// What the welcome shows: the kind of its list names it, such as "Narration of the day".
+export type ShownWord = WelcomeEntry & { kind?: typeof wordKinds[number] };
 export const wordListSchema = z.strictObject({
   name: nonblank(80),
   kind: z.enum(wordKinds),

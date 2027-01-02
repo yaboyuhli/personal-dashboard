@@ -1,0 +1,18 @@
+export default {
+  open: 'Open picker',
+  openDate: 'Choose date',
+  openDateTime: 'Choose date and time',
+  today: 'Today',
+  tonight: 'Tonight',
+  tomorrow: 'Tomorrow',
+  weekend: 'This weekend',
+  nextWeek: 'Next week',
+  hour: 'Hour',
+  minute: 'Minute',
+  period: 'Time of day',
+  increase: (label: string) => 'Increase ' + label.toLowerCase(),
+  decrease: (label: string) => 'Decrease ' + label.toLowerCase(),
+  empty: 'No date selected',
+  clear: 'Clear',
+  done: 'Done',
+};

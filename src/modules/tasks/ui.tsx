@@ -1,3 +1,4 @@
+import { DateField } from '../../window/date-field.tsx';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { CalendarActions } from '../../shared/calendar.ts';
 import { dueFormat, localMinute, readDue } from '../../shared/dates.ts';
@@ -268,7 +269,7 @@ function TaskList({ token, itemId, initialDue, openOnly = false }: { token: stri
     <>
       <form className="tasks-fields" onSubmit={add}>
         <label>{en.title} <input ref={draftTitle} required value={title} onChange={event => setTitle(event.target.value)} /></label>
-        <label>{en.optionalDue} <input type="datetime-local" value={due} onChange={event => setDue(event.target.value)} /></label>
+        <DateField label={en.optionalDue} value={due} onValueChange={setDue} />
         <button className="button-primary" disabled={busy}>{en.add}</button>
       </form>
       {error && <p role="alert">{error}</p>}
@@ -382,7 +383,7 @@ function DueEditor({ task, save, setError, close }: {
       event.stopPropagation();
       close();
     }}>
-      <label>{en.editDue} <input ref={input} type="datetime-local" defaultValue={initial} /></label>
+      <DateField label={en.editDue} ref={input} defaultValue={initial} />
       <button disabled={busy}>{en.saveDue}</button>
       {task.due_at && <button type="button" disabled={busy} onClick={() => void update(null)}>{en.removeDue}</button>}
       <button type="button" onClick={close}>{en.cancel}</button>

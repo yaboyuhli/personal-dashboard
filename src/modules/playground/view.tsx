@@ -1,3 +1,4 @@
+import { DateField } from '../../window/date-field.tsx';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
 import { Icon } from '../../window/icons.tsx';
 import { motionOff } from '../../window/useGlide.ts';
@@ -574,19 +575,29 @@ function EntryForm({
             <label className="rv-field-label" htmlFor={inputId} dir="auto">
               {showUnit ? `${field.name} (${field.unit})` : field.name}
             </label>
-            <input
+            {field.type === 'date' ? <DateField
               id={inputId}
-              type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'}
+              type="date"
+              required={field.required}
+              value={String(val ?? '')}
+              onValueChange={value => {
+                touchedDatesRef.current.add(field.id);
+                setValues(prev => ({ ...prev, [field.id]: value }));
+              }}
+              onOpen={() => {
+                const touched = touchedDatesRef.current.has(field.id);
+                return () => { if (!touched) touchedDatesRef.current.delete(field.id); };
+              }}
+            /> : <input
+              id={inputId}
+              type={field.type === 'number' ? 'number' : 'text'}
               step={field.type === 'number' ? 'any' : undefined}
               dir={field.type === 'text' ? 'auto' : undefined}
               required={field.required}
               maxLength={field.max_length}
               value={String(val ?? '')}
-              onChange={e => {
-                if (field.type === 'date') touchedDatesRef.current.add(field.id);
-                setValues(prev => ({ ...prev, [field.id]: e.target.value }));
-              }}
-            />
+              onChange={e => setValues(prev => ({ ...prev, [field.id]: e.target.value }))}
+            />}
           </div>
         );
       })}

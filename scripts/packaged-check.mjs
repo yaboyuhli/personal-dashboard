@@ -26,7 +26,8 @@ async function checkStart(restart) {
     page.setDefaultTimeout(timeout);
     const profile = page.getByLabel('Profile name');
     const task = page.getByRole('checkbox', { name: taskTitle, exact: true });
-    await (restart ? task : profile).waitFor({ state: 'visible' });
+    const welcome = page.getByRole('button', { name: 'Click anywhere to open your dashboard' });
+    await (restart ? welcome : profile).waitFor({ state: 'visible' });
     const startup = performance.now() - started;
 
     const userData = await instance.evaluate(({ app }) => {
@@ -41,9 +42,13 @@ async function checkStart(restart) {
     assert.ok(Number.isFinite(workingSetKiB) && workingSetKiB > 0, 'Missing working-set metrics');
     console.log(`${restart ? 'Restart' : 'First start'}: ${startup.toFixed(0)} ms, ${(workingSetKiB * 1024 / 1e6).toFixed(1)} MB idle working set`);
 
-    if (!restart) {
+    if (restart) {
+      await welcome.click();
+      await task.waitFor({ state: 'visible' });
+    } else {
       await profile.fill('Personal');
       await page.getByRole('button', { name: 'Create profile' }).click();
+      await welcome.click();
       await page.getByRole('navigation').getByRole('button', { name: 'Home', exact: true })
         .waitFor({ state: 'visible' });
       await page.getByLabel('Task title').fill(taskTitle);

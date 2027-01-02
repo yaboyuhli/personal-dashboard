@@ -95,3 +95,49 @@ test('task tick controller schedules nothing when motion is off', () => {
   assert.equal(ctrl.isHeld('t1'), false);
   assert.equal(ctrl.activeTimers(), 0);
 });
+
+test('per-task request numbering ignores stale failures and clears restoring when open', () => {
+  let nextId = 1;
+  const timers = new Map();
+  const ctrl = createTaskTickController({
+    sparkMs: 420,
+    holdMs: 450,
+    fadeMs: 200,
+    openOnly: true,
+    motionOff: () => false,
+    setTimeout(fn) {
+      const id = nextId++;
+      timers.set(id, fn);
+      return id;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
+  });
+
+  // tick (1) -> untick (2) -> tick (3)
+  const s1 = ctrl.begin('t1');
+  ctrl.tick('t1');
+  const s2 = ctrl.begin('t1');
+  ctrl.untick('t1');
+  const s3 = ctrl.begin('t1');
+  ctrl.tick('t1');
+
+  // Late failure of s1 and late success of s2 must not disturb s3
+  assert.equal(ctrl.settle('t1', s1, false, true, true), false);
+  assert.equal(ctrl.isHeld('t1'), true);
+  assert.equal(ctrl.settle('t1', s2, true, false, true), false);
+  assert.equal(ctrl.isHeld('t1'), true);
+
+  // Latest s3 settles ok
+  assert.equal(ctrl.settle('t1', s3, true, true, false), true);
+  assert.equal(ctrl.isHeld('t1'), true);
+
+  // Untick (4) settles ok while data already shows task open -> restoring clears immediately
+  const s4 = ctrl.begin('t1');
+  ctrl.untick('t1');
+  assert.equal(ctrl.heldPhase('t1'), 'restoring');
+  assert.equal(ctrl.settle('t1', s4, true, false, true), true);
+  assert.equal(ctrl.heldPhase('t1'), undefined);
+  assert.equal(ctrl.activeTimers(), 0);
+});

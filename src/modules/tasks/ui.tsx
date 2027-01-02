@@ -49,6 +49,8 @@ type HeldRow = { task: Task; index: number };
 
 function TaskList({ token, itemId, initialDue, openOnly = false }: { token: string; itemId?: string; initialDue?: string; openOnly?: boolean }) {
   const { data, error: loadError } = useLive<Task[]>(token, manifest.id, 'tasks.list');
+  const dataRef = useRef(data);
+  dataRef.current = data;
   const [, setTickVersion] = useState(0);
   const heldRows = useRef(new Map<string, HeldRow>());
   const [wave, setWave] = useState(0);
@@ -171,6 +173,7 @@ function TaskList({ token, itemId, initialDue, openOnly = false }: { token: stri
 
   async function toggle(task: Task, done: boolean) {
     const off = motionOff();
+    const seq = tickCtrl.begin(task.id);
     const shouldWave = done && !off && isDueTodayOrOverdue(task.due_at, Date.now())
       && !(data?.some(other => other.id !== task.id && !other.done && isDueTodayOrOverdue(other.due_at, Date.now())));
 
@@ -186,9 +189,12 @@ function TaskList({ token, itemId, initialDue, openOnly = false }: { token: stri
 
     const ok = await change('tasks.setDone', { id: task.id, done });
     if (!mounted.current) return;
-    if (!ok) {
+    const currentTask = dataRef.current?.find(item => item.id === task.id);
+    const openInData = !currentTask || !currentTask.done;
+    const latest = tickCtrl.settle(task.id, seq, ok, done, openInData);
+    if (!latest) return;
+    if (!ok || (!done && openInData)) {
       heldRows.current.delete(task.id);
-      tickCtrl.clear(task.id);
       return;
     }
 

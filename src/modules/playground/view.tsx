@@ -1,5 +1,5 @@
 import { DateField } from '../../window/date-field.tsx';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
 import { useAnimatedNumber, usePointerGrid } from '../../window/alive.ts';
 import { EmptyState } from '../../window/empty-state.tsx';
 import { Icon } from '../../window/icons.tsx';
@@ -272,7 +272,7 @@ function NumberPart({ part, context }: { part: Extract<Part, { part: 'number' }>
   const animated = useAnimatedNumber(numeric);
   const finalFormatted = val === null ? '—' : textOf(context, [val]);
   const displayVal = numeric !== null && animated !== null
-    ? (Number.isInteger(numeric) ? Math.round(animated) : Math.round(animated * 100) / 100)
+    ? (Number.isInteger(numeric) ? Math.round(animated) : animated)
     : val;
   const animatedFormatted = displayVal === null ? '—' : textOf(context, [displayVal]);
   const style = part.color ? { color: colorOf(context, part.color) } : undefined;
@@ -298,7 +298,7 @@ function ProgressPart({ part, context }: { part: Extract<Part, { part: 'progress
   const ratio = clear ? 1 : numGoal > 0 ? Math.max(0, Math.min(1, numVal / numGoal)) : 0;
   const animVal = useAnimatedNumber(numVal) ?? numVal;
   const animRatio = useAnimatedNumber(ratio * 100) ?? ratio * 100;
-  const shownVal = Number.isInteger(numVal) ? Math.round(animVal) : Math.round(animVal * 100) / 100;
+  const shownVal = Number.isInteger(numVal) ? Math.round(animVal) : animVal;
   const valText = textOf(context, [numVal]);
   const shownValText = textOf(context, [shownVal]);
   const goalText = textOf(context, [numGoal]);
@@ -371,30 +371,50 @@ function ProgressPart({ part, context }: { part: Extract<Part, { part: 'progress
   );
 }
 
-type TipState = { label: string; value: string; rect: DOMRect } | null;
+type TipState = { label: string; value: string; anchor: Element } | null;
 
-function ChartTip({ tip }: { tip: TipState }) {
+const openDialogSelector = 'dialog[open], [role="alertdialog"]';
+
+function ChartTip({ tip, onClose }: { tip: TipState; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (!tip) {
+    if (!tip || !tip.anchor.isConnected || document.querySelector(openDialogSelector)) {
       if (el.matches(':popover-open')) el.hidePopover();
       setPos(null);
+      if (tip) onClose();
       return;
     }
     if (!el.matches(':popover-open')) el.showPopover();
+    const rect = tip.anchor.getBoundingClientRect();
     const margin = 8;
     const w = el.offsetWidth;
     const h = el.offsetHeight;
-    let left = tip.rect.left + tip.rect.width / 2 - w / 2;
+    let left = rect.left + rect.width / 2 - w / 2;
     left = Math.max(margin, Math.min(window.innerWidth - w - margin, left));
-    let top = tip.rect.top - h - 6;
-    if (top < margin) top = Math.min(window.innerHeight - h - margin, tip.rect.bottom + 6);
+    let top = rect.top - h - 6;
+    if (top < margin) top = Math.min(window.innerHeight - h - margin, rect.bottom + 6);
     setPos({ left: Math.round(left), top: Math.round(top) });
-  }, [tip]);
+  }, [tip, onClose]);
+
+  useEffect(() => {
+    if (!tip) return;
+    const close = () => onClose();
+    const observer = new MutationObserver(() => {
+      if (!tip.anchor.isConnected || document.querySelector(openDialogSelector)) onClose();
+    });
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+    window.addEventListener('scroll', close, { capture: true, passive: true });
+    window.addEventListener('resize', close, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', close, { capture: true });
+      window.removeEventListener('resize', close);
+    };
+  }, [tip, onClose]);
 
   return (
     <div
@@ -408,6 +428,29 @@ function ChartTip({ tip }: { tip: TipState }) {
       {tip && <strong className="rv-tip-value" dir="auto">{tip.value}</strong>}
     </div>
   );
+}
+
+function nextIndexForKey(
+  key: string,
+  current: number | null,
+  count: number,
+  rtl: boolean,
+  verticalStep = 1,
+  horizontalStep = 1,
+): number | 'close' | null {
+  if (key === 'Escape') return 'close';
+  if (count <= 0) return null;
+  const idx = current ?? 0;
+  const dir = rtl ? -1 : 1;
+  switch (key) {
+    case 'Home': return 0;
+    case 'End': return count - 1;
+    case 'ArrowRight': return Math.max(0, Math.min(count - 1, idx + dir * horizontalStep));
+    case 'ArrowLeft': return Math.max(0, Math.min(count - 1, idx - dir * horizontalStep));
+    case 'ArrowDown': return Math.max(0, Math.min(count - 1, idx + verticalStep));
+    case 'ArrowUp': return Math.max(0, Math.min(count - 1, idx - verticalStep));
+    default: return null;
+  }
 }
 
 function StateInput({
@@ -697,13 +740,13 @@ function EntryList({
   const listRef = useRef<HTMLUListElement>(null);
   const emptyRef = useRef<HTMLDivElement>(null);
   const isCardList = part.part === 'list' && (part.style === 'cards' || part.style === 'tiles');
-  usePointerGrid(listRef, '.rv-list-item', { disabled: !isCardList });
   const removalFocus = useRef<{ removed: HTMLButtonElement; candidates: HTMLButtonElement[] } | null>(null);
   const todayRef = useRef<HTMLLIElement>(null);
   const pendingToday = useRef(false);
   const day = part.part === 'week' ? localDay(context.now) : null;
   let rows = select(context, part.of, part.where);
   const hasWeekEntries = part.part === 'week' && rows.length > 0;
+  usePointerGrid(listRef, '.rv-list-item', { disabled: !isCardList || rows.length === 0 });
 
   function revealToday() {
     const week = listRef.current;
@@ -949,22 +992,49 @@ function EntryChart({
   const accent = part.color ? colorOf(context, part.color) : 'var(--accent)';
   const zeroY = yOf(Math.max(min, Math.min(max, 0)));
 
-  const show = (i: number, el: Element) => {
-    setActive(i);
-    setTip({ label: points[i].label, value: textOf(context, [points[i].value]), rect: el.getBoundingClientRect() });
-  };
-  const hide = () => {
+  const svgRef = useRef<SVGSVGElement>(null);
+  const hide = useCallback(() => {
     setActive(null);
     setTip(null);
-  };
-  const onKey = (e: KeyboardEvent<SVGElement>) => {
-    if (e.key === 'Escape') hide();
+  }, []);
+  const show = useCallback((i: number, el: Element | null) => {
+    if (!el || !points[i]) return;
+    setActive(i);
+    setTip({ label: points[i].label, value: textOf(context, [points[i].value]), anchor: el });
+  }, [context, points]);
+
+  const onChartKey = (e: KeyboardEvent<SVGSVGElement>) => {
+    const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
+    const next = nextIndexForKey(e.key, active, points.length, rtl);
+    if (next === null) return;
+    e.preventDefault();
+    if (next === 'close') {
+      hide();
+      return;
+    }
+    const item = svgRef.current?.querySelectorAll<SVGElement>('.rv-chart-item')[next] ?? null;
+    show(next, item);
   };
 
   return (
     <div className="rv-chart" data-has-active={active !== null || undefined} onPointerLeave={hide}>
       <span className="rv-number-label" dir="auto">{part.name}</span>
-      <svg className="rv-chart-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary}>
+      <svg
+        ref={svgRef}
+        className="rv-chart-svg"
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label={summary}
+        tabIndex={0}
+        onFocus={() => {
+          if (active === null && points.length > 0) {
+            const first = svgRef.current?.querySelector<SVGElement>('.rv-chart-item') ?? null;
+            show(0, first);
+          }
+        }}
+        onBlur={hide}
+        onKeyDown={onChartKey}
+      >
         <line className="rv-chart-axis" x1={padL} y1={padT} x2={padL} y2={padT + plotH} />
         <line className="rv-chart-axis" x1={padL} y1={zeroY} x2={W - padR} y2={zeroY} />
         <text className="rv-chart-label" x={padL - 4} y={padT + 4} textAnchor="end">
@@ -987,13 +1057,8 @@ function EntryChart({
                 key={i}
                 className="rv-chart-bar rv-chart-item"
                 data-active={active === i || undefined}
-                tabIndex={0}
-                aria-label={`${pt.label}: ${textOf(context, [pt.value])}`}
                 x={x} y={top} width={bw} height={h} rx={2} fill={accent}
                 onPointerEnter={e => show(i, e.currentTarget)}
-                onFocus={e => show(i, e.currentTarget)}
-                onBlur={hide}
-                onKeyDown={onKey}
               />
             );
           })
@@ -1016,13 +1081,8 @@ function EntryChart({
                   key={i}
                   className="rv-chart-dot rv-chart-item"
                   data-active={active === i || undefined}
-                  tabIndex={0}
-                  aria-label={`${pt.label}: ${textOf(context, [pt.value])}`}
                   cx={x} cy={yOf(pt.value)} r={active === i ? 5 : 3.5} fill={accent}
                   onPointerEnter={e => show(i, e.currentTarget)}
-                  onFocus={e => show(i, e.currentTarget)}
-                  onBlur={hide}
-                  onKeyDown={onKey}
                 />
               );
             })}
@@ -1038,7 +1098,10 @@ function EntryChart({
           </text>
         )}
       </svg>
-      <ChartTip tip={tip} />
+      <span className="rv-only-read" aria-live="polite" aria-atomic="true">
+        {tip ? `${tip.label ? `${tip.label}: ` : ''}${tip.value}` : ''}
+      </span>
+      <ChartTip tip={tip} onClose={hide} />
     </div>
   );
 }
@@ -1049,7 +1112,12 @@ const shareColors = ['#e07a5f', '#3d85c6', '#57a773', '#8d7cc3', '#dfa93b', '#3f
 function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; context: Context }) {
   const [active, setActive] = useState<number | null>(null);
   const [tip, setTip] = useState<TipState>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const { total, shares } = sharesOf(context, part, viewText.shareNames);
+  const hide = useCallback(() => {
+    setActive(null);
+    setTip(null);
+  }, []);
   if (!shares.length) {
     return (
       <div className="rv-chart">
@@ -1065,23 +1133,47 @@ function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; co
   const gap = shares.length > 1 ? 1.5 : 0;
   let start = 0;
 
-  const show = (index: number, el: Element) => {
+  const show = (index: number, el: Element | null) => {
     const s = shares[index];
+    if (!s || !el) return;
     setActive(index);
-    setTip({ label: s.label, value: `${amount(s.value)} · ${Math.round(s.share * 100)}%`, rect: el.getBoundingClientRect() });
+    setTip({ label: s.label, value: `${amount(s.value)} · ${Math.round(s.share * 100)}%`, anchor: el });
   };
-  const hide = () => {
-    setActive(null);
-    setTip(null);
+
+  const onSharesKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
+    const next = nextIndexForKey(e.key, active, shares.length, rtl);
+    if (next === null) return;
+    e.preventDefault();
+    if (next === 'close') {
+      hide();
+      return;
+    }
+    const item = wrapRef.current?.querySelectorAll<HTMLLIElement>('.rv-shares-list > li')[next] ?? null;
+    show(next, item);
   };
 
   return (
-    <div className="rv-chart" data-has-active={active !== null || undefined} onPointerLeave={hide}>
+    <div
+      ref={wrapRef}
+      className="rv-chart"
+      data-has-active={active !== null || undefined}
+      tabIndex={0}
+      aria-label={viewText.shareTotal(part.name, amount(total))}
+      onPointerLeave={hide}
+      onFocus={() => {
+        if (active === null && shares.length > 0) {
+          const first = wrapRef.current?.querySelector<HTMLLIElement>('.rv-shares-list > li') ?? null;
+          show(0, first);
+        }
+      }}
+      onBlur={hide}
+      onKeyDown={onSharesKey}
+    >
       <span className="rv-number-label" dir="auto">{part.name}</span>
       <div className="rv-shares">
-        <svg className="rv-shares-ring" viewBox="0 0 100 100" role="img"
-          aria-label={viewText.shareTotal(part.name, amount(total))}>
-          {shares.map(({ key, label, value, share }, index) => {
+        <svg className="rv-shares-ring" viewBox="0 0 100 100" aria-hidden="true">
+          {shares.map(({ key, share }, index) => {
             const offset = start;
             start += share;
             return (
@@ -1089,15 +1181,10 @@ function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; co
                 key={key}
                 className="rv-share rv-chart-item"
                 data-active={active === index || undefined}
-                tabIndex={0}
-                aria-label={`${label}: ${amount(value)} (${Math.round(share * 100)}%)`}
                 cx="50" cy="50" r="38" stroke={colorAt(index)}
                 strokeDasharray={`${Math.max(0.5, share * around - gap)} ${around}`}
                 strokeDashoffset={-offset * around}
                 onPointerEnter={e => show(index, e.currentTarget)}
-                onFocus={e => show(index, e.currentTarget)}
-                onBlur={hide}
-                onKeyDown={e => { if (e.key === 'Escape') hide(); }}
               />
             );
           })}
@@ -1109,11 +1196,7 @@ function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; co
               key={key}
               className="rv-chart-item"
               data-active={active === index || undefined}
-              tabIndex={0}
               onPointerEnter={e => show(index, e.currentTarget)}
-              onFocus={e => show(index, e.currentTarget)}
-              onBlur={hide}
-              onKeyDown={e => { if (e.key === 'Escape') hide(); }}
             >
               <svg className="rv-share-dot" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="5" fill={colorAt(index)} /></svg>
               <span className="rv-share-name" dir="auto">{label}</span>
@@ -1122,7 +1205,10 @@ function Shares({ part, context }: { part: Extract<Part, { part: 'shares' }>; co
           ))}
         </ul>
       </div>
-      <ChartTip tip={tip} />
+      <span className="rv-only-read" aria-live="polite" aria-atomic="true">
+        {tip ? `${tip.label}: ${tip.value}` : ''}
+      </span>
+      <ChartTip tip={tip} onClose={hide} />
     </div>
   );
 }
@@ -1134,137 +1220,270 @@ function clearColor(context: Context, color: PlainColor = 'accent') {
 
 function Groups({ part, context }: { part: Extract<Part, { part: 'groups' }>; context: Context }) {
   const [shown, setShown] = useState(30);
-  const [active, setActive] = useState<string | null>(null);
+  const [active, setActive] = useState<number | null>(null);
   const [tip, setTip] = useState<TipState>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const groups = groupsOf(context, part, viewText.shareNames.blank);
+  const visible = groups.slice(0, shown);
   const most = Math.max(...groups.map(({ value }) => Math.abs(value)));
   const color = clearColor(context, part.color);
-  const hide = () => {
+  const hide = useCallback(() => {
     setActive(null);
     setTip(null);
+  }, []);
+  const show = (index: number, el: Element | null) => {
+    const g = visible[index];
+    if (!g || !el) return;
+    const valText = `${textOf(context, [g.value])}${part.unit ? ' ' + part.unit : ''}`;
+    setActive(index);
+    setTip({ label: g.label, value: valText, anchor: el });
+  };
+  const onGroupsKey = (e: KeyboardEvent<HTMLUListElement>) => {
+    const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
+    const next = nextIndexForKey(e.key, active, visible.length, rtl);
+    if (next === null) return;
+    e.preventDefault();
+    if (next === 'close') {
+      hide();
+      return;
+    }
+    const item = listRef.current?.querySelectorAll<HTMLLIElement>(':scope > li')[next] ?? null;
+    show(next, item);
   };
   return (
     <div className="rv-chart" data-has-active={active !== null || undefined} onPointerLeave={hide}>
       <span className="rv-number-label" dir="auto">{part.name}</span>
       {!groups.length && <EmptyState icon={context.recipe.icon} title={viewText.noData} compact />}
-      <ul className="rv-groups">
-        {groups.slice(0, shown).map(({ key, label, value }) => {
-          const valText = `${textOf(context, [value])}${part.unit ? ' ' + part.unit : ''}`;
-          const show = (el: Element) => {
-            setActive(key);
-            setTip({ label, value: valText, rect: el.getBoundingClientRect() });
-          };
-          return (
-            <li
-              key={key}
-              className="rv-progress rv-chart-item"
-              data-active={active === key || undefined}
-              tabIndex={0}
-              onPointerEnter={e => show(e.currentTarget)}
-              onFocus={e => show(e.currentTarget)}
-              onBlur={hide}
-              onKeyDown={e => { if (e.key === 'Escape') hide(); }}
-            >
-              <div className="rv-progress-head">
-                <span className="rv-share-name" dir="auto">{label}</span>
-                <span className="rv-progress-value">{valText}</span>
-              </div>
-              <div className="rv-progress-track">
-                <div className="rv-progress-fill" style={{
-                  inlineSize: `${most > 0 ? Math.abs(value) / most * 100 : 0}%`, backgroundColor: value < 0 ? 'var(--danger)' : color,
-                }} />
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      {visible.length > 0 && (
+        <ul
+          ref={listRef}
+          className="rv-groups"
+          tabIndex={0}
+          aria-label={part.name}
+          onFocus={() => {
+            if (active === null && visible.length > 0) {
+              const first = listRef.current?.querySelector<HTMLLIElement>(':scope > li') ?? null;
+              show(0, first);
+            }
+          }}
+          onBlur={hide}
+          onKeyDown={onGroupsKey}
+        >
+          {visible.map(({ key, label, value }, index) => {
+            const valText = `${textOf(context, [value])}${part.unit ? ' ' + part.unit : ''}`;
+            return (
+              <li
+                key={key}
+                className="rv-progress rv-chart-item"
+                data-active={active === index || undefined}
+                onPointerEnter={e => show(index, e.currentTarget)}
+              >
+                <div className="rv-progress-head">
+                  <span className="rv-share-name" dir="auto">{label}</span>
+                  <span className="rv-progress-value">{valText}</span>
+                </div>
+                <div className="rv-progress-track">
+                  <div className="rv-progress-fill" style={{
+                    inlineSize: `${most > 0 ? Math.abs(value) / most * 100 : 0}%`, backgroundColor: value < 0 ? 'var(--danger)' : color,
+                  }} />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {groups.length > shown && <button type="button" onClick={() => setShown(count => count + 30)}>{viewText.showMore}</button>}
-      <ChartTip tip={tip} />
+      <span className="rv-only-read" aria-live="polite" aria-atomic="true">
+        {tip ? `${tip.label}: ${tip.value}` : ''}
+      </span>
+      <ChartTip tip={tip} onClose={hide} />
     </div>
   );
 }
 
+type DayCellModel = {
+  index: number;
+  day: string;
+  formattedDay: string;
+  tipValue: string;
+  ariaLabel: string;
+  x: number;
+  y: number;
+  fill?: string;
+  slices?: { x: number; width: number; fill: string }[];
+};
+
+const DayCell = memo(function DayCell({
+  cell,
+  isActive,
+  onEnter,
+}: {
+  cell: DayCellModel;
+  isActive: boolean;
+  onEnter: (index: number, el: Element) => void;
+}) {
+  if (cell.slices) {
+    return (
+      <g
+        className="rv-chart-item"
+        data-active={isActive || undefined}
+        data-day-index={cell.index}
+        onPointerEnter={e => onEnter(cell.index, e.currentTarget)}
+      >
+        <title>{cell.ariaLabel}</title>
+        {cell.slices.map((s, i) => (
+          <rect
+            key={i}
+            className="rv-day"
+            x={s.x}
+            y={cell.y}
+            width={s.width}
+            height="10"
+            rx={cell.slices!.length === 1 ? 2.5 : 0}
+            style={{ fill: s.fill }}
+          />
+        ))}
+      </g>
+    );
+  }
+  return (
+    <rect
+      className="rv-day rv-chart-item"
+      data-active={isActive || undefined}
+      data-day-index={cell.index}
+      x={cell.x}
+      y={cell.y}
+      width="10"
+      height="10"
+      rx="2.5"
+      style={cell.fill ? { fill: cell.fill } : undefined}
+      onPointerEnter={e => onEnter(cell.index, e.currentTarget)}
+    >
+      <title>{cell.ariaLabel}</title>
+    </rect>
+  );
+});
+
 function Days({ part, context }: { part: Extract<Part, { part: 'days' }>; context: Context }) {
-  const [active, setActive] = useState<string | null>(null);
+  const [active, setActive] = useState<number | null>(null);
   const [tip, setTip] = useState<TipState>(null);
-  const days = daysOf(context, part);
+  const svgRef = useRef<SVGSVGElement>(null);
   const long = part.weeks > 6; // many weeks run from left to right, a few are read like a calendar
-  const color = clearColor(context, part.color);
-  const amount = (value: number) => textOf(context, [value]) + (part.unit ? ' ' + part.unit : '');
-  const past = days.filter(({ future }) => !future);
-  const summary = part.choices ? part.name : viewText.daysSummary(part.name, past.filter(({ value }) => value).length, past.length);
-  const dayLabel = ({ day, value, choices }: (typeof days)[number]) =>
-    viewText.dayLabel(day, choices ? choices.join(', ') : amount(value));
-  const hide = () => {
+
+  const { cells, summary, readItems } = useMemo(() => {
+    const days = daysOf(context, part);
+    const color = clearColor(context, part.color);
+    const amount = (value: number) => textOf(context, [value]) + (part.unit ? ' ' + part.unit : '');
+    const past = days.filter(({ future }) => !future);
+    const sum = part.choices ? part.name : viewText.daysSummary(part.name, past.filter(({ value }) => value).length, past.length);
+    const list: DayCellModel[] = [];
+    const read: { day: string; label: string }[] = [];
+
+    days.forEach((entry, index) => {
+      const { day, future, level, choices, value } = entry;
+      if (future) return;
+      const week = Math.floor(index / 7) * 12 + 1;
+      const weekday = index % 7 * 12 + 1;
+      const x = long ? week : weekday;
+      const y = long ? weekday : week;
+      const detail = choices ? choices.join(', ') : (value ? amount(value) : '');
+      const parsed = new Date(/^\d{4}-\d{2}-\d{2}$/.test(day) ? day + 'T00:00:00' : day);
+      const formattedDay = Number.isFinite(parsed.getTime()) ? shortListDate.format(parsed) : day;
+      const tipValue = detail || viewText.noEntry;
+      const ariaLabel = viewText.dayLabel(formattedDay, tipValue);
+      if (value) read.push({ day, label: ariaLabel });
+
+      if (part.choices && choices?.length) {
+        const palette = part.choices.colors;
+        const width = 10 / choices.length;
+        list.push({
+          index: list.length,
+          day,
+          formattedDay,
+          tipValue,
+          ariaLabel,
+          x,
+          y,
+          slices: choices.map((choice, i) => ({
+            x: x + i * width,
+            width,
+            fill: colorOf(context, palette[choice] ?? 'shade'),
+          })),
+        });
+      } else {
+        list.push({
+          index: list.length,
+          day,
+          formattedDay,
+          tipValue,
+          ariaLabel,
+          x,
+          y,
+          fill: level ? `color-mix(in srgb, ${color} ${10 + level * 22.5}%, var(--surface-card))` : undefined,
+        });
+      }
+    });
+
+    return { cells: list, summary: sum, readItems: read };
+  }, [context, part, long]);
+
+  const hide = useCallback(() => {
     setActive(null);
     setTip(null);
+  }, []);
+
+  const show = useCallback((index: number, el: Element | null) => {
+    const cell = cells[index];
+    if (!cell || !el) return;
+    setActive(index);
+    setTip({ label: cell.formattedDay, value: cell.tipValue, anchor: el });
+  }, [cells]);
+
+  const onDaysKey = (e: KeyboardEvent<SVGSVGElement>) => {
+    const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
+    const next = nextIndexForKey(e.key, active, cells.length, rtl, long ? 1 : 7, long ? 7 : 1);
+    if (next === null) return;
+    e.preventDefault();
+    if (next === 'close') {
+      hide();
+      return;
+    }
+    const item = svgRef.current?.querySelector<SVGElement>(`[data-day-index="${next}"]`) ?? null;
+    show(next, item);
   };
+
   return (
     <div className="rv-chart" data-has-active={active !== null || undefined} onPointerLeave={hide}>
       <span className="rv-number-label" dir="auto">{part.name}</span>
-      <svg className="rv-days" viewBox={long ? `0 0 ${part.weeks * 12} 84` : `0 0 84 ${part.weeks * 12}`}
-        data-long={long || undefined} data-choices={Boolean(part.choices) || undefined} role="img" aria-label={summary}>
-        {days.map((entry, index) => {
-          const { day, future, level, choices, value } = entry;
-          const week = Math.floor(index / 7) * 12 + 1;
-          const weekday = index % 7 * 12 + 1;
-          const x = long ? week : weekday;
-          const y = long ? weekday : week;
-          if (future) return null;
-          const detail = choices ? choices.join(', ') : (value ? amount(value) : '');
-          const formattedDay = (() => {
-            const parsed = new Date(/^\d{4}-\d{2}-\d{2}$/.test(day) ? day + 'T00:00:00' : day);
-            return Number.isFinite(parsed.getTime()) ? shortListDate.format(parsed) : day;
-          })();
-          const show = (el: Element) => {
-            setActive(day);
-            setTip({ label: formattedDay, value: detail || viewText.noEntry, rect: el.getBoundingClientRect() });
-          };
-          if (part.choices && choices?.length) {
-            const palette = part.choices.colors;
-            const width = 10 / choices.length;
-            return (
-              <g
-                key={day}
-                className="rv-chart-item"
-                data-active={active === day || undefined}
-                tabIndex={0}
-                aria-label={dayLabel(entry)}
-                onPointerEnter={e => show(e.currentTarget)}
-                onFocus={e => show(e.currentTarget)}
-                onBlur={hide}
-                onKeyDown={e => { if (e.key === 'Escape') hide(); }}
-              >
-                <title>{dayLabel(entry)}</title>
-                {choices.map((choice, i) => <rect key={i} className="rv-day" x={x + i * width} y={y}
-                  width={width} height="10" rx={choices.length === 1 ? 2.5 : 0}
-                  style={{ fill: colorOf(context, palette[choice] ?? 'shade') }} />)}
-              </g>
-            );
+      <svg
+        ref={svgRef}
+        className="rv-days"
+        viewBox={long ? `0 0 ${part.weeks * 12} 84` : `0 0 84 ${part.weeks * 12}`}
+        data-long={long || undefined}
+        data-choices={Boolean(part.choices) || undefined}
+        role="img"
+        aria-label={summary}
+        tabIndex={0}
+        onFocus={() => {
+          if (active === null && cells.length > 0) {
+            const first = svgRef.current?.querySelector<SVGElement>('[data-day-index="0"]') ?? null;
+            show(0, first);
           }
-          return (
-            <rect
-              key={day}
-              className="rv-day rv-chart-item"
-              data-active={active === day || undefined}
-              tabIndex={0}
-              aria-label={dayLabel(entry)}
-              x={x} y={y} width="10" height="10" rx="2.5"
-              style={{ fill: level ? `color-mix(in srgb, ${color} ${10 + level * 22.5}%, var(--surface-card))` : undefined }}
-              onPointerEnter={e => show(e.currentTarget)}
-              onFocus={e => show(e.currentTarget)}
-              onBlur={hide}
-              onKeyDown={e => { if (e.key === 'Escape') hide(); }}
-            >
-              <title>{dayLabel(entry)}</title>
-            </rect>
-          );
-        })}
+        }}
+        onBlur={hide}
+        onKeyDown={onDaysKey}
+      >
+        {cells.map(cell => (
+          <DayCell key={cell.day} cell={cell} isActive={active === cell.index} onEnter={show} />
+        ))}
       </svg>
       <ul className="rv-only-read">
-        {past.filter(({ value }) => value).map(entry => <li key={entry.day}>{dayLabel(entry)}</li>)}
+        {readItems.map(entry => <li key={entry.day}>{entry.label}</li>)}
       </ul>
-      <ChartTip tip={tip} />
+      <span className="rv-only-read" aria-live="polite" aria-atomic="true">
+        {tip ? `${tip.label}: ${tip.value}` : ''}
+      </span>
+      <ChartTip tip={tip} onClose={hide} />
     </div>
   );
 }

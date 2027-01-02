@@ -132,17 +132,47 @@ export function useAnimatedNumber(value: number | null, durationMs = 400): numbe
       return;
     }
 
+    const jumpToFinal = () => {
+      if (rafRef.current) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      }
+      animator.cancel();
+      setDisplay(value);
+    };
+
+    const mql = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+    const onMotionChange = () => {
+      if (motionMode() === 'off') jumpToFinal();
+    };
+    mql?.addEventListener('change', onMotionChange);
+    const observer = typeof MutationObserver === 'function'
+      ? new MutationObserver(onMotionChange)
+      : null;
+    observer?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
+
     const tick = (frameNow: number) => {
       rafRef.current = 0;
+      if (motionMode() === 'off') {
+        jumpToFinal();
+        return;
+      }
       const res = animator.step(frameNow);
       setDisplay(res.value);
       if (!res.done) {
         rafRef.current = window.requestAnimationFrame(tick);
+      } else {
+        mql?.removeEventListener('change', onMotionChange);
+        observer?.disconnect();
       }
     };
     rafRef.current = window.requestAnimationFrame(tick);
 
     return () => {
+      mql?.removeEventListener('change', onMotionChange);
+      observer?.disconnect();
       if (rafRef.current) {
         window.cancelAnimationFrame(rafRef.current);
         rafRef.current = 0;
@@ -267,6 +297,8 @@ export function usePointerGrid(
  * Pure helper for quick task tick/untick state transitions (used by tests and tasks UI).
  */
 export interface TaskTickController {
+  begin(id: string): number;
+  settle(id: string, seq: number, ok: boolean, done: boolean, openInData: boolean): boolean;
   tick(id: string): void;
   untick(id: string): void;
   clear(id: string): void;
@@ -293,6 +325,7 @@ export function createTaskTickController(
   const held = new Map<string, 'hold' | 'fade' | 'restoring'>();
   const sparkTimers = new Map<string, number>();
   const leaveTimers = new Map<string, number[]>();
+  const seqById = new Map<string, number>();
 
   function clearLeave(id: string) {
     const list = leaveTimers.get(id);
@@ -312,6 +345,22 @@ export function createTaskTickController(
   }
 
   return {
+    begin(id: string) {
+      const next = (seqById.get(id) ?? 0) + 1;
+      seqById.set(id, next);
+      return next;
+    },
+    settle(id: string, seq: number, ok: boolean, done: boolean, openInData: boolean) {
+      if (seqById.get(id) !== seq) return false;
+      if (!ok || (!done && openInData)) {
+        clearSpark(id);
+        clearLeave(id);
+        if (held.delete(id)) {
+          options.onChange?.();
+        }
+      }
+      return true;
+    },
     tick(id: string) {
       if (options.motionOff()) {
         clearSpark(id);

@@ -10,6 +10,13 @@ import { examples } from '../src/modules/playground/examples.ts';
 import { example } from '../src/modules/playground/guide.ts';
 import { checkRecipe } from '../src/modules/playground/recipe.ts';
 
+import { source as tasks } from '../src/modules/tasks/core.ts';
+import { source as notes } from '../src/modules/notes/core.ts';
+import { source as reminders } from '../src/modules/reminders/core.ts';
+
+const sources = Object.entries({ tasks, notes, reminders })
+  .map(([id, { fields }]) => ({ id, name: `Your ${id}`, fields }));
+
 function setup(t) {
   const connection = new DatabaseSync(':memory:');
   t.after(() => connection.close());
@@ -20,7 +27,7 @@ function setup(t) {
   const signal = new AbortController().signal;
   function run(name, input = null) {
     const operation = operations.find(item => item.name === `playground.${name}`);
-    return operation.output.parse(operation.run(operation.input.parse(input), { database, signal }));
+    return operation.output.parse(operation.run(operation.input.parse(input), { database, signal, sources }));
   }
   return { run, operations, database, signal, connection };
 }
@@ -199,6 +206,19 @@ test('an undone draft cannot give saved values another type', t => {
   assert.equal(run('draft', { id, recipe: typed('text') }).saved, true);
 });
 
+test('an entry can be deleted after its collection leaves the recipe', t => {
+  const { run } = setup(t);
+  const id = draftOf(run, example);
+  run('add_to_home', { id, recipe: example });
+  run('add_entry', { id, collection: 'drinks', values: drink });
+  const [entry] = run('entries', { id });
+  const next = { ...example, data: [], view: { part: 'text', text: 'No collection' } };
+  draftOf(run, next, id);
+  run('add_to_home', { id, recipe: next });
+  run('remove_entry', { id, entry: entry.id });
+  assert.deepEqual(run('entries', { id }), []);
+});
+
 test('a damaged recipe does not hide the other widgets', t => {
   const { run, connection } = setup(t);
   const ids = [draftOf(run, example), draftOf(run, example)];
@@ -210,7 +230,7 @@ test('a damaged recipe does not hide the other widgets', t => {
 test('an assistant with every permission cannot add to Home, undo or delete for good', async t => {
   const { run, operations, database, signal } = setup(t);
   const tools = gateway({
-    operations: operations.map(operation => ({ ...operation, run: input => operation.run(input, { database, signal }) })),
+    operations: operations.map(operation => ({ ...operation, run: input => operation.run(input, { database, signal, sources }) })),
     permissions: { isGranted: () => true, set() {} },
     profile: { signal },
   });
@@ -224,6 +244,36 @@ test('an assistant with every permission cannot add to Home, undo or delete for 
     await assert.rejects(tools.call(`playground.${name}`, input, signal), { code: 'UNKNOWN_TOOL' });
   }
   assert.deepEqual(run('home'), []);
+  const recipe = examples.find(item => item.title === "Today's progress");
+  const linked = await tools.call('playground_draft', { id: null, recipe }, signal);
+  run('add_to_home', { id: linked.id, recipe });
+  assert.deepEqual(await tools.call('playground_read', { id: linked.id }, signal), { id: linked.id, recipe });
+  assert.deepEqual(await tools.call('playground_entries', { id: linked.id }, signal), []);
+  for (const name of ['sources', 'playground_sources', 'dashboard:sources']) {
+    await assert.rejects(tools.call(name, ['tasks'], signal), { code: 'UNKNOWN_TOOL' });
+  }
+  const { guide, format } = await tools.call('playground_format', null, signal);
+  assert.ok(guide.length + JSON.stringify(format).length < 29_500);
+});
+
+test('source recipes refuse writes, source-derived state and unknown fields', t => {
+  const { run } = setup(t);
+  for (const recipe of examples) assert.deepEqual(checkRecipe(recipe, sources), { ok: true, recipe });
+  const recipe = examples.find(item => item.title === "Today's progress");
+  for (const view of [
+    { part: 'list', of: 'tasks', title: 'title', check: 'done' },
+    { part: 'list', of: 'tasks', title: 'title', can_remove: true },
+    { part: 'button', name: 'Set', press: [{ do: 'set', state: 'saved', to: { count: 'tasks' } }] },
+    { part: 'form', to: 'tasks', fields: ['title'], button: 'Add' },
+  ]) {
+    assert.match(run('draft', { id: null, recipe: { ...recipe, view } }).problems.join(' '), /read only/);
+  }
+  assert.match(checkRecipe(recipe).problems.join(' '), /Unknown source/);
+  assert.match(checkRecipe({ ...recipe, view: { part: 'list', of: 'tasks', title: 'secret' } }, sources)
+    .problems.join(' '), /has no field "secret"/);
+  const id = draftOf(run, recipe);
+  run('add_to_home', { id, recipe });
+  assert.throws(() => run('add_entry', { id, collection: 'tasks', values: { title: 'No' } }), /read only/);
 });
 
 test('Mood Garden replaces one slot in place and keeps its note', t => {

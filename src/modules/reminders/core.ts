@@ -1,9 +1,25 @@
+import { sourceDay, sourceLimit, sourceTime, type SourceContribution } from '../../shared/sources.ts';
 import { randomUUID } from 'node:crypto';
 import type { Handlers } from '../../shared/modules.ts';
 import type { CalendarContribution } from '../../shared/calendar.ts';
 import type { NotificationContribution } from '../../shared/notifications.ts';
 import { literalSearch, type SearchContribution } from '../../shared/search.ts';
 import type operations from './contracts.ts';
+
+export const source: SourceContribution = {
+  name: 'sourceName',
+  fields: [
+    { id: 'title', name: 'Title', type: 'text' },
+    { id: 'done', name: 'Done', type: 'yesno' },
+    { id: 'due', name: 'Due', type: 'date' },
+    { id: 'due_time', name: 'Due time', type: 'text' },
+  ],
+  read: database => {
+    const format = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+    return database.prepare('SELECT * FROM reminders_items ORDER BY done, due_at, id LIMIT ?')
+    .all(sourceLimit).map(row => ({ id: String(row.id), values: { title: String(row.title), done: row.done === 1, due: sourceDay(row.due_at), due_time: sourceTime(row.due_at, format) } }));
+  },
+};
 
 export const migrations = [
   `CREATE TABLE reminders_items (

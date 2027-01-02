@@ -8,7 +8,7 @@ import { openDialogFromTrigger } from '../../window/useGlide.ts';
 import type { WidgetEntry, WidgetSummary } from './contracts.ts';
 import en from './en.ts';
 import { examples } from './examples.ts';
-import { usePlaygroundWidgets, useToday, WidgetErrorBoundary } from './home.tsx';
+import { usePlaygroundWidgets, useToday, sourceNames, useSources, useSourceDisplay, WidgetErrorBoundary } from './home.tsx';
 import manifest from './manifest.ts';
 import { sameEntryKey, type Recipe, type Scalar } from './recipe.ts';
 import { sampleEntries, startState, type Entries } from './values.ts';
@@ -112,6 +112,8 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
   const recipeKey = recipe ? JSON.stringify(recipe) : '';
 
   const now = useToday();
+  const rows = useSources(token, sourceNames(recipe), now);
+  const display = useSourceDisplay(recipe, rows);
   const [mode, setMode] = useState<'sample' | 'saved'>('sample');
   const [localEntries, setLocalEntries] = useState<Entries>([]);
   const [localState, setLocalState] = useState<Record<string, Scalar>>({});
@@ -177,7 +179,7 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
     };
     const target = recipe?.data.find(({ id }) => id === collection);
     setLocalEntries(current => {
-      const match = target && current.find(item => item.collection === collection && sameEntryKey(target, item.values, values));
+      const match = target && !('source' in target) && current.find(item => item.collection === collection && sameEntryKey(target, item.values, values));
       return match
         ? current.map(item => item === match ? { ...item, values: { ...item.values, ...values } } : item)
         : [...current, entry];
@@ -188,7 +190,7 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
   const handleSampleEdit = useCallback(async (entryId: string, values: Record<string, Scalar>) => {
     const edited = localEntries.find(item => item.id === entryId);
     const target = recipe?.data.find(({ id }) => id === edited?.collection);
-    if (edited && target && localEntries.some(item => item !== edited && item.collection === edited.collection
+    if (edited && target && !('source' in target) && localEntries.some(item => item !== edited && item.collection === edited.collection
       && sameEntryKey(target, item.values, { ...edited.values, ...values }))) return false; // The saved widget refuses this too.
     setLocalEntries(current => current.map(item =>
       item.id === entryId ? { ...item, values: { ...item.values, ...values } } : item));
@@ -305,22 +307,30 @@ function PlaygroundWorkspace({ token, summary, creating, onPickExample, onDirtyC
             </header>
           )}
           <div className="pg-preview-scroll">
-            <WidgetErrorBoundary key={`${summary.id}:${recipeKey}`}>
-              <RecipeView
-                recipe={recipe}
-                entries={showingSaved ? (savedEntries ?? []) : localEntries}
-                state={localState}
-                now={now}
-                busy={busy || showingSaved}
-                onState={setLocalState}
-                onAdd={showingSaved ? readOnlyMutation : handleSampleAdd}
-                onEdit={showingSaved ? readOnlyMutation : handleSampleEdit}
-                onRemove={showingSaved ? readOnlyMutation : handleSampleRemove}
-              />
-            </WidgetErrorBoundary>
+            {display.loading ? <p role="status">{en.loading}</p> : <>
+              {display.empty && <p className="pg-note">{en.widgetDataEmpty}</p>}
+              {display.failed.map(({ id, name }) => <p role="status" key={id}>{name ? en.widgetReadFailed.replace('{name}', () => name) : en.widgetDataUnavailable}</p>)}
+              <WidgetErrorBoundary key={`${summary.id}:${recipeKey}`}>
+                <RecipeView
+                  recipe={display.recipe!}
+                  entries={[...(showingSaved ? (savedEntries ?? []) : localEntries), ...display.entries]}
+                  state={localState}
+                  now={now}
+                  busy={busy || showingSaved}
+                  onState={setLocalState}
+                  onAdd={showingSaved ? readOnlyMutation : handleSampleAdd}
+                  onEdit={showingSaved ? readOnlyMutation : handleSampleEdit}
+                  onRemove={showingSaved ? readOnlyMutation : handleSampleRemove}
+                />
+              </WidgetErrorBoundary>
+            </>}
           </div>
         </section>
       </div>
+
+      {display.info.length > 0 && !display.loading && <p>
+        {en.widgetReads.replace('{names}', () => new Intl.ListFormat('en').format(display.info.map(item => item.name.toLowerCase())))}
+      </p>}
 
       <div className="pg-actions">
         <button

@@ -1,3 +1,4 @@
+import type { SourceInfo } from '../../shared/sources.ts';
 import { z } from 'zod';
 import { iconNames } from '../../shared/icons.ts';
 import { muscleChoices, musclesNamed } from './body.ts';
@@ -27,7 +28,7 @@ const field = z.strictObject({
   .refine(({ type, choices }) => (type === 'choice') === (choices !== undefined), 'Only a choice field has choices, and it needs them');
 export type Field = z.infer<typeof field>;
 
-const periods = ['today', 'this_week', 'last_week', 'this_month'] as const;
+const periods = ['today', 'through_today', 'this_week', 'last_week', 'this_month'] as const;
 const isPeriod = (is: string) => periods.some(period => period === is);
 export const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
 const weekdayValue = z.strictObject({ today: z.literal('weekday'), plus: z.number().int().min(-6).max(6).optional() });
@@ -109,7 +110,7 @@ const leaf = [
   z.strictObject({ part: z.literal('text'), text, when: z.array(comparison).min(1).max(4).optional(), style: z.enum(['title', 'body', 'small', 'big_number']).optional(), color: color.optional() }),
   z.strictObject({ part: z.literal('icon'), icon: z.enum(iconNames), color: color.optional() }),
   z.strictObject({ part: z.literal('number'), name: label, value, unit: z.string().max(12).optional(), color: color.optional() }),
-  z.strictObject({ part: z.literal('progress'), name: label, value, goal: value, style: z.enum(['bar', 'ring']), unit: z.string().max(12).optional(), color: color.optional() }),
+  z.strictObject({ part: z.literal('progress'), name: label, value, goal: value, goal_is_remaining: z.boolean().optional(), featured: z.boolean().optional(), clear: label.optional(), style: z.enum(['bar', 'ring']), unit: z.string().max(12).optional(), color: color.optional() }),
   z.strictObject({ part: z.literal('button'), name: label, icon: z.enum(iconNames).optional(), strong: z.boolean().optional(), press: actions }),
   z.strictObject({ part: z.literal('input'), name: label, state: id }),
   z.strictObject({
@@ -124,7 +125,7 @@ const leaf = [
   }),
   z.strictObject({ part: z.literal('form'), to: id, fields: z.array(id).min(1).max(12), also: z.record(id, value).optional(), button: label }),
   z.strictObject({
-    part: z.literal('list'), of: id, title: id, details: z.array(id).max(4).optional(), check: id.optional(), days_left: id.optional(),
+    part: z.literal('list'), style: z.enum(['cards', 'tiles', 'timed']).optional(), of: id, title: id, details: z.array(id).max(4).optional(), check: id.optional(), days_left: id.optional(),
     where, newest_first: z.boolean().optional(), sort: z.strictObject({ by: id, order: z.enum(['up', 'down']) }).optional(), limit: z.number().int().min(1).max(50).optional(), empty: words.optional(), can_remove: z.boolean().optional(),
   }),
   z.strictObject({
@@ -188,12 +189,19 @@ export const recipeSchema = z.strictObject({
   icon: z.enum(iconNames),
   frame: z.literal('none').optional(),
   size: z.strictObject({ w: z.number().int().min(2).max(12), h: z.number().int().min(2).max(40) }),
-  data: z.array(collection).max(6),
+  data: z.array(z.union([collection, z.strictObject({ id, source: id })])).max(6),
   state: z.array(state).max(20),
   view: part,
-}).superRefine((recipe, context) => {
-  for (const message of problems(recipe)) context.addIssue({ code: 'custom', message });
 });
+export type DisplayRecipe = Omit<Recipe, 'data'> & { data: Collection[] };
+
+export function fillSources(recipe: Recipe, sources: readonly SourceInfo[]): DisplayRecipe {
+  return { ...recipe, data: recipe.data.map(item => {
+    if (!('source' in item)) return item;
+    const info = sources.find(source => source.id === item.source);
+    return { id: item.id, name: info?.name ?? item.source, fields: [...(info?.fields ?? [])] };
+  }) };
+}
 export type Recipe = z.infer<typeof recipeSchema>;
 
 const savedDate = z.union([z.iso.date(), z.iso.datetime({ offset: true })]);
@@ -487,7 +495,7 @@ function tooDeep(input: unknown) {
 export type Checked = { ok: true; recipe: Recipe } | { ok: false; problems: string[] };
 
 // Says in words what is wrong, so the assistant can correct itself.
-export function checkRecipe(input: unknown): Checked {
+export function checkRecipe(input: unknown, sources: readonly SourceInfo[] = []): Checked {
   if (tooDeep(input)) return { ok: false, problems: [`Parts are nested deeper than ${depthLimit} levels, or there are too many`] };
   let size: number;
   try {
@@ -497,7 +505,35 @@ export function checkRecipe(input: unknown): Checked {
   }
   if (size > recipeSizeLimit) return { ok: false, problems: [`The recipe is larger than ${recipeSizeLimit / 1024} KB`] };
   const parsed = recipeSchema.safeParse(input);
-  if (parsed.success) return { ok: true, recipe: parsed.data };
+  if (parsed.success) {
+    const recipe = parsed.data;
+    const linked = recipe.data.filter(item => 'source' in item);
+    const issues = linked.flatMap(item => sources.some(source => source.id === item.source) ? [] :
+      [`Unknown source "${item.source}"`]);
+    const names = new Set(linked.map(item => item.id));
+    // Source-derived values may be rendered, but cannot flow into state or any entry write.
+    const reads = (value: unknown): boolean => {
+      if (!value || typeof value !== 'object') return false;
+      return Object.entries(value).some(([key, child]) =>
+        (['count', 'days_since', 'of'].includes(key) && typeof child === 'string' && names.has(child)) || reads(child));
+    };
+    const visit = (value: unknown): void => {
+      if (!value || typeof value !== 'object') return;
+      const node = value as Record<string, unknown>;
+      const linkedId = (key: string) => typeof node[key] === 'string' && names.has(node[key]);
+      if ((node.do === 'add_entry' || node.part === 'form') && linkedId('to') ||
+          node.do === 'pick_random' && linkedId('from') ||
+          (node.part === 'board' || node.can_remove === true || node.part === 'list' && node.check) && linkedId('of') ||
+          node.pick && Array.isArray(node.marks) && node.marks.some(mark => names.has(mark.of)) ||
+          (node.do || node.part === 'form') && reads(node)) {
+        issues.push('Sources are read only. Source values cannot be written to entries or widget state.');
+      }
+      Object.values(node).forEach(visit);
+    };
+    if (names.size) visit(recipe.view);
+    issues.push(...problems(fillSources(recipe, sources)));
+    return issues.length ? { ok: false, problems: issues.slice(0, 20) } : { ok: true, recipe };
+  }
   return {
     ok: false,
     problems: parsed.error.issues.slice(0, 20).map(({ path, message }) => (path.length ? path.join('.') + ': ' : '') + message),

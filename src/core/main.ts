@@ -1,10 +1,9 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron';
-import { calendars, migrations, notifications, operations, operationLabels, permissionLabels, searches } from '../generated/core.ts';
+import { calendars, migrations, notifications, operations, operationLabels, permissionLabels, searches, sources } from '../generated/core.ts';
 import {
-  accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, assistantChannels, themeChannels, updateChannels, profileChannels, searchChannel,
-  unsavedChannel, titleBarChannel, welcomeChannel,
+  accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, assistantChannels, themeChannels, updateChannels, profileChannels, searchChannel, sourcesChannel, unsavedChannel, welcomeChannel, titleBarChannel,
   type CallResult,
 } from '../shared/bridge.ts';
 import { chatgptProvider } from './ai/chatgpt.ts';
@@ -66,7 +65,7 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
 
     void app.whenReady().then(() => {
       const profiles = new Profiles(app.getPath('userData'), migrations, {
-        operations, themes: themeTools,
+        operations, sources, themes: themeTools,
         permissionLabels: new Map([...permissionLabels, ...themePermissions]),
         operationLabels: new Map([...operationLabels, ...themeOperationLabels]),
         createProvider: chatgptProvider({
@@ -129,6 +128,7 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
       register(callChannel, (token, name, input) => profiles.call(operations, token, name, input));
       register(calendarChannel, (token, range) => profiles.calendar(calendars, token, range));
       register(dueChannel, token => profiles.due(notifications, token));
+      register(sourcesChannel, (token, ids) => profiles.sources(sources, token, ids));
       register(searchChannel, (token, query) => profiles.search(searches, token, query));
       register(profileChannels.list, () => ({ ok: true, value: profiles.list() }));
       register(profileChannels.create, (token, name, preferences) => profiles.create(token, name, preferences));

@@ -719,8 +719,9 @@ test('customizes the welcome and opens Home after restart', async ({}, testInfo)
     await settings.getByRole('button', { name: 'Remove chip 3' }).click();
     await settings.getByRole('button', { name: 'Remove chip 3' }).click();
     await settings.getByRole('button', { name: 'Remove chip 3' }).click();
+    await settings.getByRole('switch', { name: 'Use Words of wisdom' }).uncheck();
     await settings.getByRole('button', { name: 'Add list', exact: true }).click();
-    await settings.getByRole('button', { name: 'Add entry', exact: true }).click();
+    await settings.getByRole('button', { name: 'Add text', exact: true }).click();
     await settings.getByLabel('Text', { exact: true }).fill('A line for today.');
     await settings.getByRole('button', { name: 'Save Welcome' }).click();
     await expect(settings.getByText('Welcome saved.')).toBeVisible();
@@ -734,7 +735,7 @@ test('customizes the welcome and opens Home after restart', async ({}, testInfo)
     const orbit = welcome.getByRole('list');
     await expect(orbit.getByRole('listitem')).toHaveCount(2);
     await expect(orbit.getByText('Tasks today')).toBeVisible();
-    await expect(orbit.getByText('Next calendar item')).toBeVisible();
+    await expect(orbit.getByText('Next up')).toBeVisible();
     await expect(welcome.getByText('A line for today.')).toBeVisible();
     await welcome.getByText('Hi, Personal').click();
     await expect(page.getByRole('navigation').getByRole('button', { name: 'Home', exact: true }))

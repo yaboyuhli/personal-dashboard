@@ -2,7 +2,7 @@
 
 :root {
   color-scheme: var(--theme-scheme, light);
-  --titlebar-height: 2.25rem;
+  --titlebar-height: env(titlebar-area-height, 2.25rem);
   --shell-gap: var(--space-4);
   --radius-sm: calc(var(--theme-radius) * 0.6);
   --radius-md: var(--theme-radius);

@@ -1,10 +1,11 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
+import { z } from 'zod';
 import { calendars, migrations, notifications, operations, operationLabels, permissionLabels, searches } from '../generated/core.ts';
 import {
   accessChannels, approvalChanged, calendarChannel, callChannel, chatChannels, dataChanged, dueChannel, homeLayoutChannels, preferenceChannels, assistantChannels, themeChannels, updateChannels, profileChannels, searchChannel,
-  unsavedChannel, titleBarChannel, menuCommandChannel, menuCommandSchema, welcomeChannel,
+  unsavedChannel, titleBarChannel, menuCommandChannel, menuCommands, welcomeChannel,
   type CallResult,
 } from '../shared/bridge.ts';
 import { chatgptProvider } from './ai/chatgpt.ts';
@@ -170,6 +171,7 @@ export function startDashboard(directory: URL, onReady?: (profiles: Profiles) =>
         }
         return { ok: true, value: null };
       });
+      const menuCommandSchema = z.enum(menuCommands);
       register(menuCommandChannel, command => {
         const parsed = menuCommandSchema.safeParse(command);
         if (!parsed.success) return { ok: false, code: 'INVALID_INPUT' };

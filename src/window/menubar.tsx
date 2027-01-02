@@ -11,7 +11,6 @@ type MenuAction =
     shortcut?: string;
     disabled?: boolean;
     command?: MenuCommand;
-    edit?: boolean;
     onSelect?: () => void;
   };
 
@@ -47,6 +46,8 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const previousFocus = useRef<HTMLElement | null>(null);
   const altAlone = useRef(false);
+  const pointerHeld = useRef(false);
+  const openedByHover = useRef(false);
 
   const text = en.menu;
 
@@ -64,14 +65,14 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
       { type: 'item', id: 'exit', label: text.exit, command: 'exit' },
     ];
     const editItems: MenuAction[] = [
-      { type: 'item', id: 'undo', label: text.undo, shortcut: 'Ctrl+Z', command: 'undo', edit: true },
-      { type: 'item', id: 'redo', label: text.redo, shortcut: 'Ctrl+Y', command: 'redo', edit: true },
+      { type: 'item', id: 'undo', label: text.undo, shortcut: 'Ctrl+Z', command: 'undo' },
+      { type: 'item', id: 'redo', label: text.redo, shortcut: 'Ctrl+Y', command: 'redo' },
       { type: 'separator' },
-      { type: 'item', id: 'cut', label: text.cut, shortcut: 'Ctrl+X', command: 'cut', edit: true },
-      { type: 'item', id: 'copy', label: text.copy, shortcut: 'Ctrl+C', command: 'copy', edit: true },
-      { type: 'item', id: 'paste', label: text.paste, shortcut: 'Ctrl+V', command: 'paste', edit: true },
+      { type: 'item', id: 'cut', label: text.cut, shortcut: 'Ctrl+X', command: 'cut' },
+      { type: 'item', id: 'copy', label: text.copy, shortcut: 'Ctrl+C', command: 'copy' },
+      { type: 'item', id: 'paste', label: text.paste, shortcut: 'Ctrl+V', command: 'paste' },
       { type: 'separator' },
-      { type: 'item', id: 'selectAll', label: text.selectAll, shortcut: 'Ctrl+A', command: 'selectAll', edit: true },
+      { type: 'item', id: 'selectAll', label: text.selectAll, shortcut: 'Ctrl+A', command: 'selectAll' },
     ];
     const viewItems: MenuAction[] = [
       { type: 'item', id: 'zoomIn', label: text.zoomIn, shortcut: 'Ctrl++', command: 'zoomIn' },
@@ -115,6 +116,11 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
     return !!(barRef.current?.contains(node) || popupRef.current?.contains(node));
   }, []);
 
+  const horizontalDelta = useCallback((key: 'ArrowLeft' | 'ArrowRight') => {
+    const rtl = barRef.current ? getComputedStyle(barRef.current).direction === 'rtl' : false;
+    return (key === 'ArrowRight' ? 1 : -1) * (rtl ? -1 : 1);
+  }, []);
+
   const captureFocus = useCallback(() => {
     const active = document.activeElement;
     if (active instanceof HTMLElement && !isInsideMenu(active)) {
@@ -129,6 +135,7 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
   }, []);
 
   const closeMenu = useCallback((restore: boolean) => {
+    openedByHover.current = false;
     setOpenIndex(null);
     setActiveItem(-1);
     if (restore) restoreFocus();
@@ -149,14 +156,49 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
     return -1;
   }, []);
 
-  const openMenu = useCallback((index: number, focusItem?: 'first' | 'last') => {
+  const openMenu = useCallback((index: number, focusItem?: 'first' | 'last', byHover = false) => {
     captureFocus();
+    openedByHover.current = byHover;
     setMaximized(isWindowMaximized());
     setOpenIndex(index);
     const items = groups[index]?.items ?? [];
     if (focusItem) setActiveItem(firstEnabled(items, focusItem === 'last'));
     else setActiveItem(-1);
   }, [captureFocus, firstEnabled, groups]);
+
+  const activate = useCallback((item: Extract<MenuAction, { type: 'item' }>) => {
+    if (item.disabled) return;
+    const target = previousFocus.current;
+    previousFocus.current = null;
+    openedByHover.current = false;
+    setOpenIndex(null);
+    setActiveItem(-1);
+    if (item.onSelect) {
+      item.onSelect();
+      return;
+    }
+    if (item.command) {
+      if (target?.isConnected) target.focus({ preventScroll: true });
+      void window.dashboard.menuCommand(item.command);
+    }
+  }, []);
+
+  const stepItem = useCallback((delta: number) => {
+    if (!currentItems.length) return;
+    if (activeItem < 0) {
+      setActiveItem(firstEnabled(currentItems, delta < 0));
+      return;
+    }
+    let index = activeItem;
+    for (let step = 0; step < currentItems.length; step++) {
+      index = (index + delta + currentItems.length) % currentItems.length;
+      const item = currentItems[index];
+      if (item.type === 'item' && !item.disabled) {
+        setActiveItem(index);
+        return;
+      }
+    }
+  }, [activeItem, currentItems, firstEnabled]);
 
   // Observe welcome overlay and modal dialogs so menus are unreachable while they are open.
   useLayoutEffect(() => {
@@ -165,6 +207,7 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
       const next = !!document.querySelector(blockedSelector);
       setBlocked(next);
       if (next) {
+        openedByHover.current = false;
         setOpenIndex(null);
         setActiveItem(-1);
       }
@@ -177,6 +220,7 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
 
   // Close menu if layout switches between narrow and wide.
   useEffect(() => {
+    openedByHover.current = false;
     setOpenIndex(null);
     setActiveItem(-1);
   }, [narrow]);
@@ -202,14 +246,18 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
     popup.style.top = `${Math.round(top)}px`;
   }, [isMac, openIndex, narrow]);
 
-  // Move DOM focus to the highlighted menuitem when activeItem changes.
+  // Move DOM focus to the highlighted menuitem and scroll it into view when activeItem changes.
   useLayoutEffect(() => {
     if (openIndex !== null && activeItem >= 0) {
-      itemRefs.current[activeItem]?.focus({ preventScroll: true });
+      const item = itemRefs.current[activeItem];
+      if (item) {
+        item.focus({ preventScroll: true });
+        item.scrollIntoView({ block: 'nearest' });
+      }
     }
   }, [openIndex, activeItem]);
 
-  // Global Alt (alone) / F10 toggle and outside click / blur close.
+  // Global capture handlers: Alt/F10 toggle, open-menu keys regardless of focus, outside click, and blur.
   useEffect(() => {
     if (isMac) return;
     function toggleBar() {
@@ -225,14 +273,64 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
         altAlone.current = false;
         return;
       }
-      if (event.key === 'Alt' && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat) {
+      if (event.key === 'Alt' && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat && !pointerHeld.current) {
         altAlone.current = true;
       } else {
         altAlone.current = false;
       }
       if (event.key === 'F10' && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
         event.preventDefault();
+        event.stopImmediatePropagation();
         toggleBar();
+        return;
+      }
+      if (openIndex === null) return;
+
+      const count = groups.length;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        closeMenu(true);
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        event.stopPropagation();
+        stepItem(1);
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        event.stopPropagation();
+        stepItem(-1);
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        event.stopPropagation();
+        setActiveItem(firstEnabled(currentItems, false));
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        event.stopPropagation();
+        setActiveItem(firstEnabled(currentItems, true));
+      } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        event.preventDefault();
+        event.stopPropagation();
+        const next = (openIndex + horizontalDelta(event.key) + count) % count;
+        openMenu(next, 'first');
+      } else if (event.key === 'Tab') {
+        closeMenu(false);
+      } else if ((event.key === 'Enter' || event.key === ' ') && activeItem >= 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        const item = currentItems[activeItem];
+        if (item?.type === 'item') activate(item);
+      } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const char = event.key.toLowerCase();
+        for (let offset = 1; offset <= currentItems.length; offset++) {
+          const candidate = (Math.max(activeItem, 0) + offset) % currentItems.length;
+          const item = currentItems[candidate];
+          if (item.type === 'item' && !item.disabled && item.label.toLowerCase().startsWith(char)) {
+            event.preventDefault();
+            event.stopPropagation();
+            setActiveItem(candidate);
+            return;
+          }
+        }
       }
     }
     function onKeyUp(event: KeyboardEvent) {
@@ -244,10 +342,22 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
       }
     }
     function onPointerDown(event: PointerEvent) {
+      altAlone.current = false;
+      pointerHeld.current = true;
       if (openIndex === null) return;
       if (!isInsideMenu(event.target as Node | null)) {
         closeMenu(false);
       }
+    }
+    function onPointerUp() {
+      pointerHeld.current = false;
+    }
+    function onPointerMove(event: PointerEvent) {
+      pointerHeld.current = event.buttons !== 0;
+      if (event.buttons !== 0) altAlone.current = false;
+    }
+    function onWheel() {
+      altAlone.current = false;
     }
     function onBlur() {
       altAlone.current = false;
@@ -256,60 +366,32 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
     document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('pointermove', onPointerMove, true);
+    document.addEventListener('pointerup', onPointerUp, true);
+    document.addEventListener('pointercancel', onPointerUp, true);
+    window.addEventListener('wheel', onWheel, true);
     window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
       document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('pointermove', onPointerMove, true);
+      document.removeEventListener('pointerup', onPointerUp, true);
+      document.removeEventListener('pointercancel', onPointerUp, true);
+      window.removeEventListener('wheel', onWheel, true);
       window.removeEventListener('blur', onBlur);
     };
-  }, [blocked, captureFocus, closeMenu, isInsideMenu, isMac, openIndex]);
+  }, [activate, activeItem, blocked, captureFocus, closeMenu, currentItems, firstEnabled, groups.length, horizontalDelta, isInsideMenu, isMac, openIndex, openMenu, stepItem]);
 
   if (isMac) return null;
 
-  function activate(item: Extract<MenuAction, { type: 'item' }>) {
-    if (item.disabled) return;
-    const target = previousFocus.current;
-    previousFocus.current = null;
-    setOpenIndex(null);
-    setActiveItem(-1);
-    if (item.onSelect) {
-      item.onSelect();
-      return;
-    }
-    if (item.command) {
-      if (item.edit || (item.command !== 'close' && item.command !== 'exit')) {
-        if (target?.isConnected) target.focus({ preventScroll: true });
-      }
-      void window.dashboard.menuCommand(item.command);
-    }
-  }
-
-  function stepItem(delta: number) {
-    if (!currentItems.length) return;
-    let index = activeItem;
-    for (let step = 0; step < currentItems.length; step++) {
-      index = (index + delta + currentItems.length) % currentItems.length;
-      const item = currentItems[index];
-      if (item.type === 'item' && !item.disabled) {
-        setActiveItem(index);
-        return;
-      }
-    }
-  }
-
   function onTriggerKeyDown(index: number, event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (openIndex !== null) return;
     const count = groups.length;
-    if (event.key === 'ArrowRight') {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault();
-      const next = (index + 1) % count;
-      if (openIndex !== null) openMenu(next, 'first');
-      else triggerRefs.current[next]?.focus();
-    } else if (event.key === 'ArrowLeft') {
-      event.preventDefault();
-      const prev = (index - 1 + count) % count;
-      if (openIndex !== null) openMenu(prev, 'first');
-      else triggerRefs.current[prev]?.focus();
+      const next = (index + horizontalDelta(event.key) + count) % count;
+      triggerRefs.current[next]?.focus();
     } else if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       openMenu(index, 'first');
@@ -338,50 +420,6 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
     }
   }
 
-  function onPopupKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (openIndex === null) return;
-    const count = groups.length;
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      stepItem(1);
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      stepItem(-1);
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      setActiveItem(firstEnabled(currentItems, false));
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      setActiveItem(firstEnabled(currentItems, true));
-    } else if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      openMenu((openIndex + 1) % count, 'first');
-    } else if (event.key === 'ArrowLeft') {
-      event.preventDefault();
-      openMenu((openIndex - 1 + count) % count, 'first');
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      closeMenu(true);
-    } else if (event.key === 'Tab') {
-      closeMenu(false);
-    } else if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      const item = currentItems[activeItem];
-      if (item?.type === 'item') activate(item);
-    } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const char = event.key.toLowerCase();
-      for (let offset = 1; offset <= currentItems.length; offset++) {
-        const candidate = (Math.max(activeItem, 0) + offset) % currentItems.length;
-        const item = currentItems[candidate];
-        if (item.type === 'item' && !item.disabled && item.label.toLowerCase().startsWith(char)) {
-          event.preventDefault();
-          setActiveItem(candidate);
-          return;
-        }
-      }
-    }
-  }
-
   return (
     <>
       <div ref={barRef} className="menubar" role="menubar" aria-label={text.bar}
@@ -401,11 +439,18 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
               captureFocus();
             }}
             onClick={() => {
+              if (openedByHover.current) {
+                openedByHover.current = false;
+                return;
+              }
               if (openIndex === index) closeMenu(true);
               else openMenu(index);
             }}
             onMouseEnter={() => {
-              if (openIndex !== null && openIndex !== index) openMenu(index);
+              if (openIndex !== null && openIndex !== index) openMenu(index, undefined, true);
+            }}
+            onMouseLeave={() => {
+              openedByHover.current = false;
             }}
             onKeyDown={event => onTriggerKeyDown(index, event)}
           >
@@ -419,7 +464,6 @@ export function MenuBar({ hasProfile }: { hasProfile: boolean }) {
         role="menu"
         popover="manual"
         aria-label={openIndex !== null ? groups[openIndex]?.label : undefined}
-        onKeyDown={onPopupKeyDown}
       >
         {currentItems.map((entry, index) => entry.type === 'separator' ? (
           <div key={`sep-${index}`} role="separator" className="menu-separator" />

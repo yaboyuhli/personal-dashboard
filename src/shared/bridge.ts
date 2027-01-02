@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import type { ChatCode, ChatEvent, ChatReply, ChatSessionStatus } from './chat.ts';
 import type { CalendarRange, CalendarResults } from './calendar.ts';
 import type { DueResults } from './notifications.ts';
@@ -65,8 +64,7 @@ export const menuCommands = [
   'minimize',
   'toggleMaximize',
 ] as const;
-export const menuCommandSchema = z.enum(menuCommands);
-export type MenuCommand = z.infer<typeof menuCommandSchema>;
+export type MenuCommand = typeof menuCommands[number];
 export const accessChannels = {
   list: 'dashboard:permissions:list',
   set: 'dashboard:permissions:set',

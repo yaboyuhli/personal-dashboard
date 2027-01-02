@@ -712,8 +712,15 @@ test('uses the themed menu bar for View zoom and Edit paste', async ({}, testInf
     await page.getByLabel('Profile name').fill('Menu');
     await page.getByRole('button', { name: 'Create profile' }).click();
     await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Welcome' })).toHaveCount(0);
 
     const menubar = page.getByRole('menubar', { name: 'Application menu' });
+    await menubar.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+    const editMenu = page.getByRole('menu', { name: 'Edit' });
+    await expect(editMenu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(editMenu).toBeHidden();
+
     await page.keyboard.press('F10');
     await expect(menubar.getByRole('menuitem', { name: 'File', exact: true })).toBeFocused();
     await page.keyboard.press('ArrowRight');
@@ -737,12 +744,19 @@ test('uses the themed menu bar for View zoom and Edit paste', async ({}, testInf
     await expect.poll(() => app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].webContents.getZoomLevel())).toBe(0);
 
-    await app.evaluate(({ clipboard }) => clipboard.writeText('Pasted from menu'));
+    const copied = await app.evaluate(({ clipboard }) => {
+      const before = clipboard.readText();
+      clipboard.writeText('Pasted from menu');
+      return before;
+    });
     const taskTitle = page.getByLabel('Task title');
     await taskTitle.focus();
     await menubar.getByRole('menuitem', { name: 'Edit', exact: true }).click();
     await page.getByRole('menu', { name: 'Edit' }).getByRole('menuitem', { name: 'Paste' }).click();
     await expect(taskTitle).toHaveValue('Pasted from menu');
+    await app.evaluate(({ clipboard }, before) => clipboard.writeText(before), copied);
+    // Unsaved text would keep the window open.
+    await taskTitle.fill('');
   } finally {
     await app.close();
   }

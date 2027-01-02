@@ -4,6 +4,7 @@ import type { CalendarItem } from '../shared/calendar.ts';
 import { localMinute, readDue } from '../shared/dates.ts';
 import { actions, date, names, relativeDay, time } from './calendar-data.tsx';
 import text from './calendar-text.ts';
+import { titlebarHeight } from './titlebar.ts';
 
 export type Preview = { item: CalendarItem; anchor: HTMLButtonElement; focus?: boolean; activated?: boolean };
 
@@ -53,10 +54,7 @@ export function EventPreview({ item, anchor, focus, busy, close, hold, leave, op
     function position() {
       const rect = anchor.getBoundingClientRect();
       const gap = 6;
-      const rootStyle = getComputedStyle(document.documentElement);
-      const rawTitlebar = rootStyle.getPropertyValue('--titlebar-height').trim();
-      const parsedTitlebar = parseFloat(rawTitlebar) || 0;
-      const titlebar = rawTitlebar.endsWith('rem') ? parsedTitlebar * parseFloat(rootStyle.fontSize) : parsedTitlebar;
+      const titlebar = titlebarHeight();
       const minTop = titlebar + gap;
       const width = document.documentElement.clientWidth;
       const height = document.documentElement.clientHeight;
